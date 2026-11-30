@@ -24,8 +24,8 @@ jobs:
       # PYTHONUTF8 is deliberately not set: Windows users run with the locale code page,
       # so the suite must pass without UTF-8 mode to catch missing encoding= arguments.
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - name: Validate skills and eval definitions
@@ -33,8 +33,32 @@ jobs:
           python -m devskills validate-skills skills
           python tools/validate-evals.py
       - name: Unit tests
-        run: python -m unittest discover -s tests -t . -v
+        run: |
+          set -o pipefail
+          python -m unittest discover -s tests -t . -v 2>&1 | tee "$RUNNER_TEMP/unittest.log"
+      - name: Report failing tests as annotations
+        if: failure()
+        run: |
+          python - "$RUNNER_TEMP/unittest.log" <<'PY'
+          import re, sys
+          text = open(sys.argv[1], encoding="utf-8", errors="replace").read()
+          blocks = re.split(r"\n=+\n", text)
+          failures = [b for b in blocks if re.match(r"(FAIL|ERROR): ", b)]
+          print(f"{len(failures)} failing test(s)")
+          def escape(value):
+              return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+          def escape_property(value):
+              return escape(value).replace(":", "%3A").replace(",", "%2C")
+          for block in failures[:10]:
+              title, _, body = block.partition("\n")
+              tail = "\n".join(body.strip().splitlines()[-30:])
+              print(f"::error title={escape_property(title[:200])}::{escape(tail[-6000:])}")
+          if len(failures) > 10:
+              rest = "\n".join(b.partition("\n")[0] for b in failures[10:])
+              print(f"::error title={len(failures) - 10} more failing tests::{escape(rest[-6000:])}")
+          PY
       - name: Smoke test - install, installed ds.py, skill-gate hook
+        if: ${{ !cancelled() }}
         run: |
           python agent-skills.py install --target-dir "$RUNNER_TEMP/skills" --skills dev-orchestrate
           python "$RUNNER_TEMP/skills/dev-orchestrate/scripts/ds.py" --version
