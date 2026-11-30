@@ -14,3 +14,7 @@ Budget = Σ over every process at deployment peak of (pool size + overflow) + wo
 | Go database/sql | `db.SetMaxOpenConns`, `SetMaxIdleConns`, `SetConnMaxLifetime` | `defer rows.Close()`; contexts with deadlines |
 
 Signals of trouble: pool wait time rising, `too many connections`, idle-in-transaction sessions, connections leaked by code paths that skip `close()` on errors. A single long transaction can drain the pool through its lock waiters: timeout ladder, separate batch pool and runbook in [long-transactions.md](long-transactions.md).
+
+## Budget command
+
+`python3 "${CLAUDE_SKILL_DIR}/scripts/ds.py" pool-budget --group web:3:2:5:1 --surge-percent 100 --other 20 --db-max 80` (`--group name:replicas:processes_per_replica:pool_size:overflow`; budget at deployment peak, surge included). Provisioning the database itself (RDS/Aurora/Cloud SQL: private subnets, encryption, TLS, backups, IAM auth) belongs to design-infrastructure.

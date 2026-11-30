@@ -50,3 +50,11 @@ CREATE INDEX idx_orders_tenant_status_created ON orders (tenant_id, status, crea
 - [ ] Soft delete: unique constraints filtered by `deleted_at IS NULL`, default queries exclude deleted rows.
 - [ ] PII columns identified; retention/deletion requirement known (DB-006).
 - [ ] Every column documented in the migration comment or schema docs.
+
+## Project base (CTX-009)
+
+- New tables and models follow the existing base model (timestamps, soft delete, tenant column, id strategy), naming, migration tool and migration style of the repo; read two recent migrations before writing one.
+- Status/type columns use the project's enum or choices class (`choices=OrderStatus.choices`, enum casts); queries filter by the enum, not a literal (CODE-011). Migrations and seeds may keep literal values.
+- Status changes go through the one transition function with a lock or conditional update (implement-backend BE-011).
+- Query helpers go where the source already puts them (QuerySet/Manager, scope, or a repository only if the project already has one); do not add a repository layer over the ORM (DES-007).
+- Timestamps with time zone (`created_at`, `updated_at`) when the domain needs audit/sync; `version` column for optimistic locking when used.

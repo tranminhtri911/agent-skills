@@ -251,7 +251,7 @@ v1.1 implements 14 installable skills; v1.3 adds `review-code` (16 in total with
 | `review-security` | Auth, input, uploads, URLs, templates, SQL, secrets, cookies, CORS, rate limits | Threat model, findings, security tests | `check-code`, `scan-secrets`, `rate-limit-probe` |
 | `test-safely` | Writing/running tests, especially money/batches/email/paid APIs/load | Safely executed tests with evidence | `preflight`, `run-tests`, `simulate` |
 | `verify-ui` | UI changes, screenshots, baselines, responsive layout, accessibility | Images + manifest + visual status | `screenshot`, `visual-diff`, `accept-baseline` |
-| `index-project-knowledge` | Documents without `.knowledge/INDEX.md`, or a stale index | `.knowledge/` (INDEX, mirrors, data, manifest, build.py) | `knowledge init/build/check` |
+| `index-project-knowledge` | Documents without `.knowledge/INDEX.md`, or a stale index | `.knowledge/` (INDEX, mirrors, data, manifest, build.py) | `knowledge init/build/check/search` |
 
 ### 5.2 Required skill contract
 
@@ -1275,7 +1275,7 @@ ds.py screenshot --url http://127.0.0.1:3000/x --viewport mobile --viewport desk
 ds.py visual-diff --baseline b.png --current c.png
 ds.py accept-baseline --current c.png --baseline b.png --approved-by NAME --reason TEXT
 ds.py rate-limit-probe --url http://127.0.0.1:8000/api/login
-ds.py knowledge init|build|check
+ds.py knowledge init|build|check|search
 ds.py attest --run ID --check-id design.memo --file docs/plans/x.md
 ds.py report --run ID --summary-file summary.md
 ds.py guard --check COMMAND                    # legacy classifier for manual inspection; never install as a hook
@@ -1877,7 +1877,7 @@ The automatic PreToolUse approval guard and blanket permission `ask` rules are r
 
 ## 36 Knowledge index and project document locations (v1.1 addition)
 
-- **KNOW-001 MUST:** Before project documents, check `.knowledge/INDEX.md`; run `python3 .knowledge/build.py --check`, rebuild stale indexes, search mirrors, verify exact wording/PDF pages/Excel cells in originals.
+- **KNOW-001 MUST:** Before project documents, check `.knowledge/INDEX.md`; run `python3 .knowledge/build.py --check`, rebuild stale indexes, search with `build.py --search` (FTS5 snippets with source and mirror lines) and read only the listed lines, verify exact wording/PDF pages/Excel cells in originals.
 - **KNOW-002 MUST:** Projects with docs/specs/tickets/Office/PDF/HTML/CSV but no index use `ds.py knowledge init --language en|vi|ja`. Compatible structure: INDEX.md, mirrors/, data/, manifest.json, self-contained build.py, CURRENT/STALE.
 - **KNOW-003 MUST:** Never edit mirrors/data; edit originals then rebuild. INDEX.md's `knowledge:manual` reading-order/synchronization block survives rebuilds and does not affect freshness.
 - **KNOW-004 MUST:** Builds never execute document content/access networks/read secret files; credential assignments are masked in mirrors.

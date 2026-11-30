@@ -86,3 +86,11 @@ Record in the spec or report: statement, engine/version, row counts, estimated v
 ## Pagination queries
 
 Offset pagination skips/duplicates rows when data changes between pages and gets slower with depth. Use keyset (cursor) pagination on a unique, stable sort: `WHERE (created_at, id) < (:last_created_at, :last_id) ORDER BY created_at DESC, id DESC LIMIT :n` with an index on `(tenant_id, created_at, id)`.
+
+## Plan evidence for large data (IDX-008)
+
+Applies to every new or changed query that can read or write a large or growing table: about 100k+ rows, unknown size, or unbounded (lists, search, reports, exports, bulk UPDATE/DELETE, delete procedures, batches), not only new indexes. Record engine and version, synthetic row counts, access path and index used, estimated vs actual rows and duration; before/after when an existing query changes. Look for scans of large tables, estimates off by 10×+, sorts or hashes spilling to disk, per-row lookups, implicit type conversions (SQL Server `CONVERT_IMPLICIT`, e.g. `nvarchar` parameter vs `varchar` column) and functions on indexed columns.
+
+## Estimated vs actual plan: effect on the database (IDX-009)
+
+An estimated plan compiles but does not execute the target statement (Oracle writes to `PLAN_TABLE`); read permission still does not authorize agent execution, so non-local DBs need the OPS-012 warning and approval. An actual plan runs the whole statement: full CPU/IO, locks, and for INSERT/UPDATE/DELETE the rows really change (PostgreSQL `BEGIN … ROLLBACK` undoes them but holds locks until rollback). Run actual plans only on an isolated or local database with synthetic volume.

@@ -7,6 +7,14 @@
 3. Assert the outcome people or downstream systems rely on. For example, check the amount and total on the generated PDF against the booking's saved rate. A successful download only establishes delivery. For overlaps, assert both a conflict before cleanup ends and the allowed booking at the release boundary when the contract permits it.
 4. Record the scenario, its expected outcome and source, and the test or observed evidence in the existing plan, acceptance criteria or result. Report blocked or unexecuted scenarios and explain material exclusions. Review this against the changed flow before handover. A passing suite or trace tag covers only the cases it actually checks.
 
+## What each test double proves
+
+Mocks prove interactions; fakes prove simple domain behavior; stateful simulators prove timeouts/duplicates/out-of-order; only a real disposable DB proves SQL/locking/migrations (plan §18.3).
+
+## Affected tests with CodeGraph
+
+With the optional CodeGraph integration, start from the graph's list of affected tests: `code_graph.affected_tests` in the context map from `DS inspect`, or `codegraph affected --json <changed files>`. Then add the tests the risk level requires; an empty list means "no covering test found", not "nothing to test".
+
 ## Scenario matrix
 
 | Situation | Focus | Success evidence |

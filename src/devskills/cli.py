@@ -369,7 +369,7 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
     rate_limit.add_argument("--no-stop", action="store_true", help="keep sending after the first limited response")
     rate_limit.set_defaults(handler="devskills.security_probe:cmd_rate_limit_probe")
 
-    knowledge = commands.add_parser("knowledge", help="project knowledge index (.knowledge/INDEX.md): init, build, check")
+    knowledge = commands.add_parser("knowledge", help="project knowledge index (.knowledge/INDEX.md): init, build, check, search")
     knowledge_actions = knowledge.add_subparsers(dest="knowledge_action", metavar="ACTION", required=True)
     knowledge_init = knowledge_actions.add_parser("init", help="create .knowledge/ (build.py, config.json) and build it")
     _add_common(knowledge_init)
@@ -383,6 +383,11 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
     knowledge_check = knowledge_actions.add_parser("check", help="read-only freshness check (CURRENT/STALE)")
     _add_common(knowledge_check, record_check_id="docs.knowledge")
     knowledge_check.set_defaults(handler="devskills.knowledge:run")
+    knowledge_search = knowledge_actions.add_parser("search", help="ranked snippets with source and mirror line range (SQLite FTS5 cache)")
+    _add_common(knowledge_search)
+    knowledge_search.add_argument("query", help="words to find; operators and quotes are ignored")
+    knowledge_search.add_argument("--top", type=int, default=5, help="number of results (1-50)")
+    knowledge_search.set_defaults(handler="devskills.knowledge:run")
 
     evidence = commands.add_parser("evidence", help="E2E/manual test evidence by checklist: init, checklist, report")
     evidence_actions = evidence.add_subparsers(dest="evidence_action", required=True, metavar="ACTION")

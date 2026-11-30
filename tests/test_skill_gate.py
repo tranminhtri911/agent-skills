@@ -43,6 +43,10 @@ class PromptRoutingTest(unittest.TestCase):
         ("trang danh sách tải chậm quá, tối ưu giúp", ["review-performance", "change-database", "implement-frontend"], []),
         ("viết test e2e cho màn hình lịch", ["test-safely"], ["implement-frontend", "verify-ui", "e2e-evidence"]),
         ("tạo VPC và RDS bằng terraform", ["design-infrastructure"], []),
+        # LLM tokens and document content are not auth or UI work.
+        ("OK làm theo như ý bạn, tôi muốn tiết kiệm token, có thể cache lại nội dung ,... nếu dùng được sqlite thì tốt, sửa đi",
+         ["change-database"], ["implement-frontend", "verify-ui", "review-security"]),
+        ("giảm số token của prompt và context window", [], ["review-security"]),
     ]
 
     def test_requests_route_to_the_skills_their_work_touches(self):
@@ -219,6 +223,52 @@ class HookEndToEndTest(unittest.TestCase):
         self.assertIsNone(self.hook("stop"))
         self.hook("prompt", prompt="Đọc docs")
         self.assertIn("index-project-knowledge", self.hook("stop")["reason"])
+
+    NOTIFICATION = ("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n"
+                    "<summary>Background command \"python3 -m unittest\" completed (exit code 0)</summary>\n"
+                    "<result>error in backend; layout fail on the UI screen; API and database tests</result>\n"
+                    "</task-notification>")
+
+    def test_system_notifications_neither_route_nor_replace_the_users_request(self):
+        self.enable_superpowers(False)
+        self.hook("prompt", prompt="Xóa các khảo sát test khỏi danh sách kết quả")
+        self.assertIsNone(self.hook("prompt", prompt=self.NOTIFICATION), "nothing is injected for a notification")
+        self.assertIsNone(self.hook("prompt", prompt="<system-reminder>\nbackend layout API\n</system-reminder>"))
+        edit = {"file_path": "app/service.py", "new_string": "return []"}
+        reason = self.hook("gate", tool_name="Edit", tool_input=edit)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("change-database", reason, "the user's request still applies")
+        for skill in ("implement-frontend", "implement-backend", "design-api", "design-reliability"):
+            self.assertNotIn(skill, reason, f"{skill} came only from the notification")
+
+    def test_user_words_next_to_a_notification_are_still_routed(self):
+        context = self.hook("prompt", prompt=self.NOTIFICATION + "\nthêm API xuất báo cáo doanh thu")
+        text = context["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("design-api", text)
+        self.assertNotIn("implement-frontend", text)
+
+    def test_the_full_rule_is_sent_once_per_session(self):
+        first = self.hook("prompt", prompt="thêm API xuất báo cáo doanh thu")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn(skill_gate.RULE, first)
+        second = self.hook("prompt", prompt="Sửa API và migration DB")["hookSpecificOutput"]["additionalContext"]
+        self.assertNotIn(skill_gate.RULE, second)
+        self.assertIn("SKILL GATE", second, "a one-line reminder keeps the gate visible")
+        self.assertIn("change-database", second)
+        self.assertIsNone(self.hook("prompt", prompt="vì sao claude dùng ít skills vậy"), "chat after the rule adds nothing")
+
+    def test_compaction_resends_the_full_rule_once(self):
+        self.hook("prompt", prompt="thêm API xuất báo cáo doanh thu")
+        self.hook("compact", source="compact")
+        after = self.hook("prompt", prompt="Sửa API và migration DB")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn(skill_gate.RULE, after, "the rule lost in the summary comes back")
+        again = self.hook("prompt", prompt="Sửa API và migration DB")["hookSpecificOutput"]["additionalContext"]
+        self.assertNotIn(skill_gate.RULE, again)
+
+    def test_the_delegation_hint_is_sent_once_per_session(self):
+        first = self.hook("prompt", prompt="đọc toàn bộ tài liệu spec rồi tóm tắt")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn(skill_gate.DELEGATION_HINT.strip(), first)
+        second = self.hook("prompt", prompt="đọc toàn bộ tài liệu spec rồi tóm tắt")
+        second_text = second["hookSpecificOutput"]["additionalContext"] if second else ""
+        self.assertNotIn(skill_gate.DELEGATION_HINT.strip(), second_text)
 
     def test_edit_denial_orders_router_process_and_domain(self):
         self.enable_superpowers(True)

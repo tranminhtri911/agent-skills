@@ -2,86 +2,76 @@
 name: change-database
 description: "Use when inspecting or changing database queries, schema, ORM, migrations, records, indexes, transactions or locks, including data-backed lists and deletes. Triggers (vi): DB, SQL, truy vấn, migration, thêm cột, xóa dữ liệu, khóa bản ghi, sao lưu DB."
 metadata:
-  version: "1.0.8"
+  version: "1.0.9"
   suite: devskills
 ---
 
 # Change Database
 
-Correct data first, then contention and speed. Atomic units of work with automatic rollback, short transactions, indexes justified by real queries, schemas that scale and evolve safely — and explicit referential integrity following the project’s conventions.
+Correct data first, then contention and speed: atomic units of work with automatic rollback, short transactions, indexes justified by real queries, schemas that evolve safely, explicit referential integrity per project convention.
 
 `DS` = `python3 "${CLAUDE_SKILL_DIR}/scripts/ds.py"`.
 
-**Start from the project's base (CTX-009).** New tables and models follow the existing base model (timestamps, soft delete, tenant column, id strategy), naming, migration tool and migration style of the repo; read two recent migrations before writing one. Status/type columns use the project's enum or choices class (`choices=OrderStatus.choices`, enum casts), and queries filter by the enum, not a literal (CODE-011); migrations and seeds may keep literal values. Status changes go through the one transition function with a lock or conditional update (implement-backend BE-011). Query helpers go where the source puts them (QuerySet/Manager, scope, repository if the project has one) — no repository layer added over the ORM (DES-007).
+**Project base (CTX-009).** Follow the repo's base model, naming and migration style; read two recent migrations first. Status/type columns use the project's enum class; queries filter by it, not a literal (CODE-011). Status changes use the one transition function with a lock or conditional update (BE-011). No repository layer over the ORM (DES-007). [Examples, literal exceptions](references/table-design.md#project-base-ctx-009).
 
 ## Hand-offs — load these too when the condition holds
 
-Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task.
+Load each with the Skill tool before working on that part.
 
 - Schema change, data deletion or more than one reasonable approach → **REQUIRED:** design-change.
-- The same unit of work also calls a payment, email, queue, file store or external API, or a job must not run twice or die halfway → **REQUIRED:** design-reliability.
+- A unit of work also calls a payment, email, queue, file store or external API, or a job must not run twice or die halfway → **REQUIRED:** design-reliability.
 - Bulk deletes/updates, batches over many rows, N+1 or pool exhaustion → **REQUIRED:** review-performance.
 - Tenant filters, who may delete or read which rows, dynamic SQL → **REQUIRED:** review-security.
-- Any test, seed or SQL test script that writes data → **REQUIRED:** test-safely.
+- A test, seed or SQL script that writes data → **REQUIRED:** test-safely.
 
-## Local data and authorization
+## Local data and authorization (OPS-011, OPS-012)
 
-Process in-scope confirmed local data and development databases directly, including necessary resets, bulk changes and migration rollbacks; do not ask merely because SQL changes data. Check the actual database target and preserve unrelated data. **Every non-local database connection or operation requires a warning and explicit user approval (dev-orchestrate OPS-012), whether cloud or non-cloud, dev/STG/production or another remote/shared environment.** Before each action or explicitly listed batch, show exact commands/queries, server/environment, database, purpose and risks, then wait for approval covering those actions and targets. This includes SELECT, schema/metadata inspection, estimated/actual EXPLAIN, health/connection checks, exports/backups, writes, migrations, restores and maintenance through CLI, ORM/SDK, apps/scripts/tests, MCP, SSH/tunnels or remote Docker/Kubernetes contexts. Existing credentials, sessions, read-only intent and general inspect/debug/test requests do not grant permission. Do not connect to identify/validate an unknown target before approval; a localhost tunnel can still target a non-local DB. Cloud DB access also follows OPS-011. Offline review may proceed; tests use a disposable local database created for the run.
+Confirmed local/dev databases: act directly after checking the target; preserve unrelated data. **Any non-local database connection or operation (cloud or not; dev/STG/production/remote/shared) needs a warning and explicit user approval first (dev-orchestrate OPS-012) — including SELECT, metadata inspection, estimated or actual EXPLAIN, health checks, backups, writes, migrations, restores.** The warning lists exact commands/queries, server/environment, database, purpose, risks; approval covers only those. Credentials, sessions, read-only intent or a general inspect/test request are not approval; never connect to identify an unknown target (a localhost tunnel may be non-local). Cloud DBs also follow OPS-011. Tests use a disposable local DB. [Access paths covered](references/non-local-db-approval.md).
 
 ## Table design (DB-001…DB-008)
 
-- Every table: primary key strategy, owner module, lifecycle, meaning of business columns. Names: lower snake_case, one convention for plural/singular, `<entity>_id` for references, `is_/has_` booleans, units in names (`amount_minor`, `duration_ms`).
-- Types/precision/nullability/defaults/CHECK/UNIQUE follow the domain; no string/JSON dumping for data you must query or validate.
+- Each table: PK strategy, owner module, lifecycle, documented columns; snake_case, `<entity>_id` references, `is_/has_` booleans, units in names. [Naming, DDL template, checklist](references/table-design.md).
+- Types, nullability, defaults, CHECK/UNIQUE follow the domain; no string/JSON for queried or validated data.
 - Money: `NUMERIC(p,s)` or `BIGINT` minor units + `currency`; never FLOAT/DOUBLE (MONEY-002).
-- Timestamps with time zone (`created_at`, `updated_at`) when the domain needs audit/sync; `version` column for optimistic locking when used.
-- Soft delete needs uniqueness, filtering, restore and retention rules. Template and naming conventions: [table-design.md](references/table-design.md).
+- Timestamps with time zone when audit/sync needs them; `version` column for optimistic locking; soft delete needs uniqueness, filtering, restore and retention rules.
 
 ## Foreign keys: project policy (DB-009)
 
-Follow existing migrations and `.devskills.toml` `[database].foreign_key_policy`: `allowed` (default), `discouraged`, or `forbidden`. Do not remove existing constraints to match a preference. For new projects prefer database-enforced integrity for relations in the same database; assess migration locks and delete behavior. Projects intentionally avoiding FKs must document the integrity owner, parent-existence and delete races, reference index, deletion policy and orphan reconciliation. See [fk-free-integrity.md](references/fk-free-integrity.md) only for that policy; its examples are not universal defaults. Money/ledger/permissions require an explicit integrity tradeoff.
+Follow existing migrations and `.devskills.toml` `[database].foreign_key_policy` (`allowed` default, `discouraged`, `forbidden`); never remove constraints to match a preference. New projects prefer DB-enforced integrity within one database. FK-free projects document integrity owner, parent/delete races, reference index, deletion policy, orphan reconciliation; money/ledger/permissions need an explicit tradeoff. [FK-free details](references/fk-free-integrity.md), only for that policy.
 
 ## Indexes and query plans (IDX-001…IDX-009)
 
-Each new index names the query it serves, its selectivity, column order (equality → range → sort), and its write/storage cost. Check existing indexes for duplicates. Validate with `EXPLAIN` on realistic synthetic volume in an isolated DB — `EXPLAIN ANALYZE` executes the query. Never drop an index that enforces uniqueness because usage looks low.
+Each new index names its query, selectivity, column order (equality → range → sort) and write/storage cost; check duplicates; validate with `EXPLAIN` on synthetic volume in an isolated DB. Never drop a uniqueness-enforcing index for low usage.
 
-**Plan evidence for large data (IDX-008).** Every new or changed query that can read or write a large or growing table — about 100k+ rows, unknown size, or unbounded (lists, search, reports, exports, bulk UPDATE/DELETE, delete procedures, batches) — gets its plan read before handover, not only new indexes. Record engine and version, synthetic row counts, access path and index used, estimated vs actual rows and duration; before/after when an existing query changes. Look for scans of large tables, estimates off by 10×+, sorts or hashes spilling to disk, per-row lookups, implicit type conversions (SQL Server `CONVERT_IMPLICIT`, e.g. `nvarchar` parameter vs `varchar` column) and functions on indexed columns.
+**IDX-008.** A new or changed query that can touch a large or growing table (100k+ rows, unknown or unbounded: lists, reports, bulk UPDATE/DELETE, batches) gets its plan read before handover; record engine/version, row counts, access path, estimated vs actual rows, duration. [Plan evidence record, red flags, per-engine commands](references/query-and-orm.md#query-plans-safely-per-engine-idx-008-idx-009).
 
-**Which plan where — its effect on the database (IDX-009).** An *estimated* plan (`EXPLAIN`; SQL Server `SET SHOWPLAN_XML ON`; Oracle `EXPLAIN PLAN`) compiles rather than executes the target statement (Oracle writes to `PLAN_TABLE`). Read permission does not authorize agent execution: on any non-local DB, estimated plans also require the warning and approval in OPS-012. An *actual* plan (`EXPLAIN ANALYZE`, MySQL `EXPLAIN ANALYZE`, SQL Server `SET STATISTICS XML ON`) **runs the whole statement** — full CPU/IO, locks, and for INSERT/UPDATE/DELETE the rows really change (PostgreSQL `BEGIN … ROLLBACK` undoes them but holds the locks until rollback). Actual plans run only on an isolated or local database with synthetic volume; on dev/STG/production use approved estimated plans, and an actual plan there needs explicit approval and is never run for DML. Per-engine commands: [query-and-orm.md → Query plans](references/query-and-orm.md#query-plans-safely-per-engine-idx-008-idx-009).
+**IDX-009.** Estimated plans (`EXPLAIN`, `SHOWPLAN_XML`, Oracle `EXPLAIN PLAN`) do not execute but on a non-local DB still need OPS-012 approval. Actual plans (`EXPLAIN ANALYZE`, `STATISTICS XML ON`) **run the whole statement** (load, locks, real DML changes): only on an isolated or local DB with synthetic volume. On dev/STG/production use approved estimated plans; an actual plan there needs explicit approval and is never run for DML.
 
 ## Transactions and concurrency (TX-001…TX-011)
 
-- The use case owns the unit of work; all writes that must be atomic share one transaction; any exception rolls back (framework helpers: `session.begin()`, `transaction.atomic`, `DB::transaction`, `@Transactional`, `prisma.$transaction`).
-- Keep transactions short: no user waits, remote calls, sleeps or heavy CPU inside (`check-code`: `*-SLOW-CALL-IN-TRANSACTION`). Lock hot rows (counters, balances, settings) last, not first.
-- One long transaction can time out the whole system: its waiters each hold a pooled connection until the pool is empty (TX-011). Every connection gets a timeout ladder — `lock_timeout` < `statement_timeout` ≤ pool acquire < request < proxy timeout — plus an idle-in-transaction limit; batch/report work uses its own small pool and chunked commits; a lock timeout maps to a busy response, not a 500. Causes, per-stack settings, detection, runbook and fail-fast tests: [long-transactions.md](references/long-transactions.md).
-- Prevent lost updates/oversell with conditional updates (`… WHERE available >= :qty` and check affected rows), version checks, or row locks in a consistent order. "No lock at all" is not a goal; minimal lock time is.
-- Retry deadlocks/serialization failures only for whole, safe units, a bounded number of times; never retry when the commit outcome is unknown — look it up by operation id.
-- Several systems (DB + payment + email): transaction + outbox + idempotent consumer + compensation (design-reliability). Details: [transactions-and-migrations.md](references/transactions-and-migrations.md).
+- The use case owns the unit of work; atomic writes share one transaction; any exception rolls back. [Atomic example](references/transactions-and-migrations.md).
+- Keep transactions short: no user waits, remote calls, sleeps or heavy CPU inside (`check-code`: `*-SLOW-CALL-IN-TRANSACTION`); lock hot rows last.
+- TX-011: a long transaction times out the system through waiters holding pooled connections. Ladder: `lock_timeout` < `statement_timeout` ≤ pool acquire < request < proxy timeout; idle-in-transaction limit; small separate pool and chunked commits for batch/report work; busy response (not 500) on lock timeout. [Settings, detection, runbook](references/long-transactions.md).
+- Prevent lost updates/oversell with conditional updates (check affected rows), version checks or row locks in consistent order. [Concurrency table](references/transactions-and-migrations.md#choosing-a-concurrency-control).
+- Retry deadlocks/serialization failures only for whole, safe units, bounded; never when the commit outcome is unknown — look it up by operation id.
+- DB + payment/email: transaction + outbox + idempotent consumer + compensation (design-reliability). [Outbox flow](references/transactions-and-migrations.md#multi-system-flow-db--provider--notification).
 
-## Keys and references next to large transactions (TX-010, MIG-009)
+## Keys next to large transactions (TX-010, MIG-009)
 
-A task that adds or changes a PK, unique key, reference column or FK — or adds parent/child locking for FK-free integrity — on tables that batches, imports, reports or other long transactions also touch:
-
-- First list those large transactions: schedule, duration, lock order (read-only `pg_stat_activity` / `information_schema.innodb_trx`).
-- Key DDL on an existing table sets `lock_timeout` (MySQL `lock_wait_timeout`) with bounded retry; otherwise it queues behind the long transaction and every new query on the table queues behind it. Use the online form: `CREATE UNIQUE INDEX CONCURRENTLY` + `ADD CONSTRAINT … USING INDEX`, FK `NOT VALID` + `VALIDATE`, `INT → BIGINT` keys by expand/contract — never `ALTER COLUMN id TYPE` on a large table.
-- New locking code follows the lock order the large transactions already use, takes the weakest sufficient lock (`FOR KEY SHARE` for parent existence), never updates key values; the large transaction commits per chunk.
-- Verify on an isolated engine: the migration fails fast while another session holds a long transaction; new path + batch run concurrently without deadlock; batch duration and endpoint p95 before/after.
-
-Online forms per engine, lock modes, performance side effects (rollback cost, MVCC bloat, PK choice) and the tests: [keys-under-load.md](references/keys-under-load.md).
+For PK, unique key, reference column or FK (or FK-free parent/child locking) on tables that long transactions (batches, imports, reports) touch: list those transactions first (schedule, duration, lock order); run key DDL online with `lock_timeout` (MySQL `lock_wait_timeout`) and bounded retry, never `ALTER COLUMN id TYPE` on a large table; new locking follows the existing lock order, uses the weakest sufficient lock, never updates keys; the large transaction commits per chunk; verify on an isolated engine (DDL fails fast under a long transaction, no deadlock, p95 before/after). [Online forms per engine, tests](references/keys-under-load.md).
 
 ## Migrations (MIG-001…MIG-009)
 
-Expand → backfill in checkpointed chunks → switch reads/writes → contract after the compatibility window. State lock impact, duration, stop condition and recovery for each migration; test on the same engine/version with synthetic data. PostgreSQL: `CREATE INDEX CONCURRENTLY` outside a transaction for large tables. "Rollback" is written only when you know what happens to new data; otherwise roll forward.
+Expand → backfill in checkpointed chunks → switch → contract after the compatibility window. State lock impact, duration, stop condition and recovery per migration; test on the same engine/version with synthetic data. PostgreSQL large-table indexes: `CREATE INDEX CONCURRENTLY` outside a transaction. Write "rollback" only if you know what happens to new data; else roll forward. [Phases](references/transactions-and-migrations.md#migration-phases-expandcontract).
 
 ## Connection pools (POOL-001…POOL-006)
 
-One engine/pool per process, one session per request/job/task, explicit pool size/overflow/acquire timeout, cleanup on success, error and cancellation, no live connections inherited across fork. Budget at deployment **peak**: `DS pool-budget --group web:3:2:5:1 --surge-percent 100 --other 20 --db-max 80`. Settings per stack: [connection-pools.md](references/connection-pools.md). Provisioning the database itself (RDS/Aurora/Cloud SQL: private subnets, encryption, TLS, backups, IAM auth): design-infrastructure.
+One engine/pool per process, one session per request/job/task, explicit size/overflow/acquire timeout, cleanup on success, error and cancellation, no live connections across fork. Budget at deployment **peak** with `DS pool-budget`. [Per-stack settings, budget command](references/connection-pools.md). DB provisioning: design-infrastructure.
 
-## Find every writer first
+## Find every writer first (CTX-003)
 
-Before renaming or retyping a column, changing a model or adding a constraint, list every code path that reads or writes it (CTX-003): search the table/model name, and when the optional CodeGraph integration is available use `codegraph callers <ModelOrRepository> --json` and `codegraph impact <Symbol> --json` to include jobs, admin tools and imports.
+Before renaming/retyping a column, changing a model or adding a constraint, list every code path that reads or writes it (jobs, admin tools, imports). [CodeGraph commands](references/transactions-and-migrations.md#find-every-writer-first-ctx-003).
 
 ## Verify
 
-`DS native-checks --execute --run <id>` includes framework migration checks (Django `makemigrations --check --dry-run`). `DS check-sql` (changed SQL + ORM files: destructive statements, missing PK, float money, FK policy, blocking index builds, blocking key/constraint DDL, key type changes, missing lock timeout, naming) → integration tests on an isolated real engine via test-safely (rollback at each step, two concurrent buyers for the last item, duplicate key). SQLite does not prove PostgreSQL/MySQL locking or migration behaviour.
-
-Engine fixtures, concurrent transactions, rollback at every step, migration compatibility with the running app, backfill resume and query counts: [verification-db.md](references/verification-db.md). N+1, lost updates, transaction scope, EXPLAIN-driven indexes and keyset pagination: [query-and-orm.md](references/query-and-orm.md).
+Run `DS native-checks --execute --run <id>` and `DS check-sql` on changed SQL/ORM files, then integration tests on an isolated real engine via test-safely (rollback at each step, concurrent buyers for the last item, duplicate key). SQLite does not prove PostgreSQL/MySQL locking or migration behaviour. [check-sql flags, fixtures, resume tests](references/verification-db.md); [N+1, lost updates, transaction scope](references/query-and-orm.md).

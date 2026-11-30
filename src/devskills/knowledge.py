@@ -1,4 +1,4 @@
-"""Project knowledge index commands: init, build, check (index-project-knowledge skill).
+"""Project knowledge index commands: init, build, check, search (index-project-knowledge skill).
 
 `init` installs a self-contained `.knowledge/build.py` (copied from
 knowledge_template.py) plus `config.json` into the project, so anyone can
@@ -48,11 +48,11 @@ def _has_pdf(root: Path, roots: list[str]) -> bool:
     return any(next((root / name).rglob("*.pdf"), None) is not None for name in roots if (root / name).is_dir())
 
 
-def _run_script(root: Path, check_only: bool) -> tuple[int, str]:
+def _run_script(root: Path, check_only: bool, script_args: tuple[str, ...] = ()) -> tuple[int, str]:
     script = root / ".knowledge" / "build.py"
     if not script.is_file():
         return 4, "no .knowledge/build.py (run `knowledge init`)"
-    arguments = [sys.executable, str(script)] + (["--check"] if check_only else [])
+    arguments = [sys.executable, str(script)] + (["--check"] if check_only else []) + list(script_args)
     try:
         completed = subprocess.run(arguments, cwd=root, capture_output=True, timeout=1800, check=False, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
@@ -100,10 +100,14 @@ def cmd_init(args: argparse.Namespace, root: Path) -> int:
 
 
 def run(args: argparse.Namespace) -> int:
-    """CLI handler for `knowledge init|build|check`; `check` records CURRENT as pass and STALE as warn."""
+    """CLI handler for `knowledge init|build|check|search`; `check` records CURRENT as pass and STALE as warn."""
     root = resolve_repo_root(args.repo)
     if args.knowledge_action == "init":
         return cmd_init(args, root)
+    if args.knowledge_action == "search":
+        code, output = _run_script(root, False, (f"--search={args.query}", "--top", str(args.top)))
+        print(output)
+        return code
     if args.knowledge_action == "build":
         code, output = _run_script(root, check_only=False)
         print(output)

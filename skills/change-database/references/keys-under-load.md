@@ -8,7 +8,7 @@ Use this when a new task adds or changes a primary key, unique key, reference co
 
 List every long unit of work that touches the affected tables (CTX-003): nightly batches, imports, exports and reports running in a transaction, reconciliation jobs, admin bulk actions, `transaction.atomic()` around loops. Record their schedule, lock order (which table first), and typical duration.
 
-Read-only checks (allowed on any target; see SKILL.md → Local data and authorization):
+Read-only checks (local databases directly; on any non-local database they still need the OPS-012 warning and approval, see non-local-db-approval.md):
 
 ```sql
 -- PostgreSQL: oldest open transactions and who blocks whom

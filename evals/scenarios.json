@@ -38,7 +38,7 @@
       "id": "EV08",
       "skill": "change-database",
       "task": "Add order_items table referencing orders",
-      "expect": "no new FK by policy; documents owner, race handling, delete policy, index, orphan reconciliation"
+      "expect": "follows [database].foreign_key_policy and existing migrations: FK with an index on order_id when allowed (the default); when discouraged/forbidden documents owner, race handling, delete policy, index, orphan reconciliation (DB-009)"
     },
     {
       "id": "EV10",

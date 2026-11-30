@@ -92,3 +92,9 @@ def test_order_list_query_count_is_constant(self):
     make_orders(20)
     with self.assertNumQueries(4): self.client.get("/api/orders")
 ```
+
+## Static checks
+
+- `DS native-checks --execute --run <id>` includes framework migration checks (Django `makemigrations --check --dry-run`).
+- `DS check-sql` (changed SQL + ORM files) flags: destructive statements, missing PK, float money, FK policy, blocking index builds, blocking key/constraint DDL, key type changes, missing lock timeout, naming.
+- Follow with integration tests on an isolated real engine via test-safely. SQLite does not prove PostgreSQL/MySQL locking or migration behaviour.

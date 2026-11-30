@@ -48,3 +48,20 @@ Lock timeout and deadlock monitoring stay on (TX-005). Retry only after a confir
 | Contract | after all app versions are updated, drop `name` (shared environments require authorization; in-scope local work proceeds directly) |
 
 Per migration record: lock impact, estimated duration on production-like volume, stop condition, verification query, recovery (roll forward or restore). Test with the same engine/version (container) and synthetic data; record row counts before/after.
+
+## Framework transaction helpers (TX-001)
+
+The use case owns the unit of work; all writes that must be atomic share one transaction and any exception rolls back. Helpers: `session.begin()` (SQLAlchemy), `transaction.atomic` (Django), `DB::transaction` (Laravel), `@Transactional` (Spring), `prisma.$transaction`. Keep heavy work outside; lock hot rows (counters, balances, settings) last, not first. "No lock at all" is not a goal; minimal lock time is.
+
+## Retry rules (TX-006, TX-007)
+
+Retry deadlocks and serialization failures only for whole, safe units of work, a bounded number of times. Never retry when the commit outcome is unknown; look the result up by operation id.
+
+## Migration extras (MIG-001…MIG-009)
+
+- PostgreSQL: `CREATE INDEX CONCURRENTLY` runs outside a transaction; use it for large tables.
+- Write "rollback" only when you know what happens to data created after the migration; otherwise plan roll-forward.
+
+## Find every writer first (CTX-003)
+
+Before renaming or retyping a column, changing a model or adding a constraint, list every code path that reads or writes it. Search the table/model name; when the optional CodeGraph integration is available use `codegraph callers <ModelOrRepository> --json` and `codegraph impact <Symbol> --json` to include jobs, admin tools and imports.

@@ -34,3 +34,10 @@ Use this reference only when the project explicitly sets `foreign_key_policy = "
 ## When to argue for an FK anyway
 
 Ledgers, money movements, permissions and anything where an orphan is a correctness or security bug. Present the tradeoff (integrity guarantee vs write cost, migration flexibility, sharding plans) and let the user decide.
+
+## Policy notes (DB-009)
+
+- Follow existing migrations and `.devskills.toml` `[database].foreign_key_policy`: `allowed` (default), `discouraged` or `forbidden`. Do not remove existing constraints to match a preference.
+- For new projects prefer database-enforced integrity for relations in the same database; assess migration locks and delete behavior first.
+- Projects intentionally avoiding FKs must document the integrity owner, parent-existence and delete races, reference index, deletion policy and orphan reconciliation. The examples here are not universal defaults.
+- Money, ledger and permissions data require an explicit integrity tradeoff.

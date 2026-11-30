@@ -2,6 +2,8 @@
 
 import importlib.util
 import json
+import subprocess
+import sys
 import unittest
 import zipfile
 
@@ -13,6 +15,15 @@ R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationship
 REL = 'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"'
 P = 'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"'
 A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+
+
+def fts5_available():
+    import sqlite3
+    try:
+        sqlite3.connect(":memory:").execute("CREATE VIRTUAL TABLE probe USING fts5(text)")
+    except sqlite3.OperationalError:
+        return False
+    return True
 
 
 def make_zip(path, parts):
@@ -168,6 +179,83 @@ class KnowledgeIndexTest(unittest.TestCase):
 
         (self.root / ".knowledge" / "mirrors" / "docs" / "spec.md").write_text("tampered", encoding="utf-8")
         self.assertIn("generated file edited", self.knowledge("check").stdout)
+
+    def test_index_lists_each_document_once_with_a_summary(self):
+        write(self.root, "docs/orders.md", "---\ndescription: Order lifecycle and refund rules.\n---\n# Orders\n")
+        write(self.root, "docs/billing.md", "# Billing\n\nInvoices are issued monthly in arrears.\n\nMore text.\n")
+        self.assertEqual(self.knowledge("init").returncode, 0)
+        index = (self.root / ".knowledge" / "INDEX.md").read_text(encoding="utf-8")
+        self.assertIn("Order lifecycle and refund rules.", index, "frontmatter description is the summary")
+        self.assertIn("Billing: Invoices are issued monthly in arrears.", index, "heading + first sentence")
+        billing_rows = [line for line in index.splitlines() if "docs/billing.md" in line]
+        self.assertEqual(len(billing_rows), 1)
+        self.assertNotIn("](", billing_rows[0], "a Markdown source's mirror path follows the stated rule, no link")
+        self.assertIn(".knowledge/mirrors/<path>", index)
+        docx_rows = [line for line in index.splitlines() if "docs/design.docx" in line]
+        self.assertIn("(mirrors/docs/design.docx.md)", docx_rows[0], "other formats link to their differently named copy")
+        self.assertIn("--search", index)
+
+    def test_search_returns_ranked_snippets_with_source_and_lines(self):
+        write(self.root, "docs/refunds.md", "# Refunds\n\nIntro.\n\n## Partial refund\n\nA partial refund keeps the "
+                                             "order open until the remaining amount ships.\n\n## Other\n\nUnrelated.\n")
+        self.assertEqual(self.knowledge("init").returncode, 0)
+        search = self.knowledge("search", "partial refund", "--top", "2")
+        self.assertEqual(search.returncode, 0, search.stdout + search.stderr)
+        first = search.stdout.splitlines()[0]
+        self.assertIn("docs/refunds.md", first)
+        self.assertIn("Partial refund", first, "the section heading is shown")
+        self.assertRegex(first, r"mirrors/docs/refunds\.md:\d+-\d+", "mirror line range to read next")
+        self.assertIn("remaining amount", search.stdout)
+        self.assertNotIn("Unrelated", search.stdout, "only the matching section is returned")
+        self.assertNotIn("abcd1234efgh5678", self.knowledge("search", "api_key").stdout, "snippets come from redacted mirrors")
+        if fts5_available():
+            self.assertEqual(len(list((self.root / ".knowledge" / ".cache").glob("search-*.sqlite"))), 1, "FTS5 cache was used")
+        ignore = (self.root / ".knowledge" / ".cache" / ".gitignore").read_text(encoding="utf-8")
+        self.assertEqual(ignore.strip(), "*", "the search cache is never committed")
+        self.assertIn("CURRENT", self.knowledge("check").stdout, "the cache does not make the index stale")
+
+    def test_search_refreshes_after_rebuild_and_handles_odd_queries(self):
+        self.assertEqual(self.knowledge("init").returncode, 0)
+        self.assertIn("no matches", self.knowledge("search", "zebracorn").stdout)
+        write(self.root, "docs/new.md", "# Zebracorn\n\nA zebracorn appears.\n")
+        self.assertEqual(self.knowledge("build").returncode, 0)
+        self.assertIn("docs/new.md", self.knowledge("search", "zebracorn").stdout, "the cache follows the manifest")
+        caches = list((self.root / ".knowledge" / ".cache").glob("search-*.sqlite"))
+        self.assertLessEqual(len(caches), 1, "a cache is named by its manifest and old ones are removed, never overwritten")
+        for odd in ('"unbalanced', "a AND OR", "NEAR(", "*", "a -x", "dữ liệu"):
+            completed = self.knowledge("search", odd)
+            self.assertEqual(completed.returncode, 0, f"{odd!r}: {completed.stdout}{completed.stderr}")
+
+    def test_search_works_in_a_project_path_with_uri_characters(self):
+        project = make_temp_dir(self) / "shop #2 100%"
+        write(project, "docs/refunds.md", "# Refunds\n\nA partial refund keeps the order open.\n")
+        self.assertEqual(run_cli("knowledge", "init", "--repo", str(project)).returncode, 0)
+        for _ in range(2):  # first call builds the cache, second reuses it
+            completed = run_cli("knowledge", "search", "partial refund", "--repo", str(project))
+            self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+            self.assertIn("docs/refunds.md", completed.stdout)
+        if fts5_available():
+            self.assertEqual(len(list((project / ".knowledge" / ".cache").glob("search-*.sqlite"))), 1)
+
+    def test_search_without_fts5_falls_back_to_a_scan(self):
+        write(self.root, "docs/refunds.md", "# Refunds\n\n## Partial refund\n\nA partial refund keeps the order open.\n")
+        self.assertEqual(self.knowledge("init").returncode, 0)
+        script = self.root / ".knowledge" / "build.py"
+        completed = subprocess.run([sys.executable, str(script), "--search", "partial refund", "--no-fts"],
+                                   capture_output=True, text=True, check=False, cwd=self.root)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("docs/refunds.md", completed.stdout)
+        self.assertIn("Partial refund", completed.stdout)
+
+    def test_repository_searches_skip_markdown_mirrors_that_duplicate_originals(self):
+        self.assertEqual(self.knowledge("init").returncode, 0)
+        ignore = (self.root / ".knowledge" / ".ignore").read_text(encoding="utf-8")
+        self.assertIn("mirrors/**/*.md", ignore)
+        self.assertIn("!mirrors/**/*.*.md", ignore, "converted Office/PDF/HTML copies stay searchable")
+        (self.root / ".knowledge" / ".ignore").write_text("custom\n", encoding="utf-8")
+        self.assertEqual(self.knowledge("build").returncode, 0)
+        self.assertEqual((self.root / ".knowledge" / ".ignore").read_text(encoding="utf-8"), "custom\n", "a team's own file is kept")
+        self.assertIn("CURRENT", self.knowledge("check").stdout)
 
     def test_check_without_index_is_blocked(self):
         completed = run_cli("knowledge", "check", "--repo", str(make_temp_dir(self)))

@@ -104,7 +104,7 @@ PROMPT_AREAS = {
         "nghiep vu", "business logic", "controller", "handler", "middleware", "hangfire", "celery",
     ],
     "implement-frontend": [
-        "re:trang(?!\\s+thai)", "setting", "cai dat", "dieu khoan", "gioi thieu", "noi dung", "app", "ung dung",
+        "re:trang(?!\\s+thai)", "setting", "cai dat", "dieu khoan", "gioi thieu", "app", "ung dung",
         "apk", "ipa", "aab",
         "man hinh", "giao dien", "ui", "ux", "screen", "page", "trang web", "trang chu", "component", "form",
         "nut", "button", "layout", "responsive", "dark mode", "theme", "css", "mobile", "android", "ios",
@@ -219,6 +219,10 @@ AREA_IGNORED_PHRASES = {
     "review-code": re.compile(r"\breview\s+(?:lai\s+)?(?:giao\s+dien|ui|ux|man\s+hinh|layout)\b|\b(?:ui|ux|visual)\s+review\b"),
     "change-database": re.compile(r"\bindex\s+(?:(?:cho|for)\s+)?(?:tai\s+lieu|docs)\b|\bknowledge\s+index\b"),
     "index-project-knowledge": re.compile(r"\btai\s+lieu\s+code\b"),
+    # LLM tokens ("tiết kiệm token", "token usage", "prompt tokens") are a cost topic, not authentication.
+    "review-security": re.compile(
+        r"\b(?:tiet\s+kiem|ton|so|dem|luong|het|giam|toi\s+uu|save|saving|reduce|fewer|count)\s+(?:\w+\s+){0,2}tokens?\b"
+        r"|\btokens?\s+(?:usage|budget|count|limit|cost)\b|\b(?:llm|model|prompt|context|output|input)\s+tokens?\b"),
 }
 BUILD_WORDS = [
     "them", "sua", "fix", "trien khai", "implement", "viet", "tao", "xay dung", "build",
@@ -269,14 +273,21 @@ IMPERATIVE_RE = re.compile(r"(?<![a-z0-9])(di|giup|hay|vui\s+long|nhe|luon|pleas
 # document names many areas and imperatives that are not the user's request, so only the user's own words are
 # routed; the pasted text is routed only when the message contains nothing else.
 PASTED_RE = re.compile(r'<pasted_content id="([^"]*)">(.*?)</pasted_content id="\1">', re.S)
+# The harness delivers background-task results and reminders as user-turn messages. Their text (tool output,
+# agent reports) is not a request: routing it would replace the user's real requirement with keywords from logs.
+SYSTEM_BLOCK_RE = re.compile(r"<(task-notification|system-reminder)>.*?</\1>", re.S)
+
+
+def without_system_blocks(prompt):
+    return SYSTEM_BLOCK_RE.sub(" ", prompt or "")
 
 
 def own_words(prompt):
     """The user's own text of a prompt, or the pasted text when the user wrote nothing besides it."""
-    own = PASTED_RE.sub(" ", prompt or "")
+    own = PASTED_RE.sub(" ", without_system_blocks(prompt))
     if own.strip():
         return own
-    return " ".join(m.group(2) for m in PASTED_RE.finditer(prompt or ""))
+    return " ".join(m.group(2) for m in PASTED_RE.finditer(without_system_blocks(prompt)))
 
 PROMPT_AREA_RES = {skill: _words_re(words) for skill, words in PROMPT_AREAS.items()}
 WORK_RE = _words_re(WORK_WORDS)
@@ -598,9 +609,16 @@ RULE = (
 )
 
 
+# After the full RULE has been sent once in a session, later prompts get only this prefix.
+RULE_REMINDER = "SKILL GATE (rules above still apply):"
+
+
 def cmd_prompt(p):
     sid = p.get("session_id") or ""
-    route = route_prompt(p.get("prompt") or "")
+    prompt = p.get("prompt") or ""
+    if prompt.strip() and not without_system_blocks(prompt).strip():
+        return  # only harness notifications: keep the user's current requirement and inject nothing
+    route = route_prompt(prompt)
     areas, is_work = route["areas"], route["work"]
     needed = skills_for_request(route, superpowers_enabled())
     st = load_state(sid)
@@ -612,8 +630,10 @@ def cmd_prompt(p):
         st["last_request"] = needed
     # Required by the end of THIS request only when it asks for work; a question gets a suggestion.
     st["request_required"] = needed if is_work else []
+    first_prompt = not st.get("rule_sent")
+    st["rule_sent"] = True
     save_state(sid, st)
-    text = RULE
+    text = RULE if first_prompt else RULE_REMINDER
     if needed:
         loaded = loaded_skills(p, st)
         todo = [s for s in needed if norm(s) not in loaded]
@@ -625,8 +645,12 @@ def cmd_prompt(p):
                                                                                 ", ".join(todo)))
     if is_work and route["documentation"]:
         text += "\nThis request explicitly adds code comments or docstrings. Load code-documentation if available."
-    if route["delegation"]:
+    if route["delegation"] and not st.get("delegation_hint_sent"):
         text += DELEGATION_HINT
+        st["delegation_hint_sent"] = True
+        save_state(sid, st)
+    if text == RULE_REMINDER:
+        return  # nothing new to say for this prompt
     emit({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}})
 
 
@@ -778,6 +802,12 @@ def cmd_compact(p):
     # Soft reminder only: loaded skills stay "loaded" for the gate after compaction.
     if (p.get("source") or "") != "compact":
         return
+    # The summary may drop the rule and hints sent earlier: send them again on the next prompt.
+    sid = p.get("session_id") or ""
+    st = load_state(sid)
+    st.pop("rule_sent", None)
+    st.pop("delegation_hint_sent", None)
+    save_state(sid, st)
     emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": (
         "SKILL GATE: context was compacted. Skills already loaded stay valid for the gate; if you no longer "
         "remember a skill's rules for the area you are working on, re-invoke it with the Skill tool.")}})

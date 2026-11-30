@@ -2,7 +2,7 @@
 name: discover-codebase
 description: "Use when tracing existing repository code, callers, data flow or the impact of a proposed change. Triggers (vi): đọc code, tìm code, code này chạy thế nào, luồng hiện tại, ảnh hưởng file nào, bảng nào bị tác động."
 metadata:
-  version: "1.0.8"
+  version: "1.0.9"
   suite: devskills
 ---
 
@@ -14,7 +14,7 @@ Build an evidence-based picture of a feature before editing: screens, routes, cl
 
 ## Procedure
 
-1. **Project knowledge first.** If `.knowledge/INDEX.md` exists: run `python3 .knowledge/build.py --check` (rebuild when `STALE`), search `.knowledge/mirrors` with `rg`, and verify exact wording, PDF pages and spreadsheet cells in the linked originals. If the project has documents (`docs/`, `specs/`, tickets, Office/PDF files) but no index, create one with index-project-knowledge.
+1. **Project knowledge first.** If `.knowledge/INDEX.md` exists: run `python3 .knowledge/build.py --check` (rebuild when `STALE`), find passages with `python3 .knowledge/build.py --search "<terms>"` and read only the listed mirror lines (`rg` for exact strings), and verify exact wording, PDF pages and spreadsheet cells in the linked originals. If the project has documents (`docs/`, `specs/`, tickets, Office/PDF files) but no index, create one with index-project-knowledge.
 2. **Repository instructions.** Read `CLAUDE.md`, `AGENTS.md`, `.claude/rules/`, `CONTRIBUTING`, lint and editor configs. They define conventions you must keep.
 3. **Inventory.** `DS inspect --feature <keywords> [--run <id>]` writes `context-map.json` and `context-map.md`: stack and versions from manifests, test commands, DB engines, feature files with roles, symbols and their callers, DB entities, secret files (never read), and uncommitted changes to preserve.
 5. **Code graph (optional, CodeGraph).** `inspect` reports `code_graph` in the context map. The flag is `--codegraph auto|on|off` (default: env `DEVSKILLS_CODEGRAPH`, then `.devskills.toml [integrations] codegraph`, then `auto`).
@@ -31,7 +31,7 @@ Build an evidence-based picture of a feature before editing: screens, routes, cl
 ## Rules
 
 - CTX-006: never import or run application modules just to explore; read and parse statically.
-- AGENT-003: do not open `.env`, keys or credential files for context; `inspect` lists them without reading.
+- AGENT-003: do not open `.env`, keys or credential files for context; `inspect` lists them without reading. Only target classification before a destructive or data-changing command (OPS-014) may read the connection-target keys (host, port, database name) of the env file the command loads, never printing or storing secret values.
 - CTX-009: new code extends the project's own bases, helpers and reference module; a new base class, helper, library or pattern needs a stated reason (nothing existing fits) in the design.
 - DES-007: note the patterns in use and the import direction between layers (reference module + `rg` on imports); they are the architecture to follow.
 - CODE-011: note the enums/choices/constant groups, settings and i18n catalogues the feature touches (`inspect` lists values and key constants) so the code uses them instead of literals.
