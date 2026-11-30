@@ -2,6 +2,7 @@
 
 import json
 import sys
+from pathlib import Path
 import unittest
 
 from devskills.api_contract import diff_specs
