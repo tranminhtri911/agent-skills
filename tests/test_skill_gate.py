@@ -326,7 +326,7 @@ class HookEndToEndTest(unittest.TestCase):
 
     def test_code_edit_is_denied_until_the_requests_skills_are_loaded(self):
         root = make_temp_dir(self)
-        if any(part in str(root).lower() for part in skill_gate.SKIP_PARTS):
+        if any(part in skill_gate.portable_path(str(root)) for part in skill_gate.SKIP_PARTS):
             self.skipTest("temp dir is on a path the gate skips by design (e.g. /tmp)")
         self.enable_superpowers(False)
         code = write(root, "app/survey_service.py", "def list_results():\n    return []\n")
@@ -399,7 +399,7 @@ class WindowsCompatibilityTest(unittest.TestCase):
     def test_backslash_paths_in_skipped_folders_are_not_gated(self):
         self.raw_hook("prompt", {"prompt": "Sửa lỗi truy vấn"})
         for path in ("C:\\repo\\node_modules\\lib\\index.js", "C:\\repo\\.git\\hooks\\x.py",
-                     "C:\\Users\\me\\AppData\\Local\\Temp\\scratch.py"):
+                     "C:\\Users\\me\\AppData\\Local\\Temp\\claude\\scratchpad\\scratch.py"):
             self.assertIsNone(self.raw_hook("gate", {"tool_name": "Edit", "tool_input": {"file_path": path}}), path)
 
     def test_powershell_commands_are_gated_like_bash(self):

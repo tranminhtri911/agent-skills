@@ -74,7 +74,6 @@ SKIP_PARTS = (
     "/.playwright-mcp/", "/private/tmp/", "/tmp/", "/scratchpad/", "/build/", "/dist/",
     "/.next/", "/graphify-out/", "/.codegraph/",
     "/tools/skill-gate/",  # the gate's own source holds the patterns below and would match itself
-    "/appdata/local/temp/",  # Windows %TEMP%
 )
 
 
