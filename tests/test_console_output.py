@@ -11,7 +11,7 @@ from devskills import cli
 class ConsoleOutputTest(unittest.TestCase):
     def test_non_ascii_output_survives_a_windows_code_page(self):
         raw = io.BytesIO()
-        stream = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+        stream = io.TextIOWrapper(raw, encoding="cp1252", errors="strict", newline="\n")
         cli.use_utf8_output(stream)
         stream.write("Xóa dữ liệu → 合計 ⛔\n")
         stream.flush()

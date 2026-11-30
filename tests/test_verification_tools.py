@@ -122,7 +122,7 @@ class NativeChecksTest(unittest.TestCase):
     def test_execute_records_pass_for_exit_zero_tool(self):
         root = make_temp_dir(self)
         init_git_repo(root)
-        write(root, "Makefile", f"lint:\n\t{PY} -c \"print('lint ok')\"\n")
+        write(root, "Makefile", f"lint:\n\t\"{Path(PY).as_posix()}\" -c \"print('lint ok')\"\n")
         commit_all(root)
         started = run_cli_json("run", "start", "--repo", str(root), "--risk", "R1")[1]
         code, payload = run_cli_json("native-checks", "--repo", str(root), "--all-projects", "--execute",

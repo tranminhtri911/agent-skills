@@ -92,7 +92,7 @@ class InstallerTest(unittest.TestCase):
         first = self.installer("install", "--skills", "dev-orchestrate", "--with-venv", str(venv), "--extras", "none")
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
         self.assertIn("venv: creating", first.stdout)
-        venv_python = venv / "bin" / "python"
+        venv_python = venv / "Scripts" / "python.exe" if os.name == "nt" else venv / "bin" / "python"
         recorded = (self.target / "dev-orchestrate" / "scripts" / "_runtime" / "PYTHON").read_text(encoding="utf-8").strip()
         self.assertEqual(recorded, str(venv_python))
         doctor = subprocess.run([sys.executable, str(self.target / "dev-orchestrate" / "scripts" / "ds.py"), "doctor", "--json"],
@@ -189,6 +189,9 @@ class InstallerTest(unittest.TestCase):
                                   capture_output=True, text=True, encoding="utf-8", env=env, check=False, timeout=300)
 
         rules = (REPO_ROOT / "tools" / "agent-rules.md").read_text(encoding="utf-8").strip()
+        launcher = installer_module.windows_python_launcher(sys.executable)
+        if launcher:
+            rules = installer_module.render_python_launcher(rules, launcher)  # Windows shows `py -3`
         dry = run("install", "--skills", "dev-orchestrate", "--with-skill-gate", "--dry-run")
         self.assertIn("agent rules: update in", dry.stdout)
         self.assertIn("old hand-pasted wording", claude_md.read_text(encoding="utf-8"), "a dry run writes nothing")
@@ -437,7 +440,7 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stdout)
         text = (self.target / "test-safely" / "SKILL.md").read_text(encoding="utf-8")
         self.assertNotIn("${CLAUDE_SKILL_DIR}", text)
-        self.assertIn(str(self.target / "test-safely"), text)
+        self.assertIn((self.target / "test-safely").as_posix(), text, "forward slashes survive every shell")
 
     def test_guard_removes_legacy_settings_and_preserves_other_hooks(self):
         settings = make_temp_dir(self) / "settings.json"

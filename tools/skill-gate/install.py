@@ -51,7 +51,7 @@ def hook_command(hook_path, windows=os.name == "nt", py_launcher=None, executabl
     """
     if not windows:
         return "python3 " + shlex.quote(hook_path)
-    launcher = py_launcher if py_launcher is not None else shutil.which("py")
+    launcher = shutil.which("py") if py_launcher is None else py_launcher  # "" = no launcher
     script = '"%s"' % hook_path.replace("\\", "/")
     if launcher:
         return "py -3 " + script

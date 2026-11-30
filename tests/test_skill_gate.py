@@ -447,7 +447,7 @@ class HookCommandTest(unittest.TestCase):
         self.assertNotIn("'", command, "cmd.exe does not understand single quotes")
 
     def test_windows_without_the_launcher_uses_the_installing_interpreter(self):
-        command = gate_install.hook_command("C:\\h\\skill-gate.py", windows=True, py_launcher=None,
+        command = gate_install.hook_command("C:\\h\\skill-gate.py", windows=True, py_launcher="",
                                             executable="C:\\Python313\\python.exe")
         self.assertEqual(command, '"C:/Python313/python.exe" "C:/h/skill-gate.py"')
 
