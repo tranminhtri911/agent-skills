@@ -6,6 +6,8 @@ import copy
 import json
 import shutil
 import subprocess
+import threading
+import time
 import unittest
 
 from devskills import evidence
@@ -198,6 +200,69 @@ class EvidenceCommandTest(unittest.TestCase):
         _, payload = run_cli_json("evidence", "report", "--task", "demo42_copy", cwd=self.repo)
         self.assertEqual(payload["details"]["totals"]["OK"], 1)
         self.assertEqual(payload["details"]["totals"]["NOT_RUN"], 1)
+
+
+class ProgressCommandTest(unittest.TestCase):
+    """`evidence progress`: a cheap snapshot a tracker relays while the run is still going (E2E-011)."""
+
+    def setUp(self):
+        self.repo = make_temp_dir(self)
+        init_git_repo(self.repo)
+        write(self.repo, "README.md", "demo\n")
+        commit_all(self.repo)
+        self.assertEqual(run_cli("evidence", "init", "--task", "demo42", cwd=self.repo).returncode, 0)
+        write(self.repo, "evidence/demo42/checklist.json", json.dumps(EXAMPLE, ensure_ascii=False))
+        self.assertEqual(run_cli("evidence", "checklist", "--task", "demo42", cwd=self.repo).returncode, 0)
+        self.task_dir = self.repo / "evidence/demo42"
+
+    def test_snapshot_counts_done_running_and_pending_cases_and_shows_the_last_log_lines(self):
+        tc01 = "demo42-TC01_create-allday-qty3"
+        write(self.task_dir, f"{tc01}/step01_room-a.png", PNG_1PX)
+        write(self.task_dir, f"{tc01}/step02_memo-lines.png", PNG_1PX)
+        write(self.task_dir, "progress.md", "- 10:40 | demo42-TC01 | start\n- 10:41 | demo42-TC01 | step 01 | PASS\n"
+                                            "- 10:42 | demo42-TC01 | step 02 | NG | memo shows ×2, expected ×3\n")
+        code, payload = run_cli_json("evidence", "progress", "--task", "demo42", cwd=self.repo)
+        self.assertEqual(code, 0, "progress is not a verdict and never fails the caller")
+        details = payload["details"]
+        self.assertEqual(details["state"], "running")
+        self.assertEqual((details["done"], details["total"]), (0, 2))
+        cases = {case["id"]: case for case in details["cases"]}
+        self.assertEqual(cases["demo42-TC01"]["state"], "RUNNING")
+        self.assertEqual((cases["demo42-TC01"]["steps_shot"], cases["demo42-TC01"]["steps_total"]), (2, 3))
+        self.assertEqual(cases["demo42-TC02"]["state"], "PENDING")
+        self.assertEqual(details["last_log"][-1], "- 10:42 | demo42-TC01 | step 02 | NG | memo shows ×2, expected ×3")
+
+        text = run_cli("evidence", "progress", "--task", "demo42", cwd=self.repo).stdout
+        self.assertIn("demo42: 0/2 case(s) done", text)
+        self.assertIn("RUNNING  demo42-TC01  steps with screenshots 2/3", text)
+
+    def test_finished_cases_take_the_summary_result_and_the_run_completes(self):
+        for folder, case_id, result in (("demo42-TC01_create-allday-qty3", "demo42-TC01", "OK"),
+                                        ("demo42-TC02_short-time-no-allday", "demo42-TC02", "NG")):
+            write(self.task_dir, f"{folder}/step01_memo.png", PNG_1PX)
+            write(self.task_dir, f"{folder}/summary_{case_id}.md", summary(case_id, result, "`step01_memo.png`"))
+        _, payload = run_cli_json("evidence", "progress", "--task", "demo42", cwd=self.repo)
+        details = payload["details"]
+        self.assertEqual(details["state"], "complete")
+        self.assertEqual(details["counts"]["NG"], 1)
+        self.assertEqual([case["state"] for case in details["cases"]], ["OK", "NG"])
+
+    def test_wait_returns_early_when_evidence_changes_and_reports_no_change_after_the_timeout(self):
+        fingerprint = evidence.progress_fingerprint(self.task_dir)
+        self.assertFalse(evidence.wait_for_progress_change(self.task_dir, fingerprint, timeout_seconds=0.3,
+                                                           poll_seconds=0.05))
+        writer = threading.Timer(0.2, lambda: write(self.task_dir, "progress.md", "- 10:50 | demo42-TC02 | start\n"))
+        writer.start()
+        started = time.monotonic()
+        changed = evidence.wait_for_progress_change(self.task_dir, fingerprint, timeout_seconds=10, poll_seconds=0.05)
+        writer.join()
+        self.assertTrue(changed)
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_wait_is_bounded(self):
+        completed = run_cli("evidence", "progress", "--task", "demo42", "--wait", "9999", cwd=self.repo)
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn("--wait", completed.stderr)
 
 
 class StepTableTest(unittest.TestCase):

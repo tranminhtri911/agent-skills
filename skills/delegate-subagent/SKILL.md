@@ -2,7 +2,7 @@
 name: delegate-subagent
 description: "Use when a task needs to read a new document, source tree or reference beyond what this session already holds, or has independent long-running work (build, test suite, E2E run, log analysis) that can run beside the main thread. Keeps the main context small by delegating to subagents with their own context. Triggers (vi): subagent, tách agent, chạy song song, chạy nền, đọc tài liệu khác, tóm tắt tài liệu, tiết kiệm context, tràn context."
 metadata:
-  version: "1.0.10"
+  version: "1.0.11"
   suite: devskills
 ---
 
@@ -31,6 +31,7 @@ Thresholds are guides for a single-task request, not limits: a 200-line file rea
 
 - **haiku** (effort high where the host offers it): finding, listing, extracting, running a command and reporting pass/fail with the failing lines. Clear question, checkable answer.
 - **sonnet**: reading and summarizing documents, tracing a module's flow, comparing versions, running an E2E checklist and judging screenshots.
+- **sonnet, effort low** (the latest Sonnet): tracking a background run — re-running its progress command and relaying each change to the main conversation, without judging it (e2e-evidence E2E-011). Never the main model for tracking.
 - **main model**: ambiguity, design, money/security/permissions, and anything a sonnet result left uncertain on a point that matters.
 - Escalate once, do not loop: an incomplete haiku result gets that part rerun with sonnet; an incomplete sonnet result is finished in the main thread.
 
@@ -75,6 +76,7 @@ Ask a question; do not hand over your hypothesis to be confirmed, or it comes ba
 | "Look at the billing code" | Goal, paths, scope, return contract (DLG-003) |
 | "Confirm the bug is in `calc_fee`" | "Which function produces the wrong fee for input …? Cite lines." |
 | Waiting idle on a 10-minute E2E run | Background subagent; keep working on what does not overlap (DLG-004) |
+| The user hears nothing during a 40-minute background E2E run | A Sonnet low-effort tracker beside the runner relays progress (DLG-002, E2E-011) |
 | 26 spec files → 26 subagents | 3–4 batches, one subagent each, same table format, merged in main (DLG-004) |
 | Two subagents editing `routes.py` | One writer per file; a worktree each does not make it safe (DLG-004) |
 | Pasting the subagent's whole report to the user | Relay the conclusion; verify the facts it rests on (DLG-005) |

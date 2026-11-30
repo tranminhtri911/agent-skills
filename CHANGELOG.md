@@ -2,6 +2,11 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.11 (2026-11-30)
+
+- e2e-evidence: progress is reported while a run goes (rule E2E-011). The runner appends each judged step, case result and stop to `<task>/progress.md` as it happens; the user gets a line after each case and at once on NG or a stop. New `ds.py evidence progress --task <task> [--wait SECONDS]` prints cases done per result, the case running with its steps that have screenshots and the last log lines (`--wait`, at most 600 s, first blocks until the run changes a file); its gate is `not_applicable` — progress is never a verdict. A background run gets a tracker beside the runner: latest Sonnet, effort low, read-only, re-running `progress --wait 90` and sending each change to the main conversation (brief in `references/run-and-capture.md` section 6).
+- delegate-subagent: DLG-002 names Sonnet at effort low for tracking a background run, never the main model; the background-run brief template points E2E runs at the progress log and tracker.
+
 ## 1.0.10 (2026-11-30)
 
 - Native Windows support (PowerShell/cmd, Python ≥ 3.11), tested in CI on Windows, macOS and Linux (`.github/workflows/tests.yml`, Python 3.11 and 3.13, without UTF-8 mode, plus an install/hook smoke test). INSTALL.md has a Windows section.

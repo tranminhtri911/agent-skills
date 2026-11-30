@@ -56,6 +56,8 @@ Return (max 20 lines):
 - paths of reports and screenshots. No full logs.
 ```
 
+An E2E run also appends each judged step, case result and stop to `<task>/progress.md`, and a tracker on the latest Sonnet at effort low relays it while the run goes: brief in e2e-evidence `references/run-and-capture.md` section 6.
+
 ## How to start a subagent
 
 **Claude Code** — the Agent tool:
@@ -64,7 +66,7 @@ Return (max 20 lines):
 | --- | --- |
 | `subagent_type` | `Explore` for read-only search; `general-purpose` for reading plus running commands |
 | `model` | `haiku` or `sonnet` (DLG-002); omit to use the session's model |
-| `effort` | `high` with haiku for mechanical work, as this skill directs |
+| `effort` | `high` with haiku for mechanical work; `low` with sonnet for a progress tracker |
 | `run_in_background` | for runs of more than a minute (DLG-004) |
 | `isolation` | `worktree` when parallel subagents edit files |
 | `description` | 3-5 words: what it does |

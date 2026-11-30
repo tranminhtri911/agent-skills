@@ -389,7 +389,7 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
     knowledge_search.add_argument("--top", type=int, default=5, help="number of results (1-50)")
     knowledge_search.set_defaults(handler="devskills.knowledge:run")
 
-    evidence = commands.add_parser("evidence", help="E2E/manual test evidence by checklist: init, checklist, report")
+    evidence = commands.add_parser("evidence", help="E2E/manual test evidence by checklist: init, checklist, progress, report")
     evidence_actions = evidence.add_subparsers(dest="evidence_action", required=True, metavar="ACTION")
     evidence_init = evidence_actions.add_parser("init", help="create <root>/<task>/ and add the evidence root to .gitignore")
     evidence_checklist = evidence_actions.add_parser(
@@ -408,6 +408,14 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
     evidence_init.add_argument("--task", required=True, help="ticket or task id, one folder per task, e.g. no63_5")
     evidence_checklist.add_argument("--task", required=True, help="task folder whose checklist.json is rendered")
     evidence_report.add_argument("--task", help="report one task (default: every task under the root)")
+    evidence_progress = evidence_actions.add_parser(
+        "progress", help="how far a run is: cases done per result, the case in progress, the last progress.md lines")
+    _add_common(evidence_progress)
+    evidence_progress.add_argument("--root", metavar="DIR", help="evidence root (default: as for the other actions)")
+    evidence_progress.add_argument("--task", required=True, help="task folder whose run is tracked")
+    evidence_progress.add_argument("--wait", type=float, metavar="SECONDS",
+                                   help="first wait until the run adds or changes a file, at most SECONDS (max 600)")
+    evidence_progress.set_defaults(handler="devskills.evidence:cmd_progress")
 
     spec = commands.add_parser("spec", help="task specs from require.md: init, build (plan.html, sub_tasks, checklist.html), source")
     spec_actions = spec.add_subparsers(dest="spec_action", required=True, metavar="ACTION")

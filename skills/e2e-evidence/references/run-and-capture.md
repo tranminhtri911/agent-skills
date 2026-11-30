@@ -105,3 +105,25 @@ const { chromium } = require('playwright'); // an installed copy; do not add it 
 ```
 
 Selectors and URLs come from the real screens; read the page before writing the script. After the run, open every screenshot (step 5 of the skill) — a script that finished is not a passed case.
+
+## 6. Track progress with a small model
+
+The runner (main thread or a background subagent) appends to `<task>/progress.md` as each event happens (SKILL.md, E2E-011). A runner subagent gets this line in its brief: "After each judged step, each case summary and any stop, append one line to `<task>/progress.md` in the E2E-011 shape before doing anything else."
+
+When the run is in a background subagent, start the tracker in the same message as the runner. Claude Code: Agent tool with `subagent_type: "general-purpose"`, `model: "sonnet"` (the latest Sonnet), `effort: "low"`, `description: "Track E2E <task>"`, and this brief:
+
+```
+Goal: tell the user how far the E2E run of task <task> has got, while it runs.
+Command: python3 "<e2e-evidence skill dir>/scripts/ds.py" evidence progress --task <task> --wait 90
+  (working directory: <repository root>). Run it again each time it returns.
+Send to the main conversation (SendMessage to "main"), one line each, only when something moved:
+- a case got its result:   E2E <task> · <done>/<total> done · OK n · NG n · now <case-id> step NN/MM
+- a log line with NG:      NG <case-id> step NN: expected <value> / screen <value>   (copy the values from the log line)
+- a log line with stopped: STOP <case-id>: <what is needed>
+Stop when the output says `complete`, or after 15 minutes without `changed: yes`
+(then send: E2E <task> stalled at <case-id> step NN/MM, last log: <line>).
+Read-only: run only that command; do not open screenshots or summaries, judge results, edit files or load skills.
+Return (max 3 lines): the last progress line you sent and why you stopped.
+```
+
+The tracker relays; it never decides. The final verdict per case comes from `DS evidence report` after the runner returns (procedure steps 7-8). Hosts without background messages: run `DS evidence progress --task <task>` in the main thread at each notification and when the user asks.

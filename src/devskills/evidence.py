@@ -1,4 +1,4 @@
-"""E2E / manual test evidence by checklist: `evidence init`, `evidence checklist`, `evidence report`.
+"""E2E / manual test evidence by checklist: `evidence init`, `evidence checklist`, `evidence progress`, `evidence report`.
 
 Layout under the evidence root (gitignored, one folder per ticket or task):
 
@@ -7,6 +7,7 @@ Layout under the evidence root (gitignored, one folder per ticket or task):
     <root>/<task>/<case-id>_<slug>/         one folder per case
         stepNN[a-z]_<what-is-shown>.png     screenshots named by step after verification
         summary_<case-id>.md                front matter `result: OK|NG|PARTIAL|BLOCKED|NOT_RUN` + step table
+    <root>/<task>/progress.md               one line per step / case the runner finished, read by `progress`
     <root>/<task>/report.html               the one report: every case OK/NG with reasons and links, then each
                                             case's checklist steps with result, observation and screenshots
 
@@ -20,6 +21,7 @@ import argparse
 import html
 import json
 import re
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -38,6 +40,7 @@ from devskills.models import (
     EXEC_COMPLETED,
     GATE_BLOCKED,
     GATE_FAIL,
+    GATE_NOT_APPLICABLE,
     GATE_PASS,
     GATE_WARN,
     CheckResult,
@@ -1176,4 +1179,118 @@ def cmd_report(args: argparse.Namespace) -> int:
                          gate_result=gate, domain_result=_verdict(totals).lower(), summary=summary,
                          findings=all_findings, details={"root": str(root), "totals": totals},
                          evidence_refs=[str(task_dir / TASK_REPORT_HTML) for task_dir in task_dirs])
+    return emit_result(args, repo_root, result, lines)
+
+
+# --------------------------------------------------------------------------- progress while a run is going (E2E-011)
+
+PROGRESS_LOG = "progress.md"
+PROGRESS_RUNNING = "RUNNING"
+PROGRESS_PENDING = "PENDING"
+PROGRESS_LOG_TAIL = 3
+PROGRESS_MAX_WAIT_SECONDS = 600  # stays below the tool-call timeouts of agent hosts
+PROGRESS_POLL_SECONDS = 1.0
+
+
+def _steps_with_screenshots(images: list[str]) -> set[int]:
+    """Checklist step numbers that have at least one screenshot; preconditions (step00) are not steps."""
+    numbers: set[int] = set()
+    for name in images:
+        match = STEP_IMAGE_PREFIX.match(name)
+        if not match:
+            continue
+        first = int(match.group(1))
+        last = int(match.group(2)) if match.group(2) else first
+        numbers.update(number for number in range(first, last + 1) if number > 0)
+    return numbers
+
+
+def _progress_case(entry: dict[str, Any]) -> dict[str, Any]:
+    """A case's progress state: its summary result once written, RUNNING with evidence but no summary, else PENDING."""
+    if entry["summary_file"]:
+        state = entry["result"]
+    elif entry["images"]:
+        state = PROGRESS_RUNNING
+    else:
+        state = PROGRESS_PENDING
+    steps_total = len(entry["case"]["steps"]) if entry["case"] else None
+    return {"id": entry["id"], "state": state, "steps_shot": len(_steps_with_screenshots(entry["images"])),
+            "steps_total": steps_total, "reason": entry["reason"] if entry["summary_file"] else ""}
+
+
+def _progress_log_tail(task_dir: Path, limit: int = PROGRESS_LOG_TAIL) -> list[str]:
+    log_path = task_dir / PROGRESS_LOG
+    if not log_path.is_file():
+        return []
+    lines = [line.rstrip() for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return lines[-limit:]
+
+
+def progress_fingerprint(task_dir: Path) -> tuple[tuple[str, int, int], ...]:
+    """Size and mtime of every file a run adds (screenshots, summaries, progress.md); changes when the run moves on."""
+    marks = []
+    for path in sorted(task_dir.rglob("*")):
+        if not path.is_file() or path.name in (CHECKLIST_HTML, TASK_REPORT_HTML):
+            continue
+        stat = path.stat()
+        marks.append((path.relative_to(task_dir).as_posix(), stat.st_size, stat.st_mtime_ns))
+    return tuple(marks)
+
+
+def wait_for_progress_change(task_dir: Path, fingerprint: tuple[tuple[str, int, int], ...], timeout_seconds: float,
+                             poll_seconds: float = PROGRESS_POLL_SECONDS) -> bool:
+    """Poll until the task folder differs from `fingerprint` (True) or the timeout passes (False)."""
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline:
+        if progress_fingerprint(task_dir) != fingerprint:
+            return True
+        time.sleep(min(poll_seconds, max(deadline - time.monotonic(), 0)))
+    return progress_fingerprint(task_dir) != fingerprint
+
+
+def _progress_state(cases: list[dict[str, Any]]) -> str:
+    if cases and all(case["state"] in CASE_RESULTS for case in cases):
+        return "complete"
+    if any(case["state"] != PROGRESS_PENDING for case in cases):
+        return "running"
+    return "not_started"
+
+
+def cmd_progress(args: argparse.Namespace) -> int:
+    """Print how far a run is: cases done per result, the case in progress, the last progress.md lines.
+
+    With --wait it first blocks until the run adds or changes a file (or the wait ends), so a tracker
+    calls it in a loop and relays only what moved. Progress is not a verdict: `evidence report` is.
+    """
+    wait_seconds = args.wait or 0
+    if not 0 <= wait_seconds <= PROGRESS_MAX_WAIT_SECONDS:
+        raise UsageError(f"--wait must be between 0 and {PROGRESS_MAX_WAIT_SECONDS} seconds")
+    repo_root, root = _repo_and_root(args)
+    task_dir = task_dir_for(root, args.task)
+    if not task_dir.is_dir():
+        raise UsageError(f"task folder {task_dir} does not exist (run `evidence init --task {args.task}` first)")
+    changed = None
+    if wait_seconds:
+        changed = wait_for_progress_change(task_dir, progress_fingerprint(task_dir), wait_seconds)
+    _, entries, _, _ = collect_task(task_dir)
+    cases = [_progress_case(entry) for entry in entries]
+    counts = {result: sum(1 for case in cases if case["state"] == result) for result in CASE_RESULTS}
+    done = sum(counts.values())
+    state = _progress_state(cases)
+    last_log = _progress_log_tail(task_dir)
+    count_text = " · ".join(f"{result} {count}" for result, count in counts.items() if count)
+    lines = [f"{task_dir.name}: {done}/{len(cases)} case(s) done" + (f" · {count_text}" if count_text else "")
+             + f" · {state}"]
+    if changed is not None:
+        lines.append(f"changed: {'yes' if changed else 'no'} (waited up to {wait_seconds:g}s)")
+    for case in cases:
+        steps = f"{case['steps_shot']}/{case['steps_total']}" if case["steps_total"] is not None else str(case["steps_shot"])
+        reason = f"  {case['reason'][:120]}" if case["reason"] and case["state"] != RESULT_OK else ""
+        lines.append(f"  {case['state']:8} {case['id']}  steps with screenshots {steps}{reason}")
+    lines += [f"  log: {line}" for line in last_log]
+    result = CheckResult(check_id="evidence.progress", tool="devskills.evidence", execution_status=EXEC_COMPLETED,
+                         gate_result=GATE_NOT_APPLICABLE, domain_result=state,
+                         summary=f"{done}/{len(cases)} case(s) done, {state}",
+                         details={"task_dir": str(task_dir), "state": state, "done": done, "total": len(cases),
+                                  "counts": counts, "cases": cases, "last_log": last_log, "changed": changed})
     return emit_result(args, repo_root, result, lines)
