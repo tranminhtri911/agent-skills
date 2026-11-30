@@ -58,7 +58,7 @@ class InspectTest(unittest.TestCase):
         commit_all(repo)
         code, record = run_cli_json("inspect", "--repo", str(repo), "--feature", "order")
         self.assertEqual(code, 0, record)
-        context = json.loads((repo / ".devskills" / "context" / "context-map.json").read_text())
+        context = json.loads((repo / ".devskills" / "context" / "context-map.json").read_text(encoding="utf-8"))
         names = {item["name"] for items in context["stack"]["by_category"].values() for item in items}
         self.assertTrue({"FastAPI", "SQLAlchemy", "React", "Next.js", "Prisma Client", "Vitest"} <= names, names)
         self.assertEqual(context["stack"]["database_engines"][0]["engine"], "postgres")
@@ -75,7 +75,7 @@ class InspectTest(unittest.TestCase):
         self.assertIn(".env", context["secret_files_not_read"])
         self.assertNotIn("marker-never-read-123", json.dumps(context))
         self.assertIn("tests/test_orders.py", context["feature"]["related_tests"])
-        self.assertTrue((repo / ".devskills" / "context" / "context-map.md").read_text().startswith("# Context map"))
+        self.assertTrue((repo / ".devskills" / "context" / "context-map.md").read_text(encoding="utf-8").startswith("# Context map"))
 
     def test_records_into_run(self):
         repo = make_temp_dir(self)

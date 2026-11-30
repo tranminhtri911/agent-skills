@@ -3,7 +3,7 @@
 ## What `DS run-tests` does
 
 - Passes only allowlisted environment variables; secrets are stripped, and one is added with `--env NAME`.
-- Forces `TZ=UTC`.
+- Forces `TZ=UTC` (POSIX; Windows ignores `TZ`, so the run records the time zone as not enforced — make time-zone-sensitive tests inject their zone).
 - Uses macOS OS network isolation when available, plus a partial Python socket guard.
 - Integration, performance and provider profiles fail closed without an applicable OS wrapper. `unit_offline` alone may use the partial guard for trusted pure tests.
 - It is not a filesystem/credential sandbox, and native tools can bypass the Python guard.

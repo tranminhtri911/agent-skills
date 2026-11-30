@@ -8,7 +8,8 @@ What it enforces:
 - network isolation: macOS sandbox-exec where available, plus a Python socket
   guard for Python processes everywhere (SAFE-003); the record states which
   enforcement actually applied;
-- a timeout with process-group cleanup (RUN-005) and bounded, redacted logs (RUN-006);
+- a timeout with process-tree cleanup (RUN-005): a process group on POSIX, a Job Object on Windows,
+  and bounded, redacted logs (RUN-006);
 - exit code, signal, timeout and parsed report kept separate (RUN-008), so an
   exit code of 0 alone never becomes `pass` (AGENT-006, TEST-010).
 """
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import ctypes
 import glob
 import os
 import shutil
@@ -74,7 +76,21 @@ BASE_ENV_ALLOWLIST = frozenset({
     # Windows essentials.
     "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "PROGRAMDATA",
     "PROGRAMFILES", "PROGRAMFILES(X86)", "HOMEDRIVE", "HOMEPATH", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+    "USERNAME", "SYSTEMDRIVE", "PROGRAMW6432", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMPUTERNAME",
+    "USERDOMAIN", "ALLUSERSPROFILE", "OS",
 })
+
+# Windows device names cannot be file or directory names (with or without an extension), so a check id
+# that is one would break the per-check log directory there; the id set is kept portable on every OS.
+WINDOWS_RESERVED_NAMES = frozenset(
+    {"con", "prn", "aux", "nul"} | {f"com{number}" for number in range(1, 10)} | {f"lpt{number}" for number in range(1, 10)})
+
+# Shim suffixes probed next to an extensionless npm/composer launcher, most direct first
+# (.exe needs no cmd.exe; .cmd/.bat do).
+WINDOWS_SHIM_SUFFIXES = (".exe", ".cmd", ".bat", ".com")
+CMD_SCRIPT_SUFFIXES = (".cmd", ".bat")
+# Characters cmd.exe treats as syntax even inside a quoted argv item (the "BatBadBut" class), plus line breaks.
+CMD_METACHARACTERS = frozenset('&|<>^%"\r\n')
 
 PROFILE_NETWORK_MODE = {
     "unit_offline": "deny",
@@ -95,6 +111,68 @@ SEATBELT_PROFILE = (
 NETGUARD_DIR = Path(__file__).resolve().parent / "netguard"
 PUMP_JOIN_SECONDS = 10.0
 TERMINATE_GRACE_SECONDS = 5.0
+TREE_PROCESS_GROUP = "process_group"
+TREE_JOB_OBJECT = "job_object"
+TREE_TASKKILL = "taskkill"
+DOMAIN_UNSAFE_CMD_ARGUMENT = "unsafe_cmd_argument"
+DOMAIN_LAUNCH_FAILED = "executable_launch_failed"
+
+
+def _is_windows() -> bool:
+    """Single switch for Windows-specific decisions, so they can be exercised on any host."""
+    return os.name == "nt"
+
+
+def validate_portable_check_id(check_id: str) -> None:
+    """Reject check ids that cannot be a directory name on Windows (reserved devices, trailing dot)."""
+    if check_id.endswith("."):
+        raise UsageError(f"check id {check_id!r} ends with a dot, which Windows strips from directory names")
+    if check_id.split(".", 1)[0].lower() in WINDOWS_RESERVED_NAMES:
+        raise UsageError(f"check id {check_id!r} is a reserved Windows device name; choose another (e.g. tests.{check_id})")
+
+
+def windows_shim_for(path: Path, *, windows: bool | None = None) -> Path:
+    """The runnable sibling of an extensionless shim (`tsc` -> `tsc.cmd`), else `path` unchanged.
+
+    npm and composer install a shell script next to a `.cmd`/`.bat` launcher; CreateProcess cannot
+    run the script (WinError 193). POSIX paths are never rewritten.
+    """
+    if not (_is_windows() if windows is None else windows) or path.suffix.lower() in (*WINDOWS_SHIM_SUFFIXES, ".ps1"):
+        return path
+    for suffix in WINDOWS_SHIM_SUFFIXES:
+        sibling = path.with_name(path.name + suffix)
+        if sibling.is_file():
+            return sibling
+    return path
+
+
+def cmd_shell_refusal(executable: str, args: list[str], *, windows: bool | None = None) -> str | None:
+    """Reason a `.cmd`/`.bat` launch must be refused, or None when it is safe.
+
+    On Windows these targets run through cmd.exe, which re-parses metacharacters in arguments
+    even though no shell string was built (command injection through argv). Elsewhere a file named
+    `.cmd` is executed directly, so nothing is refused.
+    """
+    if not (_is_windows() if windows is None else windows) or not executable.lower().endswith(CMD_SCRIPT_SUFFIXES):
+        return None
+    for item in args:
+        bad = sorted(set(item) & CMD_METACHARACTERS)
+        if bad:
+            shown = ", ".join(repr(char) for char in bad)
+            return (f"{Path(executable).name} runs through cmd.exe, which would interpret {shown} in an argument; "
+                    f"refused (use an .exe or remove the character)")
+    return None
+
+
+def tz_enforcement(keep_tz: bool, added: dict[str, str], windows: bool | None = None) -> dict[str, Any]:
+    """Whether `TZ=UTC` really pins the child's time zone; Windows ignores the variable."""
+    forced = not keep_tz and "TZ" not in added
+    if _is_windows() if windows is None else windows:
+        record: dict[str, Any] = {"tz_enforced": False}
+        if forced:
+            record["tz_note"] = "TZ=UTC was set but Windows ignores it: the host time zone applies"
+        return record
+    return {"tz_enforced": forced}
 
 
 @dataclass
@@ -115,6 +193,7 @@ class AttemptOutcome:
     junit: JUnitSummary | None
     stale_reports_ignored: list[str] = field(default_factory=list)
     output_tail: list[str] = field(default_factory=list)
+    process_tree_control: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         """JSON-ready view of the attempt (the in-memory output tail is omitted)."""
@@ -132,7 +211,12 @@ class AttemptOutcome:
             "streams_complete": self.streams_complete,
             "junit": self.junit.to_dict() if self.junit else None,
             "stale_reports_ignored": self.stale_reports_ignored,
+            "process_tree_control": self.process_tree_control,
         }
+
+
+class _LaunchError(Exception):
+    """The OS refused to start the program (not executable, wrong format, missing loader...)."""
 
 
 class _StreamPump(threading.Thread):
@@ -166,6 +250,114 @@ class _StreamPump(threading.Thread):
         self.stream.close()
 
 
+class _JobBasicLimitInformation(ctypes.Structure):
+    _fields_ = [
+        ("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+        ("LimitFlags", ctypes.c_uint32), ("MinimumWorkingSetSize", ctypes.c_size_t),
+        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", ctypes.c_uint32),
+        ("Affinity", ctypes.c_size_t), ("PriorityClass", ctypes.c_uint32), ("SchedulingClass", ctypes.c_uint32),
+    ]
+
+
+class _IoCounters(ctypes.Structure):
+    _fields_ = [(name, ctypes.c_uint64) for name in (
+        "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+        "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+
+class _JobExtendedLimitInformation(ctypes.Structure):
+    _fields_ = [
+        ("BasicLimitInformation", _JobBasicLimitInformation), ("IoInfo", _IoCounters),
+        ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+        ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t),
+    ]
+
+
+class _JobBasicAccountingInformation(ctypes.Structure):
+    _fields_ = [
+        ("TotalUserTime", ctypes.c_int64), ("TotalKernelTime", ctypes.c_int64),
+        ("ThisPeriodTotalUserTime", ctypes.c_int64), ("ThisPeriodTotalKernelTime", ctypes.c_int64),
+        ("TotalPageFaultCount", ctypes.c_uint32), ("TotalProcesses", ctypes.c_uint32),
+        ("ActiveProcesses", ctypes.c_uint32), ("TotalTerminatedProcesses", ctypes.c_uint32),
+    ]
+
+
+JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION = 1
+JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
+JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+JOB_TERMINATE_EXIT_CODE = 1
+
+
+def _kernel32():
+    """kernel32 with explicit prototypes (64-bit handles must not be truncated to int)."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle, dword, pointer = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p
+    prototypes = {
+        "CreateJobObjectW": (handle, [pointer, ctypes.c_wchar_p]),
+        "SetInformationJobObject": (ctypes.c_int, [handle, ctypes.c_int, pointer, dword]),
+        "QueryInformationJobObject": (ctypes.c_int, [handle, ctypes.c_int, pointer, dword, pointer]),
+        "AssignProcessToJobObject": (ctypes.c_int, [handle, handle]),
+        "TerminateJobObject": (ctypes.c_int, [handle, ctypes.c_uint]),
+        "CloseHandle": (ctypes.c_int, [handle]),
+    }
+    for name, (restype, argtypes) in prototypes.items():
+        function = getattr(kernel32, name)
+        function.restype, function.argtypes = restype, argtypes
+    return kernel32
+
+
+class _WindowsJob:
+    """A Windows Job Object that owns the child and everything it spawns.
+
+    KILL_ON_JOB_CLOSE means the tree dies even if this process is killed before cleanup runs. The
+    child is attached right after CreateProcess, so a grandchild spawned in that first instant would
+    escape the job (closing it needs CREATE_SUSPENDED); the taskkill fallback covers a failed attach.
+    """
+
+    def __init__(self, kernel32, handle: int):
+        self._kernel32 = kernel32
+        self._handle: int | None = handle
+
+    @classmethod
+    def attach(cls, process: subprocess.Popen | None) -> _WindowsJob | None:
+        """Put `process` in a new kill-on-close job; None off Windows or when any step fails."""
+        if os.name != "nt" or process is None:
+            return None
+        try:
+            kernel32 = _kernel32()
+            handle = kernel32.CreateJobObjectW(None, None)
+            if not handle:
+                return None
+            limits = _JobExtendedLimitInformation()
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            configured = kernel32.SetInformationJobObject(
+                handle, JOB_OBJECT_EXTENDED_LIMIT_INFORMATION, ctypes.byref(limits), ctypes.sizeof(limits))
+            if not configured or not kernel32.AssignProcessToJobObject(handle, int(process._handle)):
+                kernel32.CloseHandle(handle)
+                return None
+        except (OSError, AttributeError, TypeError, ValueError):
+            return None
+        return cls(kernel32, handle)
+
+    def active_processes(self) -> int | None:
+        """Processes still alive in the job (None when the query fails)."""
+        if self._handle is None:
+            return None
+        info = _JobBasicAccountingInformation()
+        queried = self._kernel32.QueryInformationJobObject(
+            self._handle, JOB_OBJECT_BASIC_ACCOUNTING_INFORMATION, ctypes.byref(info), ctypes.sizeof(info), None)
+        return int(info.ActiveProcesses) if queried else None
+
+    def terminate(self) -> bool:
+        """Kill every process in the job."""
+        return self._handle is not None and bool(self._kernel32.TerminateJobObject(self._handle, JOB_TERMINATE_EXIT_CODE))
+
+    def close(self) -> None:
+        if self._handle is not None:
+            self._kernel32.CloseHandle(self._handle)
+            self._handle = None
+
+
 def _signal_group(process_group_id: int, signal_number: int) -> bool:
     try:
         os.killpg(process_group_id, signal_number)
@@ -180,10 +372,24 @@ def _group_alive(process_group_id: int) -> bool:
     return _signal_group(process_group_id, 0)
 
 
-def _terminate_tree(process: subprocess.Popen) -> None:
+def _taskkill_tree(process: subprocess.Popen) -> None:
+    """Windows fallback when no Job Object is available: bounded taskkill, then kill the root."""
+    try:
+        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False,
+                       timeout=TERMINATE_GRACE_SECONDS)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        process.kill()
+    except OSError:
+        pass
+
+
+def _terminate_tree(process: subprocess.Popen, job: _WindowsJob | None = None) -> None:
     """Stop the whole process tree of the run, never processes outside it (RUN-005)."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False)
+        if job is None or not job.terminate():
+            _taskkill_tree(process)
         return
     if _signal_group(process.pid, signal.SIGTERM):
         deadline = time.monotonic() + TERMINATE_GRACE_SECONDS
@@ -192,8 +398,49 @@ def _terminate_tree(process: subprocess.Popen) -> None:
     _signal_group(process.pid, signal.SIGKILL)
 
 
+def _reap(process: subprocess.Popen) -> int | None:
+    """Collect the root's exit code without ever waiting forever; None when it will not die."""
+    for _ in range(2):
+        try:
+            return process.wait(timeout=TERMINATE_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            try:
+                process.kill()
+            except OSError:
+                pass
+    return None
+
+
+class _ProcessTree:
+    """Cleanup handle for one run: a process group on POSIX, a Job Object (else taskkill) on Windows."""
+
+    def __init__(self, process: subprocess.Popen):
+        self.process = process
+        self.job = _WindowsJob.attach(process)
+
+    @property
+    def control(self) -> str:
+        """How the tree is controlled, recorded so evidence says what was actually enforced."""
+        if os.name != "nt":
+            return TREE_PROCESS_GROUP
+        return TREE_JOB_OBJECT if self.job else TREE_TASKKILL
+
+    def has_leftovers(self) -> bool:
+        """True when processes outlive the root. The taskkill fallback cannot see them, so it reports False."""
+        if os.name == "nt":
+            return bool(self.job and self.job.active_processes())
+        return _group_alive(self.process.pid)
+
+    def terminate(self) -> None:
+        _terminate_tree(self.process, self.job)
+
+    def close(self) -> None:
+        if self.job:
+            self.job.close()
+
+
 def build_environment(
-    extra_env: list[str], env_files: list[str], repo_root: Path, keep_tz: bool
+    extra_env: list[str], env_files: list[str], repo_root: Path, keep_tz: bool, windows: bool | None = None
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Return (child environment, explicitly added variables) built from the allowlist."""
     environment = {
@@ -219,6 +466,10 @@ def build_environment(
         # Deterministic time zone unless the test explicitly needs another one (TEST-005).
         environment["TZ"] = "UTC"
     environment.setdefault("NO_COLOR", "1")
+    if _is_windows() if windows is None else windows:
+        # The parent decodes child output as UTF-8; child Pythons default to the ANSI code page there.
+        environment.setdefault("PYTHONUTF8", "1")
+        environment.setdefault("PYTHONIOENCODING", "utf-8")
     return environment, added
 
 
@@ -319,7 +570,10 @@ def execute_once(
     junit_patterns: list[str],
     allowed_roots: list[Path],
 ) -> AttemptOutcome:
-    """Run the command once with process-group isolation, bounded logs and a timeout."""
+    """Run the command once with process-tree isolation, bounded logs and a timeout.
+
+    Raises `_LaunchError` when the program cannot be started at all.
+    """
     stdout_log = log_directory / f"attempt{attempt_number}.stdout.log"
     stderr_log = log_directory / f"attempt{attempt_number}.stderr.log"
     started_wall = time.time()
@@ -335,24 +589,36 @@ def execute_once(
         popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
     else:
         popen_kwargs["start_new_session"] = True
-    process = subprocess.Popen(argv, **popen_kwargs)
+    try:
+        process = subprocess.Popen(argv, **popen_kwargs)
+    except OSError as error:
+        raise _LaunchError(f"could not start {argv[0]}: {error}") from error
+    tree = _ProcessTree(process)
     stdout_pump = _StreamPump(process.stdout, stdout_log, cap_bytes)
     stderr_pump = _StreamPump(process.stderr, stderr_log, cap_bytes)
     stdout_pump.start()
     stderr_pump.start()
 
     timed_out = False
-    try:
-        exit_code = process.wait(timeout=timeout_seconds)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        _terminate_tree(process)
-        exit_code = process.wait()
     leftover_terminated = False
-    if not timed_out and _group_alive(process.pid):
-        # Servers or workers left behind by the tests would leak resources between runs.
-        leftover_terminated = True
-        _terminate_tree(process)
+    try:
+        try:
+            exit_code = process.wait(timeout=timeout_seconds)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            tree.terminate()
+            exit_code = _reap(process)
+        if not timed_out and tree.has_leftovers():
+            # Servers or workers left behind by the tests would leak resources between runs.
+            leftover_terminated = True
+            tree.terminate()
+    except BaseException:
+        # Ctrl-C or an internal error must not orphan the tree: stop it, collect the root, re-raise.
+        tree.terminate()
+        _reap(process)
+        raise
+    finally:
+        tree.close()
     stdout_pump.join(PUMP_JOIN_SECONDS)
     stderr_pump.join(PUMP_JOIN_SECONDS)
     duration = time.monotonic() - started
@@ -377,6 +643,7 @@ def execute_once(
         junit=junit_summary,
         stale_reports_ignored=stale_reports,
         output_tail=list(stderr_pump.tail)[-15:] + list(stdout_pump.tail)[-15:],
+        process_tree_control=tree.control,
     )
 
 
@@ -384,6 +651,7 @@ def _resolve_executable(argv: list[str], environment: dict[str, str], cwd: Path)
     program = argv[0]
     if os.sep in program or (os.altsep and os.altsep in program):
         candidate = (cwd / program) if not Path(program).is_absolute() else Path(program)
+        candidate = windows_shim_for(candidate)
         return str(candidate) if candidate.exists() else None
     return shutil.which(program, path=environment.get("PATH"))
 
@@ -458,6 +726,7 @@ def execute_check(
     Shared by `run-tests` and `native-checks`. With `exit_code_is_evidence`, exit 0 is a
     pass on its own (typecheck/lint/build contract); test commands keep needing a report.
     """
+    validate_portable_check_id(check_id)
     profile, profile_warnings = load_profile(repo_root)
     started_at = utc_now_iso()
     junit_patterns = list(junit_patterns or [])
@@ -493,6 +762,12 @@ def execute_check(
                              gate_result=GATE_BLOCKED, domain_result="executable_not_found",
                              summary=f"executable not found: {argv[0]}", details=base_details, started_at=started_at)
         return result, [f"run-tests: blocked, executable not found: {argv[0]}"]
+    cmd_refusal = cmd_shell_refusal(executable, argv[1:])
+    if cmd_refusal:
+        result = CheckResult(check_id=check_id, tool="devskills.run-tests", execution_status=EXEC_NOT_RUN,
+                             gate_result=GATE_BLOCKED, domain_result=DOMAIN_UNSAFE_CMD_ARGUMENT,
+                             summary=cmd_refusal, details=base_details, started_at=started_at)
+        return result, [f"run-tests: BLOCKED (nothing was executed): {cmd_refusal}"]
 
     wrapper, enforcement = plan_network_enforcement(network_mode, allowed_hosts)
     if profile_name != "unit_offline" and not wrapper:
@@ -523,8 +798,15 @@ def execute_check(
     capture_started = time.time()
     attempts: list[AttemptOutcome] = []
     for attempt_number in range(1, 2 + max(0, retries)):
-        attempt = execute_once(attempt_number, full_argv, cwd, environment, timeout_seconds, cap_bytes,
-                               log_directory, junit_patterns, allowed_roots)
+        try:
+            attempt = execute_once(attempt_number, full_argv, cwd, environment, timeout_seconds, cap_bytes,
+                                   log_directory, junit_patterns, allowed_roots)
+        except _LaunchError as error:
+            result = CheckResult(check_id=check_id, tool="devskills.run-tests", execution_status=EXEC_TOOL_ERROR,
+                                 gate_result=GATE_BLOCKED, domain_result=DOMAIN_LAUNCH_FAILED, summary=str(error),
+                                 details=base_details | {"executable": executable, "attempts": [a.to_dict() for a in attempts]},
+                                 started_at=started_at)
+            return result, [f"run-tests: blocked, {error}"]
         attempts.append(attempt)
         if classify_attempt(attempt, bool(junit_patterns), argv, exit_code_is_evidence)[2] in (GATE_PASS, GATE_WARN):
             break
@@ -555,6 +837,7 @@ def execute_check(
             "timeout_seconds": timeout_seconds,
             "max_output_bytes_per_stream": cap_bytes,
             "exit_code_is_evidence": exit_code_is_evidence,
+            **tz_enforcement(keep_tz, added_variables),
             "attempts": [attempt.to_dict() for attempt in attempts],
             "profile_warnings": profile_warnings,
             "source_state": source_state,
@@ -573,6 +856,9 @@ def execute_check(
         f"  attempts: {len(attempts)}, exit code: {final_attempt.exit_code}, {final_attempt.duration_seconds:.1f}s",
         f"  logs: {log_directory}",
     ]
+    tz_record = tz_enforcement(keep_tz, added_variables)
+    if "tz_note" in tz_record:
+        lines.append(f"  note: {tz_record['tz_note']}")
     if final_attempt.leftover_processes_terminated:
         lines.append("  note: leftover child processes were terminated (possible resource leak in tests)")
     if final_attempt.stale_reports_ignored:

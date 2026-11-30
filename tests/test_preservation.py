@@ -142,7 +142,10 @@ class PreservationTest(unittest.TestCase):
         outside = make_temp_dir(self)
         write(outside, "run.json", "{}")
         write(outside, "checks/tests.unit.json", json.dumps(self.baseline))
-        (self.run_dir.parent / "external-baseline").symlink_to(outside, target_is_directory=True)
+        try:
+            (self.run_dir.parent / "external-baseline").symlink_to(outside, target_is_directory=True)
+        except OSError as error:  # Windows without Developer Mode cannot create symlinks
+            self.skipTest(f"symlinks unavailable: {error}")
         self.criterion["preservation"]["baseline_run"] = "external-baseline"
         self.assertEqual(self.evaluate()["status"], "unverified")
 

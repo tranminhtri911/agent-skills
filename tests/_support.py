@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,37 @@ def make_temp_dir(test_case) -> Path:
     return Path(directory.name).resolve()
 
 
+def home_env(home: Path, **extra: str) -> dict[str, str]:
+    """Environment whose home directory is `home` on every OS.
+
+    Windows resolves `~` from USERPROFILE and ignores HOME, so setting HOME alone would let an
+    installer or hook under test write into the real user profile.
+    """
+    return dict(os.environ, HOME=str(home), USERPROFILE=str(home), **extra)
+
+
+def fake_executable(bin_dir: Path, name: str, python_source: str) -> Path:
+    """A command `name` on PATH that runs `python_source` with this interpreter, on every OS.
+
+    POSIX gets an executable script with a shebang; Windows cannot run those, so it gets the script
+    plus a `name.cmd` launcher (found through PATHEXT, like npm.cmd).
+    """
+    script = bin_dir / (name + ".py" if os.name == "nt" else name)
+    script.write_text(f"#!{sys.executable}\n{python_source}", encoding="utf-8")
+    if os.name == "nt":
+        launcher = bin_dir / f"{name}.cmd"
+        launcher.write_text(f'@"{sys.executable}" "%~dp0{name}.py" %*\r\n', encoding="utf-8")
+        return launcher
+    script.chmod(0o755)
+    return script
+
+
+def path_without(command: str) -> str:
+    """The current PATH minus every directory that provides `command` (to test "tool not installed")."""
+    keep = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d and not shutil.which(command, path=d)]
+    return os.pathsep.join(keep)
+
+
 def write(root: Path, relative: str, content: str | bytes) -> Path:
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -34,7 +66,7 @@ def write(root: Path, relative: str, content: str | bytes) -> Path:
 
 
 def git(root: Path, *args: str) -> str:
-    completed = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True)
+    completed = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8", check=True)
     return completed.stdout
 
 
@@ -57,7 +89,7 @@ def run_cli(*args: str, cwd: Path | None = None, env: dict[str, str] | None = No
     child_env.update(env or {})
     child_env["PYTHONPATH"] = str(SRC_DIR)
     return subprocess.run([sys.executable, "-m", "devskills", *args], cwd=cwd, env=child_env, capture_output=True,
-                          text=True, timeout=timeout, input=input_text, check=False)
+                          text=True, encoding="utf-8", timeout=timeout, input=input_text, check=False)
 
 
 def run_cli_json(*args: str, **kwargs) -> tuple[int, dict]:

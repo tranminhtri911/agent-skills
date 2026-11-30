@@ -14,6 +14,28 @@ python3 agent-skills.py help
 python3 agent-skills.py help install
 ```
 
+## Windows (PowerShell)
+
+Supported natively (Windows 10/11, Python ≥ 3.11 from python.org or `winget install Python.Python.3.13`; Git for Windows). Use the `py` launcher wherever this guide says `python3`:
+
+```powershell
+py -3 --version                                   # Python >= 3.11
+py -3 -m unittest discover -s tests -t .          # repository tests
+py -3 agent-skills.py install                     # skills, agent rules and skill gate into $HOME\.claude
+py -3 agent-skills.py status
+py -3 "$HOME\.claude\skills\dev-orchestrate\scripts\ds.py" doctor
+```
+
+What differs on Windows:
+
+- **Commands in skills.** The installer writes `py -3` (or the installing `python.exe` when the launcher is missing) into the installed SKILL.md files, the agent rules and the hook commands in `settings.json`, quoted for cmd.exe, PowerShell and Git Bash alike.
+- **Line endings.** The repository's `.gitattributes` keeps LF; knowledge-index hashes ignore CRLF, so a `core.autocrlf=true` checkout does not make `.knowledge` STALE.
+- **Environment variables.** `$env:SKILL_GATE = 'off'` disables the gate for one shell; `$env:DEVSKILLS_PYTHON = 'C:\Python313\python.exe'` pins the interpreter; `$env:PYTHONPATH = 'src'` replaces `PYTHONPATH=src`.
+- **`install --link`** creates symlinks and needs Developer Mode (Settings → System → For developers) or an elevated shell; a normal install needs neither.
+- **Test isolation.** `run-tests --profile unit_offline` uses the Python socket guard (partial); profiles that need OS network isolation (`integration_isolated`, `performance_isolated`, `provider_sandbox`) report `blocked` on Windows instead of running unisolated — use WSL2 or Docker with `--network none` for them. `TZ=UTC` is not honoured by Windows; the runner records that instead of claiming a fixed time zone.
+- **Child processes** run in a Job Object, so a timeout or exit also stops their children (servers, workers).
+- **Optional tools.** Playwright: `py -3 -m pip install playwright; py -3 -m playwright install chromium`. CodeGraph and ui-ux-pro-max install through `npm`/`npx` as on other systems.
+
 ## 2. Installation
 
 ```bash

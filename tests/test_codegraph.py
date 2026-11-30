@@ -8,10 +8,9 @@ from pathlib import Path
 
 from devskills.codegraph import resolve_mode
 from devskills.models import UsageError
-from tests._support import commit_all, init_git_repo, make_temp_dir, run_cli, run_cli_json, write
+from tests._support import commit_all, fake_executable, init_git_repo, make_temp_dir, path_without, run_cli, run_cli_json, write
 
-FAKE_CLI = """#!{python}
-import json, os, sys
+FAKE_CLI = """import json, os, sys
 args = sys.argv[1:]
 if args[:1] == ["--version"]:
     print("1.2.0-fake")
@@ -54,19 +53,17 @@ class InspectWithCodeGraphTest(unittest.TestCase):
         commit_all(self.repo)
         write(self.repo, "app/orders/service.py", "class OrderService:\n    total_minor = 0\n")
         bin_dir = make_temp_dir(self)
-        fake = bin_dir / "codegraph"
-        fake.write_text(FAKE_CLI.format(python=sys.executable))
-        fake.chmod(0o755)
+        fake_executable(bin_dir, "codegraph", FAKE_CLI.format())
         self.log = bin_dir / "calls.log"
-        self.env = {"PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin", "FAKE_CODEGRAPH_LOG": str(self.log)}
+        self.env = {"PATH": f"{bin_dir}{os.pathsep}{path_without('codegraph')}", "FAKE_CODEGRAPH_LOG": str(self.log)}
 
     def inspect(self, *extra, env=None):
         code, record = run_cli_json("inspect", "--repo", str(self.repo), "--feature", "order", *extra, env=env or self.env)
-        context = json.loads(Path(record["details"]["context_map"]).read_text())
+        context = json.loads(Path(record["details"]["context_map"]).read_text(encoding="utf-8"))
         return code, record, context
 
     def calls(self):
-        return self.log.read_text().splitlines() if self.log.exists() else []
+        return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
 
     def test_auto_without_index_does_not_query_or_index(self):
         code, _record, context = self.inspect()
@@ -85,13 +82,13 @@ class InspectWithCodeGraphTest(unittest.TestCase):
         self.assertEqual(graph["version"], "1.2.0-fake")
         self.assertEqual(graph["index"]["pending_changes"], 1)
         self.assertEqual(graph["affected_tests"], ["tests/test_orders.py"])
-        exploration = Path(graph["explore_file"]).read_text()
+        exploration = Path(graph["explore_file"]).read_text(encoding="utf-8")
         self.assertIn("OrderService", exploration)
         self.assertNotIn("\x1b[", exploration, "ANSI colours are stripped")
         commands = [line.split()[0] for line in self.calls()]
         self.assertEqual(sorted(set(commands)), ["affected", "explore", "status"])
         self.assertTrue(any(line.endswith("app/orders/service.py") for line in self.calls() if line.startswith("affected")))
-        markdown = Path(record["details"]["markdown"]).read_text()
+        markdown = Path(record["details"]["markdown"]).read_text(encoding="utf-8")
         self.assertIn("## Code graph (CodeGraph)", markdown)
         self.assertIn("tests/test_orders.py", markdown)
 
@@ -107,7 +104,7 @@ class InspectWithCodeGraphTest(unittest.TestCase):
         self.assertTrue(context["code_graph"]["available"], "environment overrides the profile")
 
     def test_on_without_cli_warns(self):
-        code, record, context = self.inspect("--codegraph", "on", env={"PATH": f"/usr/bin{os.pathsep}/bin"})
+        code, record, context = self.inspect("--codegraph", "on", env={"PATH": path_without("codegraph")})
         self.assertEqual((code, record["gate_result"]), (0, "warn"))
         self.assertIn("not installed", context["code_graph"]["reason"])
 

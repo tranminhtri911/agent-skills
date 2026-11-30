@@ -46,9 +46,11 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -242,7 +244,7 @@ def ensure_skills_venv(venv_dir: Path, extras: list[str], dry_run: bool) -> tupl
     if python is None:
         print(f"venv: creating {venv_dir}{'  (dry run)' if dry_run else ''}")
         if dry_run:
-            return venv_dir / "bin" / "python", True
+            return venv_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python"), True
         subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], check=True)
         python = venv_python(venv_dir)
         if python is None:
@@ -274,6 +276,21 @@ def runtime_python_of(marker: dict | None) -> str:
     return recorded if recorded and Path(recorded).is_file() else sys.executable
 
 
+PYTHON3_COMMAND_RE = re.compile(r"(?<![\w.-])python3(?= )")
+
+
+def render_python_launcher(text: str, launcher: str) -> str:
+    """Replace the `python3` command in skill text with this machine's launcher (`py -3` on Windows)."""
+    return PYTHON3_COMMAND_RE.sub(launcher, text)
+
+
+def windows_python_launcher(python_path: str) -> str | None:
+    """The command Windows users run instead of `python3`, or None on other systems."""
+    if os.name != "nt":
+        return None
+    return "py -3" if shutil.which("py") else '"%s"' % python_path.replace("\\", "/")
+
+
 def build_skill(name: str, staging: Path, final_path: Path, keep_placeholders: bool, python_path: str) -> dict:
     """Assemble a self-contained skill in `staging` and return its install marker."""
     copy_tree(SKILLS_SOURCE / name, staging)
@@ -288,12 +305,19 @@ def build_skill(name: str, staging: Path, final_path: Path, keep_placeholders: b
                                                 encoding="utf-8")
     # ds.py re-launches itself with this interpreter (the skills' venv), whatever venv the project has active.
     (runtime_root / "PYTHON").write_text(python_path + "\n", encoding="utf-8")
-    if not keep_placeholders:
-        # Hosts other than Claude Code do not expand ${CLAUDE_SKILL_DIR}: write the real path.
+    launcher = windows_python_launcher(python_path)
+    if not keep_placeholders or launcher:
         for document in [staging / "SKILL.md", *sorted((staging / "references").glob("*.md"))]:
             if document.is_file():
                 text = document.read_text(encoding="utf-8")
-                document.write_text(text.replace(PLACEHOLDER, str(final_path)), encoding="utf-8")
+                if not keep_placeholders:
+                    # Hosts other than Claude Code do not expand ${CLAUDE_SKILL_DIR}: write the real path
+                    # (forward slashes: shells eat unquoted backslashes, Python accepts both).
+                    text = text.replace(PLACEHOLDER, final_path.as_posix())
+                if launcher:
+                    # Windows has no `python3` command on python.org installs.
+                    text = render_python_launcher(text, launcher)
+                document.write_text(text, encoding="utf-8", newline="\n")
     files = tree_hashes(staging)
     marker = {
         "installer": "devskills agent-skills.py",
@@ -332,11 +356,48 @@ def backup_skill(skill_dir: Path, target_root: Path, stamp: str, reason: str) ->
     return destination
 
 
+def _clear_readonly_and_retry(function, path, _error) -> None:
+    """rmtree helper: Windows refuses to delete read-only files (git objects, some venv files)."""
+    os.chmod(path, stat.S_IWRITE)
+    function(path)
+
+
+def rmtree_force(path: Path) -> None:
+    """shutil.rmtree that also removes read-only files (onexc replaces the deprecated onerror in 3.12)."""
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=_clear_readonly_and_retry)
+    else:
+        shutil.rmtree(path, onerror=_clear_readonly_and_retry)
+
+
 def remove_path(path: Path) -> None:
     if path.is_symlink() or path.is_file():
         path.unlink()
     elif path.exists():
-        shutil.rmtree(path)
+        rmtree_force(path)
+
+
+def make_directory_link(destination: Path, source: Path) -> None:
+    """Symlink a skill folder; Windows needs Developer Mode or an elevated shell for that."""
+    try:
+        destination.symlink_to(source, target_is_directory=True)
+    except OSError as error:
+        if os.name == "nt":
+            raise InstallError(f"cannot link {destination} -> {source}: {error}. On Windows, enable Developer Mode "
+                               "(Settings > System > For developers) or use a normal install without --link") from error
+        raise
+
+
+def move_into_place(staging: Path, destination: Path, attempts: int = 5) -> None:
+    """Rename a staged folder into place, retrying while Windows holds a file in it open (watcher, antivirus)."""
+    for attempt in range(attempts):
+        try:
+            staging.rename(destination)
+            return
+        except PermissionError:
+            if os.name != "nt" or attempt == attempts - 1:
+                raise
+            time.sleep(0.2 * (attempt + 1))
 
 
 def staged_marker(name: str, target_root: Path, keep_placeholders: bool, python_path: str) -> dict:
@@ -350,9 +411,11 @@ def verify_installation(target_root: Path, names: list[str]) -> bool:
     if not names:
         return True
     shim = target_root / names[0] / "scripts" / "ds.py"
-    version = subprocess.run([sys.executable, str(shim), "--version"], capture_output=True, text=True, check=False)
+    utf8 = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace", "check": False,
+            "env": dict(os.environ, PYTHONUTF8="1")}
+    version = subprocess.run([sys.executable, str(shim), "--version"], **utf8)
     validation = subprocess.run([sys.executable, str(shim), "validate-skills", *[str(target_root / name) for name in names]],
-                                capture_output=True, text=True, check=False)
+                                **utf8)
     print(f"verify: {version.stdout.strip() or version.stderr.strip()}")
     if validation.returncode != 0:
         print(validation.stdout + validation.stderr)
@@ -378,7 +441,11 @@ def instructions_file_for(args: argparse.Namespace) -> Path | None:
 
 
 def agent_rules_block() -> str:
-    return f"{AGENT_RULES_BEGIN}\n{AGENT_RULES_SOURCE.read_text(encoding='utf-8').strip()}\n{AGENT_RULES_END}\n"
+    rules = AGENT_RULES_SOURCE.read_text(encoding="utf-8").strip()
+    launcher = windows_python_launcher(sys.executable)
+    if launcher:
+        rules = render_python_launcher(rules, launcher)  # the same command the installed skills show
+    return f"{AGENT_RULES_BEGIN}\n{rules}\n{AGENT_RULES_END}\n"
 
 
 def with_agent_rules(text: str, block: str | None) -> str:
@@ -412,7 +479,8 @@ def apply_agent_rules(args: argparse.Namespace, remove: bool = False) -> bool:
 
 def write_agent_rules(path: Path, dry_run: bool, remove: bool = False) -> bool:
     """Write (or remove) the managed rule block in one instruction file; back the file up first."""
-    current = path.read_text(encoding="utf-8") if path.is_file() else ""
+    current = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
+    newline = "\r\n" if path.is_file() and b"\r\n" in path.read_bytes() else "\n"  # keep the file's line endings
     updated = with_agent_rules(current, None if remove else agent_rules_block())
     if updated == current:
         if not remove:
@@ -431,7 +499,7 @@ def write_agent_rules(path: Path, dry_run: bool, remove: bool = False) -> bool:
         print(f"    backup: {backup}")
     path.parent.mkdir(parents=True, exist_ok=True)
     temp_path = path.with_name(f".{path.name}.devskills-tmp")
-    temp_path.write_text(updated, encoding="utf-8")
+    temp_path.write_text(updated, encoding="utf-8", newline=newline)
     os.replace(temp_path, path)
     return True
 
@@ -499,7 +567,7 @@ def install_or_update(args: argparse.Namespace, update_only: bool) -> int:
                     remove_path(destination)
             print(f"  link {name} -> {SKILLS_SOURCE / name}")
             if not args.dry_run:
-                destination.symlink_to(SKILLS_SOURCE / name, target_is_directory=True)
+                make_directory_link(destination, SKILLS_SOURCE / name)
                 installed.append(name)
             continue
 
@@ -537,7 +605,7 @@ def install_or_update(args: argparse.Namespace, update_only: bool) -> int:
             if exists:
                 backup_skill(destination, target_root, stamp, "replaced by install/update")
                 remove_path(destination)
-            staging.rename(destination)
+            move_into_place(staging, destination)
         finally:
             if staging.exists():
                 shutil.rmtree(staging)
@@ -630,7 +698,8 @@ def tool_version(command: str) -> str | None:
     if not executable:
         return None
     try:
-        completed = subprocess.run([executable, "--version"], capture_output=True, text=True, timeout=20, check=False)
+        completed = subprocess.run([executable, "--version"], capture_output=True, text=True, encoding="utf-8",
+                                   errors="replace", timeout=20, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return completed.stdout.strip().splitlines()[0] if completed.returncode == 0 and completed.stdout.strip() else None
@@ -711,7 +780,7 @@ def cmd_rollback(args: argparse.Namespace) -> int:
             if destination.exists() or destination.is_symlink():
                 backup_skill(destination, target_root, stamp, "replaced by rollback")
                 remove_path(destination)
-            destination.symlink_to(link_file.read_text(encoding="utf-8").strip(), target_is_directory=True)
+            make_directory_link(destination, Path(link_file.read_text(encoding="utf-8").strip()))
     if not args.dry_run:
         print(f"the replaced version is backed up as {stamp}")
     return 0
@@ -744,7 +813,7 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
         if (venv_dir / "pyvenv.cfg").is_file():
             print(f"  remove venv {venv_dir}")
             if not args.dry_run:
-                shutil.rmtree(venv_dir)
+                rmtree_force(venv_dir)
         else:
             print(f"  no virtualenv at {venv_dir}")
     return 0
@@ -798,7 +867,7 @@ def cmd_guard(args: argparse.Namespace) -> int:
     settings: dict = {}
     if settings_path.is_file():
         try:
-            settings = json.loads(settings_path.read_text(encoding="utf-8") or "{}")
+            settings = json.loads(settings_path.read_text(encoding="utf-8-sig") or "{}")
         except json.JSONDecodeError as error:
             raise InstallError(f"{settings_path} is not valid JSON ({error}); fix it first, nothing was changed") from error
     original = json.loads(json.dumps(settings))
@@ -959,6 +1028,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """Entry point; errors the user can fix are printed without a traceback."""
+    for stream in (sys.stdout, sys.stderr):
+        # Messages contain → — …; a Windows console or pipe in cp1252/cp932 would raise UnicodeEncodeError.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "help":

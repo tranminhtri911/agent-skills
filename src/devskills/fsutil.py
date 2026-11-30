@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -50,10 +51,30 @@ _RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 DEFAULT_MAX_TEXT_BYTES = 1024 * 1024
 
+# Windows refuses os.replace (PermissionError) while an antivirus scanner or indexer holds the
+# target open for a moment, so only there is the replace retried; POSIX never needs it.
+_REPLACE_ATTEMPTS = 5 if os.name == "nt" else 1
+_REPLACE_BACKOFF_SECONDS = 0.05
+
+_UTF16_BOMS = (b"\xff\xfe", b"\xfe\xff")
+_UTF32_LE_BOM = b"\xff\xfe\x00\x00"
+
 
 def utc_now_iso() -> str:
     """Current UTC time as ISO-8601 with a `Z` suffix and second precision."""
     return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _replace_with_retry(source: str, target: Path) -> None:
+    """os.replace with a short linear backoff on Windows lock errors; the last error is raised."""
+    for attempt in range(1, _REPLACE_ATTEMPTS + 1):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == _REPLACE_ATTEMPTS:
+                raise
+            time.sleep(_REPLACE_BACKOFF_SECONDS * attempt)
 
 
 def atomic_write_bytes(path: Path, data: bytes) -> None:
@@ -69,7 +90,7 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temp_name, path)
+        _replace_with_retry(temp_name, path)
     except BaseException:
         try:
             os.unlink(temp_name)
@@ -125,16 +146,23 @@ def is_lockfile(rel_path: str) -> bool:
 
 
 def read_text_limited(path: Path, max_bytes: int = DEFAULT_MAX_TEXT_BYTES) -> str | None:
-    """Read a UTF-8 text file; return None for binary, unreadable or oversized files."""
+    """Read a text file; return None for binary, unreadable or oversized files.
+
+    UTF-8 is the default and a UTF-8 BOM is dropped, so the first key of a Notepad-saved `.env`
+    keeps its name. A UTF-16 file with a BOM (PowerShell 5.1 `>` / `Out-File`) is decoded
+    before the NUL-byte binary rule, which would otherwise skip it and hide its contents.
+    """
     try:
         if path.is_symlink() or not path.is_file() or path.stat().st_size > max_bytes:
             return None
         data = path.read_bytes()
     except OSError:
         return None
+    if data.startswith(_UTF16_BOMS) and not data.startswith(_UTF32_LE_BOM):
+        return data.decode("utf-16", errors="replace")
     if b"\x00" in data[:8192]:
         return None
-    return data.decode("utf-8", errors="replace")
+    return data.decode("utf-8-sig", errors="replace")
 
 
 def run_git(root: Path, args: list[str], timeout_seconds: float = 30) -> str | None:

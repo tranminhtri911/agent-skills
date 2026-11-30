@@ -23,6 +23,7 @@ import os
 import re
 import shlex
 import shutil
+import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -41,16 +42,32 @@ BLOCK = f"""{BEGIN}
 """
 
 
+def hook_command(hook_path, windows=os.name == "nt", py_launcher=None, executable=None):
+    """Command line that runs the hook with Python 3 on this OS.
+
+    POSIX: `python3 '<path>'`. Windows has no `python3` on python.org installs and cmd.exe treats single
+    quotes literally, so it uses the `py -3` launcher (or the installing interpreter) and double quotes;
+    forward slashes work for Python and every Windows shell.
+    """
+    if not windows:
+        return "python3 " + shlex.quote(hook_path)
+    launcher = py_launcher if py_launcher is not None else shutil.which("py")
+    script = '"%s"' % hook_path.replace("\\", "/")
+    if launcher:
+        return "py -3 " + script
+    return '"%s" %s' % ((executable or sys.executable).replace("\\", "/"), script)
+
+
 def hook_entries(hook_path):
     """The hook groups to merge into settings.json; every command carries MARKER so it can be found again."""
-    base = "python3 " + shlex.quote(hook_path)
+    base = hook_command(hook_path)
 
     def cmd(sub, timeout=15):
         return {"type": "command", "command": f"{base} {sub}", "timeout": timeout}
 
     return {
         "UserPromptSubmit": [{"hooks": [cmd("prompt")]}],
-        "PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash", "hooks": [cmd("gate", 30)]}],
+        "PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell", "hooks": [cmd("gate", 30)]}],
         "SubagentStart": [{"hooks": [cmd("subagent")]}],
         "SessionStart": [{"matcher": "compact", "hooks": [cmd("compact")]}],
         "Stop": [{"hooks": [cmd("stop", 30)]}],
@@ -68,7 +85,7 @@ def strip_ours(groups):
 
 def codex_hook_entries(hook_path):
     """The one Codex hook group: style context after apply_patch is about to run."""
-    command = "python3 " + shlex.quote(hook_path) + " codex-style"
+    command = hook_command(hook_path) + " codex-style"
     hook = {"type": "command", "command": command, "timeout": 30, "statusMessage": "Looking up code style"}
     return {"PreToolUse": [{"matcher": "^apply_patch$", "hooks": [hook]}]}
 
@@ -99,7 +116,8 @@ def write(path, content, dry_run, log):
         log(f"  skill gate: would write {path}  (dry run)")
         return
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
+    newline = "\r\n" if os.path.isfile(path) and b"\r\n" in open(path, "rb").read() else "\n"  # keep line endings
+    with open(path, "w", encoding="utf-8", newline=newline) as fh:
         fh.write(content)
 
 
@@ -115,7 +133,7 @@ def apply(install=True, dry_run=False, claude_dir=None, log=print):
     claude_md = os.path.join(claude_dir, "CLAUDE.md")
 
     try:
-        with open(settings_path, encoding="utf-8") as fh:
+        with open(settings_path, encoding="utf-8-sig") as fh:
             raw = fh.read()
         settings = json.loads(raw)
     except FileNotFoundError:
@@ -143,7 +161,7 @@ def apply(install=True, dry_run=False, claude_dir=None, log=print):
     if updated != raw or install:
         write(settings_path, updated, dry_run, log)
 
-    md = open(claude_md, encoding="utf-8").read() if os.path.exists(claude_md) else ""
+    md = open(claude_md, encoding="utf-8-sig").read() if os.path.exists(claude_md) else ""
     new_md = merge_claude_md(md, install)
     if new_md != md:
         write(claude_md, new_md, dry_run, log)
@@ -166,7 +184,7 @@ def apply_codex(install=True, dry_run=False, codex_dir=None, log=print):
     hooks_path = os.path.join(codex_dir, "hooks.json")
 
     try:
-        with open(hooks_path, encoding="utf-8") as fh:
+        with open(hooks_path, encoding="utf-8-sig") as fh:
             raw = fh.read()
         data = json.loads(raw)
     except FileNotFoundError:

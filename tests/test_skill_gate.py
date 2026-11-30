@@ -7,7 +7,7 @@ import subprocess
 import sys
 import unittest
 
-from tests._support import REPO_ROOT, make_temp_dir, write
+from tests._support import REPO_ROOT, home_env, make_temp_dir, write
 
 GATE = REPO_ROOT / "tools" / "skill-gate" / "skill-gate.py"
 spec = importlib.util.spec_from_file_location("skill_gate", GATE)
@@ -170,10 +170,10 @@ class HookEndToEndTest(unittest.TestCase):
               json.dumps({"enabledPlugins": {"superpowers@claude-plugins-official": enabled}}))
 
     def hook(self, sub, **payload):
-        env = dict(os.environ, HOME=str(self.home))
+        env = home_env(self.home)
         env.pop("SKILL_GATE", None)
         completed = subprocess.run([sys.executable, str(GATE), sub], input=json.dumps(dict(self.base, **payload)),
-                                   capture_output=True, text=True, env=env, check=False, timeout=30)
+                                   capture_output=True, text=True, encoding="utf-8", env=env, check=False, timeout=30)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         return json.loads(completed.stdout) if completed.stdout.strip() else None
 
@@ -366,3 +366,91 @@ class HookEndToEndTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WindowsCompatibilityTest(unittest.TestCase):
+    """What a Windows host sends: UTF-8 JSON on a cp1252 console, backslash paths, a PowerShell tool."""
+
+    def setUp(self):
+        self.home = make_temp_dir(self)
+        self.transcript = write(self.home, "session.jsonl", "")
+
+    def raw_hook(self, sub, payload, console="cp1252"):
+        env = home_env(self.home, PYTHONIOENCODING=console)
+        env.pop("SKILL_GATE", None)
+        env.pop("PYTHONUTF8", None)
+        data = json.dumps(dict({"session_id": "w1", "transcript_path": str(self.transcript)}, **payload), ensure_ascii=False)
+        completed = subprocess.run([sys.executable, str(GATE), sub], input=data.encode("utf-8"),
+                                   capture_output=True, env=env, check=False, timeout=30)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        output = completed.stdout.decode("utf-8")
+        return json.loads(output) if output.strip() else None
+
+    def test_vietnamese_prompt_is_routed_on_a_cp1252_console(self):
+        context = self.raw_hook("prompt", {"prompt": "Xóa các khảo sát test khỏi danh sách kết quả"})
+        self.assertIn("change-database", context["hookSpecificOutput"]["additionalContext"])
+
+    def test_deny_with_a_non_ascii_path_is_written_on_a_cp1252_console(self):
+        self.raw_hook("prompt", {"prompt": "Sửa lỗi truy vấn"})
+        decision = self.raw_hook("gate", {"tool_name": "Edit", "tool_input": {"file_path": "app/Trần/dịch_vụ.py",
+                                                                              "new_string": "return []"}})
+        self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_backslash_paths_in_skipped_folders_are_not_gated(self):
+        self.raw_hook("prompt", {"prompt": "Sửa lỗi truy vấn"})
+        for path in ("C:\\repo\\node_modules\\lib\\index.js", "C:\\repo\\.git\\hooks\\x.py",
+                     "C:\\Users\\me\\AppData\\Local\\Temp\\scratch.py"):
+            self.assertIsNone(self.raw_hook("gate", {"tool_name": "Edit", "tool_input": {"file_path": path}}), path)
+
+    def test_powershell_commands_are_gated_like_bash(self):
+        self.raw_hook("prompt", {"prompt": "Sửa lỗi truy vấn"})
+        decision = self.raw_hook("gate", {"tool_name": "PowerShell", "tool_input": {"command": "python -m pytest -q"}})
+        self.assertEqual(decision["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("test-safely", decision["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_skill_read_by_a_windows_path_counts_as_loaded(self):
+        loaded = set()
+        line = {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read", "input": {
+            "file_path": "C:\\Users\\me\\.claude\\skills\\code-style\\SKILL.md"}}]}}
+        transcript = write(self.home, "read.jsonl", json.dumps(line) + "\n")
+        skill_gate.scan_file(str(transcript), {}, loaded)
+        self.assertIn("code-style", loaded)
+
+    def test_settings_saved_with_a_bom_are_read(self):
+        write(self.home, ".claude/settings.json",
+              "\ufeff" + json.dumps({"enabledPlugins": {"superpowers@claude-plugins-official": True}}))
+        env = home_env(self.home)
+        completed = subprocess.run([sys.executable, "-c", "import importlib.util,sys;"
+                                    "s=importlib.util.spec_from_file_location('g',sys.argv[1]);g=importlib.util.module_from_spec(s);"
+                                    "s.loader.exec_module(g);print(g.superpowers_enabled())", str(GATE)],
+                                   capture_output=True, text=True, encoding="utf-8", env=env, check=False)
+        self.assertEqual(completed.stdout.strip(), "True", completed.stderr)
+
+
+INSTALL = REPO_ROOT / "tools" / "skill-gate" / "install.py"
+install_spec = importlib.util.spec_from_file_location("skill_gate_install", INSTALL)
+gate_install = importlib.util.module_from_spec(install_spec)
+install_spec.loader.exec_module(gate_install)
+
+
+class HookCommandTest(unittest.TestCase):
+    """The command written into settings.json must start Python on the user's OS."""
+
+    def test_posix_command_is_unchanged(self):
+        self.assertEqual(gate_install.hook_command("/home/a b/.claude/hooks/skill-gate.py", windows=False),
+                         "python3 '/home/a b/.claude/hooks/skill-gate.py'")
+
+    def test_windows_command_uses_the_py_launcher_and_double_quotes(self):
+        command = gate_install.hook_command("C:\\Users\\First Last\\.claude\\hooks\\skill-gate.py",
+                                            windows=True, py_launcher="C:\\Windows\\py.exe")
+        self.assertEqual(command, 'py -3 "C:/Users/First Last/.claude/hooks/skill-gate.py"')
+        self.assertNotIn("'", command, "cmd.exe does not understand single quotes")
+
+    def test_windows_without_the_launcher_uses_the_installing_interpreter(self):
+        command = gate_install.hook_command("C:\\h\\skill-gate.py", windows=True, py_launcher=None,
+                                            executable="C:\\Python313\\python.exe")
+        self.assertEqual(command, '"C:/Python313/python.exe" "C:/h/skill-gate.py"')
+
+    def test_shell_tools_on_windows_are_gated(self):
+        matcher = gate_install.hook_entries("/h/skill-gate.py")["PreToolUse"][0]["matcher"]
+        self.assertIn("PowerShell", matcher.split("|"))

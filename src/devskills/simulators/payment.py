@@ -29,6 +29,7 @@ import argparse
 import hashlib
 import hmac
 import json
+import os
 import signal
 import sys
 import threading
@@ -462,11 +463,27 @@ def make_handler(simulator: PaymentSimulator, quiet: bool):
     return SimulatorHandler
 
 
+class SimulatorServer(ThreadingHTTPServer):
+    """HTTP server for the simulator.
+
+    On Windows SO_REUSEADDR lets a second process bind a port that is already listening, so two
+    simulators would silently share it; POSIX keeps the default (quick restart on the same port).
+    """
+
+    allow_reuse_address = os.name != "nt"
+
+
 def start_server(simulator: PaymentSimulator, host: str = "127.0.0.1", port: int = 0, quiet: bool = True) -> ThreadingHTTPServer:
     """Create the HTTP server (not yet serving); port 0 picks a free port."""
-    server = ThreadingHTTPServer((host, port), make_handler(simulator, quiet))
+    server = SimulatorServer((host, port), make_handler(simulator, quiet))
     server.daemon_threads = True
     return server
+
+
+def stop_signals() -> tuple[int, ...]:
+    """Signals that stop the simulator: SIGTERM, plus SIGBREAK (Ctrl+Break) on Windows, where SIGTERM is never delivered."""
+    sigbreak = getattr(signal, "SIGBREAK", None)
+    return (signal.SIGTERM,) if sigbreak is None else (signal.SIGTERM, sigbreak)
 
 
 def cmd_simulate(args: argparse.Namespace) -> int:
@@ -486,7 +503,8 @@ def cmd_simulate(args: argparse.Namespace) -> int:
         # shutdown() blocks until serve_forever returns, so it must run in another thread.
         threading.Thread(target=server.shutdown, daemon=True).start()
 
-    signal.signal(signal.SIGTERM, stop)
+    for stop_signal in stop_signals():
+        signal.signal(stop_signal, stop)
     try:
         server.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:

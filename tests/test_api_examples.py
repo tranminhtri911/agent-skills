@@ -28,8 +28,8 @@ class ApiExamplesTest(unittest.TestCase):
         write(self.root, ".gitignore", ".devskills/\n__pycache__/\n")
         write(self.root, "docs/api.md", "# Widgets\nSynthetic endpoint documentation for this test fixture.\n")
         write(self.root, "app.py", "# Synthetic API source fixture; never imported for discovery.\n")
-        self.spec = json.loads((ASSETS / "openapi-example.json").read_text())
-        self.manifest = json.loads((ASSETS / "api-examples.json").read_text())
+        self.spec = json.loads((ASSETS / "openapi-example.json").read_text(encoding="utf-8"))
+        self.manifest = json.loads((ASSETS / "api-examples.json").read_text(encoding="utf-8"))
         self.endpoint = self.manifest["endpoints"][0]
         self.endpoint.update(documentation="docs/api.md#widgets", sources=["app.py"])
         self.operation = self.spec["paths"]["/widgets"]["post"]
@@ -274,7 +274,10 @@ class ApiExamplesTest(unittest.TestCase):
             self.assertEqual(self.check()[0], 2)
         outside = make_temp_dir(self)
         write(outside, "outside.md", "outside")
-        (self.root / "docs/link.md").symlink_to(outside / "outside.md")
+        try:
+            (self.root / "docs/link.md").symlink_to(outside / "outside.md")
+        except OSError as error:  # Windows without Developer Mode cannot create symlinks
+            self.skipTest(f"symlinks unavailable: {error}")
         self.endpoint["documentation"] = "docs/link.md"
         self.assertEqual(self.check()[0], 2)
         for value in ('{"a":1,"a":2}', '{"a":NaN}', '{bad'):
@@ -301,12 +304,12 @@ from pathlib import Path
 from app import create_widget
 class Widgets(unittest.TestCase):
     def test_create(self):
-        case = json.loads(Path("docs/api-examples.json").read_text())["endpoints"][0]["cases"][0]
+        case = json.loads(Path("docs/api-examples.json").read_text(encoding="utf-8"))["endpoints"][0]["cases"][0]
         response = create_widget(case["request"]["body"])
         self.assertEqual(response, case["response"])
         capture = {"case_id": case["id"], "test": case["verification"]["test"], "method": "POST", "path": "/widgets",
                    "request": case["request"], "response": response}
-        Path(case["verification"]["capture"]).write_text(json.dumps(capture))
+        Path(case["verification"]["capture"]).write_text(json.dumps(capture), encoding="utf-8")
 ''')
         write(self.root, "run_one.py", '''import importlib.util
 import sys
@@ -333,8 +336,8 @@ sys.exit(0 if result.wasSuccessful() else 1)
         self.assertEqual(code, 0, payload)
         self.assertEqual(payload["details"]["endpoints"][0]["linked_local_evidence"], 1)
         capture = self.root / relative
-        original = capture.read_text()
-        capture.write_text(original + " ")
+        original = capture.read_text(encoding="utf-8")
+        capture.write_text(original + " ", encoding="utf-8")
         self.assertIn("API-EXAMPLES-EVIDENCE", self.codes())
 
     def test_roster_requires_sample_check_and_missing_result_blocks(self):

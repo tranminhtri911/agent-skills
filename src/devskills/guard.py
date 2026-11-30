@@ -28,7 +28,10 @@ user in the permission prompt, and the Bash description is prefixed with the
 title so prompts raised by settings `ask` rules explain themselves too. For
 "deny", the reason goes to the agent, which must present the command to the user.
 Internal errors fail open with a message on stderr, so a guard bug cannot block
-all work. Pair the hook with permission `ask` rules (installer --with-guard):
+all work; text encoding is not an internal error: stdin is decoded as UTF-8 and the
+JSON is ASCII-escaped, so a legacy Windows code page (cp1252) cannot turn a
+dangerous command into "allow". Windows commands (PowerShell, cmd) get their own
+rules and path handling. Pair the hook with permission `ask` rules (installer --with-guard):
 in bypassPermissions mode a hook "ask" does not prompt, the rules do.
 """
 
@@ -61,6 +64,28 @@ _DATA_TOOLS = (r"(?:migrate|seed|db:|artisan|manage\.py|rake|knex|prisma\s+(?:mi
 _COMMAND_START = r"(?:^|[;&|(]\s*)(?:[A-Za-z_]\w*=\S*\s+)*(?:(?:sudo|time|nohup|exec|command|npx|bunx)\s+(?:-\S+\s+)*)*"
 _RM_RECURSIVE = re.compile(r"\brm\s+(?:-[A-Za-z]*[rR][A-Za-z]*|--recursive)\b")
 _ROW_CHANGE = re.compile(r"\bDELETE\s+FROM\b|\bUPDATE\s+[\w.\"`]+\s+SET\b|\bINSERT\s+INTO\b", re.IGNORECASE)
+
+# Windows (PowerShell and cmd). PowerShell is case-insensitive and a backslash is a path character there.
+# Start of a command: after an operator or `{`, after cmd's `if exist X`/`do`/`else`, or inside `cmd /c "..."` and
+# `powershell -NoProfile -Command "..."`.
+_WIN_COMMAND_START = (r"(?:^|[;&|({]\s*|[\"'`]\s*|\b(?:if\s+(?:not\s+)?exist\s+(?:\"[^\"]*\"|\S+)|do|else)\s+|"
+                      r"\b(?:cmd|powershell|pwsh)(?:\.exe)?\s+(?:[^\s;&|]+\s+)*?[\"']?)"
+                      r"(?:[A-Za-z_]\w*=\S*\s+)*")
+# Aliases of Remove-Item and the cmd delete commands; `rm` is left to the POSIX rules, which already read PowerShell flags.
+_WIN_DELETE_PROGRAMS = r"(?:remove-item|ri|del|erase|rmdir|rd)"
+# A drive root, a Windows system folder or the user profile: deleting it is as final as `rm -rf /` or `rm -rf ~`.
+_WIN_ROOT_TARGET = (r"[\"']?(?i:[A-Za-z]:[\\/]*\*?|[A-Za-z]:[\\/]+(?:windows|users)[\\/]*\*?|"
+                    r"\$env:(?:userprofile|systemdrive|homedrive|systemroot|windir)[\\/]*\*?|"
+                    r"%(?:userprofile|systemdrive|homedrive|systemroot|windir)%[\\/]*\*?)[\"']?")
+_WIN_REGISTRY_PATH = r"(?<![\w])(?:HK(?:LM|CU|CR|U|CC):|Registry::HKEY_)"
+_WIN_RECURSIVE_DELETE = re.compile(
+    r"(?:\bremove-item|" + _WIN_COMMAND_START + r"(?:ri|del|erase|rmdir|rd))\s(?:[^\n;&|]*?\s)?-r[a-z]*\b|"
+    + _WIN_COMMAND_START + r"(?:rd|rmdir)\s[^\n;&|]*?(?:(?<=\s)|(?<=/[a-z]))/s\b|"
+    + _WIN_COMMAND_START + r"(?:del|erase)\s[^\n;&|]*?(?:(?<=\s)|(?<=/[a-z]))/[sf]\b", re.IGNORECASE)
+# Marks a command as Windows-style: drive, UNC, `.\\x`, `$env:` or `%VAR%` paths, a PowerShell Verb-Noun cmdlet or switch.
+_WINDOWS_STYLE = re.compile(
+    r"(?<![\w])[A-Za-z]:[\\/]|\\\\|(?<![\w])\.{1,2}\\|\$env:|%[A-Za-z_]\w+%|"
+    r"(?<![\w-])(?:remove|clear|format|get|invoke)-[a-z]+\b|\s-(?:recurse|literalpath)\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -226,8 +251,12 @@ def _strip_data_heredocs(command: str) -> str:
     return "\n".join(kept)
 
 
-def _split_segments(command: str) -> list[tuple[str, str]]:
-    """Split on unquoted ; && || | & and newlines: [(segment, operator that follows it)]."""
+def _split_segments(command: str, backslash_escapes: bool = True) -> list[tuple[str, str]]:
+    """Split on unquoted ; && || | & and newlines: [(segment, operator that follows it)].
+
+    A backslash escapes the next character as in a POSIX shell; in a Windows-style command it is a path character
+    (`echo C:\\; Remove-Item ...` runs both commands), so `backslash_escapes=False` must not let it hide an operator.
+    """
     segments: list[tuple[str, str]] = []
     current: list[str] = []
     quote = ""
@@ -236,12 +265,12 @@ def _split_segments(command: str) -> list[tuple[str, str]]:
         char = command[index]
         if quote:
             current.append(char)
-            if char == "\\" and quote == '"' and index + 1 < len(command):
+            if char == "\\" and quote == '"' and backslash_escapes and index + 1 < len(command):
                 current.append(command[index + 1])
                 index += 1
             elif char == quote:
                 quote = ""
-        elif char == "\\" and index + 1 < len(command):
+        elif char == "\\" and backslash_escapes and index + 1 < len(command):
             current.extend(command[index:index + 2])
             index += 1
         elif char in ("'", '"'):
@@ -285,7 +314,7 @@ def _blank_data(segment: str) -> str:
 
 def active_segments(command: str) -> list[tuple[str, str]]:
     """Segments with data-only text removed: args of grep/echo, quoted text of git log/commit/gh, file-only heredoc bodies."""
-    segments = _split_segments(_strip_data_heredocs(command))
+    segments = _split_segments(_strip_data_heredocs(command), backslash_escapes=not _WINDOWS_STYLE.search(command))
     result = []
     for position, (segment, operator) in enumerate(segments):
         next_segment = segments[position + 1][0] if position + 1 < len(segments) else ""
@@ -304,14 +333,32 @@ _REBUILDABLE_DIRS = frozenset({
     ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".eggs", "target", ".gradle", "tmp", ".tmp",
 })
 _TEMP_PREFIXES = ("/tmp/", "/private/tmp/", "/var/folders/", "$TMPDIR/", "${TMPDIR}/")
+_WINDOWS_TEMP_PREFIXES = ("$env:temp/", "$env:tmp/", "%temp%/", "%tmp%/")  # Lower case: Windows is case-insensitive.
+_WINDOWS_ABSOLUTE = re.compile(r"^(?:[a-z]:|//|%)")  # Drive letter (`c:/x`, `c:x`), UNC share or `%VAR%`-rooted.
+_WINDOWS_DELETE_PROGRAMS = frozenset({"remove-item", "ri", "del", "erase", "rmdir", "rd"})
+# PowerShell parameters that take a value we do not interpret: the target list is then unknown.
+_POWERSHELL_VALUE_PARAMETERS = frozenset({"-include", "-exclude", "-filter", "-credential", "-stream"})
+# Common parameters whose value is a word, not a path: `-ErrorAction SilentlyContinue`.
+_POWERSHELL_COMMON_VALUE_PARAMETERS = frozenset({"-erroraction", "-ea", "-warningaction", "-wa", "-errorvariable", "-ev"})
+_CMD_SWITCH = re.compile(r"^/[A-Za-z](?::\S*)?$")
+_REDIRECTION = re.compile(r"^\d*>")  # `2>nul`, `>nul`, `2>&1`
+_CMD_LEAD_IN = re.compile(r"^(?:if\s+(?:not\s+)?exist\s+(?:\"[^\"]*\"|\S+)|do|else)\s+", re.IGNORECASE)
 
 
-def _is_rebuildable_or_temp(target: str) -> bool:
-    for prefix in _TEMP_PREFIXES:
+def _is_rebuildable_or_temp(target: str, windows_style: bool = False) -> bool:
+    """True for a relative path inside a rebuildable dir, or a temp path; `windows_style` reads `\\`, drives and UNC."""
+    forbidden_characters = "$`%" if windows_style else "$`"
+    temp_prefixes = _TEMP_PREFIXES
+    if windows_style:
+        target = target.replace("\\", "/").lower()
+        temp_prefixes += _WINDOWS_TEMP_PREFIXES
+    for prefix in temp_prefixes:
         if target.startswith(prefix):
             rest = target[len(prefix):]
-            return bool(rest.strip("/*")) and ".." not in rest.split("/") and "$" not in rest
-    if target.startswith(("/", "~", "-")) or any(char in target for char in "$`"):
+            return bool(rest.strip("/*")) and ".." not in rest.split("/") and not any(char in rest for char in forbidden_characters)
+    if windows_style and _WINDOWS_ABSOLUTE.match(target):
+        return False
+    if target.startswith(("/", "~", "-")) or any(char in target for char in forbidden_characters):
         return False
     for suffix in ("/*", "/"):
         target = target.removesuffix(suffix)
@@ -321,22 +368,87 @@ def _is_rebuildable_or_temp(target: str) -> bool:
     return any(part in _REBUILDABLE_DIRS or part.endswith(".egg-info") for part in parts)
 
 
-def _rm_only_rebuildable(segments: list[str]) -> bool:
-    """True when every recursive rm deletes only rebuildable dirs (node_modules, dist...) or temp paths."""
+def _command_name(word: str) -> str:
+    """Program name of a command word: no directory, no `.exe`, lower case (`/bin/rm` -> `rm`, `RD.EXE` -> `rd`)."""
+    return word.replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
+
+
+def _split_words(segment: str, windows_style: bool) -> list[str]:
+    """Words of a segment. POSIX quoting eats backslashes, so Windows-style segments keep them and only lose quotes."""
+    if not windows_style:
+        return shlex.split(segment)
+    return [_strip_quotes(word) for word in shlex.split(segment, posix=False)]
+
+
+def _strip_quotes(word: str) -> str:
+    if len(word) >= 2 and word[0] == word[-1] and word[0] in "'\"":
+        return word[1:-1]
+    return word
+
+
+def _comma_separated(word: str) -> list[str]:
+    """PowerShell takes `a,b` and `a, b` as a list of paths."""
+    return [part for part in word.split(",") if part]
+
+
+def _windows_targets(words: list[str]) -> list[str] | None:
+    """Delete targets from PowerShell/cmd arguments; None when a parameter makes the target list unknowable."""
+    targets: list[str] = []
+    position = 0
+    while position < len(words):
+        word = words[position]
+        lowered = word.lower()
+        if lowered in ("-path", "-literalpath"):
+            position += 1
+            if position >= len(words):
+                return None
+            targets.extend(_comma_separated(words[position]))
+        elif lowered in _POWERSHELL_COMMON_VALUE_PARAMETERS:
+            position += 1  # Skip the parameter's value.
+        elif lowered.startswith("-"):
+            if ":" in lowered or lowered in _POWERSHELL_VALUE_PARAMETERS:
+                return None  # `-Include x`, `-Path:x`, `-Recurse:$false`: not worth interpreting; ask instead.
+        elif not _CMD_SWITCH.match(word) and not _REDIRECTION.match(word):
+            targets.extend(_comma_separated(word))
+        position += 1
+    return targets
+
+
+def _deletes_only_rebuildable(segments: list[str], trigger: re.Pattern[str], programs: frozenset[str]) -> bool:
+    """True when every delete matched by `trigger` runs one of `programs` on rebuildable dirs or temp paths only."""
     for segment in segments:
-        if not _RM_RECURSIVE.search(segment):
+        if not trigger.search(segment):
             continue
-        if _program(segment)[0] != "rm":  # find -exec rm, xargs rm: targets are unknown.
+        program = _command_name(_program(segment)[0])
+        if program not in programs:  # find -exec rm, xargs rm, cmd /c "...": targets are unknown.
             return False
+        windows_style = program in _WINDOWS_DELETE_PROGRAMS or bool(_WINDOWS_STYLE.search(segment))
         try:
-            words = shlex.split(segment)
+            words = _split_words(segment, windows_style)
         except ValueError:
             return False
-        words = words[words.index("rm") + 1:]
-        targets = [word for word in words if not word.startswith("-")] if "--" not in words else words[words.index("--") + 1:]
-        if not targets or not all(_is_rebuildable_or_temp(target) for target in targets):
+        program_positions = [position for position, word in enumerate(words) if _command_name(word) == program]
+        if not program_positions:
+            return False
+        words = words[program_positions[0] + 1:]
+        if windows_style:
+            targets = _windows_targets(words)
+        else:
+            targets = [word for word in words if not word.startswith("-")] if "--" not in words else words[words.index("--") + 1:]
+        if not targets or not all(_is_rebuildable_or_temp(target, windows_style) for target in targets):
             return False
     return True
+
+
+def _rm_only_rebuildable(segments: list[str]) -> bool:
+    """True when every recursive rm deletes only rebuildable dirs (node_modules, dist...) or temp paths."""
+    return _deletes_only_rebuildable(segments, _RM_RECURSIVE, frozenset({"rm"}))
+
+
+def _windows_delete_only_rebuildable(segments: list[str]) -> bool:
+    """Same for Remove-Item and its aliases, rd/rmdir, del/erase."""
+    commands = [_CMD_LEAD_IN.sub("", segment) for segment in segments]  # `if exist dist rd /s /q dist` runs `rd ...`.
+    return _deletes_only_rebuildable(commands, _WIN_RECURSIVE_DELETE, _WINDOWS_DELETE_PROGRAMS)
 
 
 _LOCAL_CLIENT = re.compile(
@@ -415,12 +527,21 @@ GUARD_RULES: tuple[GuardRule, ...] = (
           "Bắn tải lớn vào server thật/chung có thể làm sập dịch vụ hoặc phát sinh chi phí. Chỉ test tải với localhost.",
           "Heavy load on a real or shared server can take it down or cost money. Load test only localhost."),
     _rule("G-FS-WIPE", DENY,
-          r"\brm\s+(?:-[A-Za-z]*[rR][A-Za-z]*\s+|--recursive\s+)+(?:-[A-Za-z]+\s+)*(?:/|~|\$HOME|/\*)(?:\s|$|;|&)|"
+          r"\brm\s+(?:-[A-Za-z]*[rR][A-Za-z]*\s+|--recursive\s+)+(?:-[A-Za-z]+\s+)*(?:/|~|\$HOME|/\*|" + _WIN_ROOT_TARGET + r")(?:\s|$|;|&)|"
           r"\bmkfs(?:\.\w+)?\b|\bdd\b[^\n;&|]*\bof=/dev/|\bdiskutil\s+(?:erase\w*|partitionDisk)\b|:\(\)\s*\{\s*:\|:&\s*\};:",
           "wipes the disk, the home directory or the filesystem root",
           "Wipe the disk or home directory", "Xóa sạch ổ đĩa / thư mục home",
           "Lệnh xóa toàn bộ /, ~ hoặc format ổ đĩa; không khôi phục được.",
           "Deletes all of / or ~, or formats a disk; it cannot be recovered."),
+    _rule("G-WIN-DISK-WIPE", DENY,
+          r"\bformat-volume\b|\bclear-disk\b|" + _WIN_COMMAND_START + r"format(?:\.com)?\s+[A-Za-z]:|"
+          + _WIN_COMMAND_START + _WIN_DELETE_PROGRAMS + r"\s+(?=[^\n;&|]*(?<=\s)(?:-r[a-z]*|/s)(?![A-Za-z]))"
+          r"(?:[^\n;&|]*\s)?(?:~|\$home|" + _WIN_ROOT_TARGET + r")(?=\s|$|;|&|\|)",
+          "formats or clears a disk, or recursively deletes a drive root, Windows folder or user profile",
+          "Wipe a Windows disk or profile", "Xóa sạch ổ đĩa / profile người dùng Windows",
+          "Format-Volume, Clear-Disk, format X: hoặc xóa đệ quy cả ổ đĩa, C:\\Windows, thư mục người dùng; không khôi phục được.",
+          "Format-Volume, Clear-Disk, format X: or a recursive delete of a whole drive, C:\\Windows or a user profile; it cannot be recovered.",
+          re.IGNORECASE),
 
     # Git: branches, tags, history and uncommitted work (OPS-001..OPS-003) — ask first.
     _rule("G-GIT-DELETE-BRANCH", ASK,
@@ -532,6 +653,21 @@ GUARD_RULES: tuple[GuardRule, ...] = (
           "Xóa vĩnh viễn, không qua thùng rác. Kiểm tra đường dẫn (thư mục build/cache/tmp được tự cho qua).",
           "Permanent delete, no trash. Check the path (build, cache and tmp folders are allowed automatically).",
           exempt=_rm_only_rebuildable),
+    _rule("G-WIN-RM-RECURSIVE", ASK, _WIN_RECURSIVE_DELETE.pattern,
+          "recursive or forced delete (Remove-Item -Recurse, rd /s, del /s or /f)",
+          "Recursive delete (Windows)", "Xóa thư mục (Remove-Item -Recurse, rd /s, del /s)",
+          "Xóa vĩnh viễn, không qua Thùng rác. Kiểm tra đường dẫn (thư mục build/cache/temp được tự cho qua).",
+          "Permanent delete, no Recycle Bin. Check the path (build, cache and temp folders are allowed automatically).",
+          re.IGNORECASE, exempt=_windows_delete_only_rebuildable),
+    _rule("G-WIN-REGISTRY", ASK,
+          r"\b(?:remove-item|remove-itemproperty|clear-item|clear-itemproperty)\b[^\n;&|]*" + _WIN_REGISTRY_PATH + r"|"
+          + _WIN_COMMAND_START + r"(?:ri|rp|del|erase|rmdir|rd)\s[^\n;&|]*" + _WIN_REGISTRY_PATH + r"|"
+          + _WIN_COMMAND_START + r"reg(?:\.exe)?\s+(?:delete|unload|restore|import)\b",
+          "deletes or overwrites Windows registry keys or values",
+          "Change the Windows registry", "Xóa / ghi đè registry Windows",
+          "Khóa registry (HKLM:, HKCU:) bị xóa hoặc ghi đè có thể làm hỏng Windows hoặc ứng dụng. Xuất backup (reg export) trước.",
+          "Deleting or overwriting registry keys (HKLM:, HKCU:) can break Windows or applications. Export a backup (reg export) first.",
+          re.IGNORECASE),
     _rule("G-FS-PERMISSIONS", ASK, r"\bchmod\s+(?:-R\s+)?0?777\b|\bchown\s+-R\b|\bcrontab\s+-r\b",
           "broad permission/ownership change",
           "Mass permission/ownership change", "Đổi quyền / chủ sở hữu file hàng loạt",
@@ -611,13 +747,22 @@ def _effective(decision: str, mode: str) -> str:
     return decision
 
 
+def _is_exempt(rule: GuardRule, segments: list[str]) -> bool:
+    """True when the rule's exemption says every match is routine local work; a failing check is no exemption."""
+    if rule.exempt is None:
+        return False
+    try:
+        return rule.exempt(segments)
+    except Exception:  # noqa: BLE001 — fail closed: an exemption bug must never turn into "allow".
+        return False
+
+
 def evaluate_command(command: str, mode: str = "standard") -> tuple[str | None, list[GuardRule]]:
     """Return (decision, matched rules) for one shell command; deny wins over ask; None = no opinion."""
     segments = active_segments(command)
     texts = [segment for segment, _operator in segments]
     active = " ".join(f"{segment} {operator}" for segment, operator in segments).strip()
-    matched = [rule for rule in GUARD_RULES
-               if rule.pattern.search(active) and not (rule.exempt and rule.exempt(texts))]
+    matched = [rule for rule in GUARD_RULES if rule.pattern.search(active) and not _is_exempt(rule, texts)]
     if not matched:
         return None, []
     decisions = {_effective(rule.decision, mode) for rule in matched}
@@ -660,7 +805,7 @@ def run(args: argparse.Namespace) -> int:
                 print(f"{decision}: {_heading(decision, rules, language)}\n" +
                       "\n".join(f"  [{rule.rule_id}] {rule.advice(language)}" for rule in rules))
             return 0
-        raw_input = sys.stdin.read()
+        raw_input = sys.stdin.buffer.read().decode("utf-8-sig", "replace")  # Not the locale: Windows pipes are cp1252.
         payload = json.loads(raw_input) if raw_input.strip() else {}
         if payload.get("tool_name") != "Bash":
             return 0
@@ -668,7 +813,7 @@ def run(args: argparse.Namespace) -> int:
         decision, rules = evaluate_command(str(tool_input.get("command") or ""), args.mode)
         if decision is not None:  # The transcript is read only when there is something to say.
             language = resolve_language(args.lang, payload)
-            print(json.dumps(hook_output(decision, rules, tool_input, language), ensure_ascii=False))
+            print(json.dumps(hook_output(decision, rules, tool_input, language)))  # ASCII escapes: any code page can carry it.
         return 0
     except Exception as error:  # noqa: BLE001 — fail open: a guard bug must not block every shell command.
         print(f"devskills guard error (allowing normal permission flow): {type(error).__name__}: {error}", file=sys.stderr)

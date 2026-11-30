@@ -12,8 +12,10 @@ install time (scripts/_runtime/PYTHON, usually ~/.devskills/venv), else the repo
 skills therefore keep their optional packages (Playwright, Pillow, pypdf) even when
 an agent runs them inside a project whose own virtualenv is active.
 """
+import io
 import os
 import shutil
+import subprocess
 import sys
 
 MIN_PYTHON = (3, 11)
@@ -49,7 +51,7 @@ def preferred_python(runtime):
         return configured
     recorded = os.path.join(HERE, "_runtime", "PYTHON")
     if os.path.isfile(recorded):
-        with open(recorded) as handle:
+        with io.open(recorded, encoding="utf-8") as handle:
             candidate = handle.read().strip()
         # A path recorded on another machine (project install committed to git) is simply skipped.
         return candidate if candidate and os.path.isfile(candidate) else None
@@ -60,18 +62,41 @@ def preferred_python(runtime):
 
 def relaunch(interpreter):
     os.environ["DEVSKILLS_RELAUNCHED"] = "1"  # never relaunch twice
-    os.execv(interpreter, [interpreter, os.path.realpath(__file__)] + sys.argv[1:])
+    arguments = [interpreter, os.path.realpath(__file__)] + sys.argv[1:]
+    if os.name == "nt":
+        # Windows execv starts a new process and returns at once: the exit code is lost and
+        # arguments with spaces are split. Wait for the child and pass its exit code on instead.
+        sys.exit(subprocess.call(arguments))
+    os.execv(interpreter, arguments)
+
+
+def same_path(first, second):
+    return os.path.normcase(os.path.abspath(first)) == os.path.normcase(os.path.abspath(second))
+
+
+def newer_pythons():
+    """Interpreters of a supported version: python3.1x names, or the `py -3.1x` launcher on Windows."""
+    for minor in range(15, MIN_PYTHON[1] - 1, -1):
+        found = shutil.which("python3.%d" % minor)
+        if found:
+            yield found
+        elif os.name == "nt" and shutil.which("py"):
+            try:
+                output = subprocess.check_output(["py", "-3.%d" % minor, "-c", "import sys; print(sys.executable)"],
+                                                 stderr=subprocess.DEVNULL, timeout=10)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            yield output.decode("utf-8", "replace").strip()
 
 
 RUNTIME = find_runtime()
 if not os.environ.get("DEVSKILLS_RELAUNCHED"):
     PREFERRED = preferred_python(RUNTIME)
     # Compare unresolved paths: a venv's python is a symlink to the base interpreter but a different environment.
-    if PREFERRED and os.path.abspath(PREFERRED) != os.path.abspath(sys.executable):
+    if PREFERRED and not same_path(PREFERRED, sys.executable):
         relaunch(PREFERRED)
     if sys.version_info[:2] < MIN_PYTHON:
-        names = ("python3.15", "python3.14", "python3.13", "python3.12", "python3.11")
-        for candidate in (shutil.which(name) for name in names):
+        for candidate in newer_pythons():
             if candidate and os.path.realpath(candidate) != os.path.realpath(sys.executable):
                 relaunch(candidate)
 

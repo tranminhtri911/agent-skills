@@ -81,9 +81,27 @@ def _redacted_url(url: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, query, ""))
 
 
+WINDOWS_RESERVED_NAMES = frozenset({"con", "prn", "aux", "nul", *(f"com{number}" for number in range(1, 10)),
+                                    *(f"lpt{number}" for number in range(1, 10))})
+
+
+def _sanitize_name(raw: str) -> str:
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", raw)[:80].strip("-") or "page"
+
+
 def _case_name(url: str) -> str:
-    path = urlsplit(url).path.strip("/") or "home"
-    return re.sub(r"[^A-Za-z0-9._-]+", "-", path)[:80].strip("-") or "page"
+    return _sanitize_name(urlsplit(url).path.strip("/") or "home")
+
+
+def safe_case_name(name: str) -> str:
+    """File-name stem for a user-given `--name`: same sanitizing as URL-derived names, no Windows device names.
+
+    Windows treats `con`, `nul`, `com1`... (with or without an extension) as devices, not files.
+    """
+    stem = _sanitize_name(name)
+    if stem.split(".", 1)[0].lower() in WINDOWS_RESERVED_NAMES:
+        raise UsageError(f"--name {name!r} is a reserved Windows device name; choose another name")
+    return stem
 
 
 def capture(args: argparse.Namespace, out_dir: Path, allowed_hosts: set[str], visual_profile: dict[str, Any],
@@ -92,7 +110,7 @@ def capture(args: argparse.Namespace, out_dir: Path, allowed_hosts: set[str], vi
     from playwright.sync_api import Error as PlaywrightError
     from playwright.sync_api import sync_playwright
 
-    case_name = args.name or _case_name(args.url)
+    case_name = safe_case_name(args.name) if args.name else _case_name(args.url)
     manifests: list[dict[str, Any]] = []
     head = (run_git(repo_root, ["rev-parse", "HEAD"]) or "").strip() or None
     with sync_playwright() as playwright:
@@ -257,6 +275,8 @@ def run(args: argparse.Namespace) -> int:
     check_id = getattr(args, "check_id", "ui.screenshot")
     if not host_allowed(args.url, allowed_hosts):
         raise UsageError(f"{args.url}: only local URLs are captured by default; pass --allow-host for a host the user approved")
+    if args.name:
+        safe_case_name(args.name)  # reject unusable names before any directory or browser work
     if args.out_dir:
         out_dir = Path(args.out_dir)
     elif args.run:

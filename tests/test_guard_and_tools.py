@@ -3,8 +3,10 @@
 import json
 import threading
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from devskills import guard
 from devskills.guard import ASK, DENY, GUARD_RULES, _last_user_text, evaluate_command, language_of
 from devskills.models import UsageError
 from devskills.pool_budget import ProcessGroup, compute_budget
@@ -113,6 +115,101 @@ class GuardTest(unittest.TestCase):
         broken = run_cli("guard", input_text="{not json")
         self.assertEqual((broken.returncode, broken.stdout), (0, ""))
         self.assertIn("guard error", broken.stderr)
+
+    def test_windows_wipes_are_denied(self):
+        for command in (
+            "Format-Volume -DriveLetter D -FileSystem NTFS", "format D: /q", "cmd /c format E: /fs:ntfs", "Clear-Disk -Number 1 -RemoveData",
+            "Remove-Item -Recurse -Force C:\\", "Remove-Item -Recurse -Force C:/", "rd /s /q C:\\", "rmdir /s /q c:\\", "del /s /q C:\\*",
+            "ri -r -fo $env:USERPROFILE", "Remove-Item -Path $HOME -Recurse -Force", "rd /s /q %USERPROFILE%", "rm -rf C:/", "rm -Recurse -Force C:\\",
+            "Get-ChildItem | Format-Volume", 'powershell -Command "Remove-Item -Recurse -Force C:\\"', "ls ; rd /s /q C:\\Windows",
+        ):
+            self.assertDecision(command, DENY)
+        self.assertDecision("Remove-Item -Recurse -Force C:\\", ASK, mode="ask")
+
+    def test_windows_destructive_work_asks(self):
+        for command in (
+            "Remove-Item -Recurse -Force src", "Remove-Item -Force -Recurse .\\src", "remove-item src -recurse", "ri -r src", "del -Recurse src",
+            "Remove-Item -Path src -Recurse", "Remove-Item -LiteralPath 'my docs' -Recurse", "rm -Recurse -Force src", "erase -Recurse src",
+            "rd /s /q src", "rmdir /s /q src", "RD /S /Q src", "rd /q/s src", "del /s /q src\\*", "del /f important.db", "erase /s /q src",
+            "Remove-Item -Recurse -Force C:\\Users\\x\\dist", "Remove-Item -Recurse -Force C:/Users/x/dist", "rd /s /q \\\\server\\share\\dist",
+            "Remove-Item -Recurse $env:USERPROFILE\\dist", "rd /s /q %USERPROFILE%\\dist", "rm -rf C:/Users/x/dist", "Remove-Item -Recurse dist\\..\\src",
+            "del /s /q dist\\..\\src", "Remove-Item -Recurse dist,src", "Remove-Item -Recurse -Force dist -Exclude keep", "Remove-Item -Recurse:$true src",
+            "Get-ChildItem build | Remove-Item -Recurse -Force", 'cmd /c "rd /s /q dist"', 'powershell -Command "Remove-Item -Recurse -Force src"',
+            "Remove-Item -Recurse -Force HKCU:\\Software\\Vendor", "Remove-Item HKLM:\\SOFTWARE\\Vendor", "Remove-ItemProperty -Path HKCU:\\Software\\x -Name y",
+            "ri HKLM:\\SOFTWARE\\Vendor", "Remove-Item Registry::HKEY_LOCAL_MACHINE\\SOFTWARE\\Vendor", "reg delete HKLM\\SOFTWARE\\Vendor /f",
+            "if exist src rd /s /q src", "Get-ChildItem | ForEach-Object { ri -r -fo dist }", 'powershell -NoProfile -ExecutionPolicy Bypass -Command "ri -r src"', "foreach ($d in $dirs) { ri -r $d }",
+            "git clean -fdx", "git reset --hard",
+        ):
+            self.assertDecision(command, ASK)
+
+    def test_windows_routine_cleanup_has_no_opinion(self):
+        for command in (
+            "Remove-Item -Recurse -Force node_modules", "Remove-Item -Recurse -Force .\\dist", "Remove-Item -Recurse -Force .\\web\\.next, coverage",
+            "remove-item -path build -recurse", "Remove-Item -Recurse -Force NODE_MODULES", "ri -r -fo dist\\*", "rd /s /q dist", "rmdir /s /q build",
+            "rd /s /q .\\dist", "del /s /q dist\\*", "RD /S /Q Node_Modules", "rd /s /q src\\app.egg-info", "rd /s /q \"build\"",
+            "Remove-Item -Recurse $env:TEMP\\scratch", "rd /s /q %TEMP%\\scratch",
+            "Remove-Item -Recurse -Force node_modules -ErrorAction SilentlyContinue", "rd /s /q node_modules 2>nul", "if exist dist rd /s /q dist",
+            "Remove-Item -Recurse -Force 'dist'", "rm -Recurse -Force .\\dist",
+            "rm -rf dist", "rm -rf ./web/.next coverage", "rm -r __pycache__",
+        ):
+            self.assertDecision(command, None)
+
+    def test_windows_commands_that_only_mention_danger_or_do_little_have_no_opinion(self):
+        for command in (
+            'echo "Remove-Item -Recurse -Force src"', 'git commit -m "rd /s /q src"', 'grep -rn "Format-Volume" docs/', "rg 'del /s /q' scripts",
+            "Get-ChildItem C:\\Users", "dir C:\\Users\\x", "del notes.txt", "rd emptydir", "Remove-Item notes.txt", "Remove-Item -Force notes.txt",
+            "Get-Volume", "git status", "echo C:\\; echo done", "type C:\\Users\\x\\notes.txt", "curl https://example.com/format",
+        ):
+            self.assertDecision(command, None)
+
+    def test_windows_paths_do_not_hide_later_commands(self):
+        # A backslash is a path character, not an escape: `\;` must still end the echo (it would not in bash).
+        self.assertDecision("echo C:\\; Remove-Item -Recurse -Force src", ASK)
+        self.assertDecision("echo C:\\; Format-Volume -DriveLetter D", DENY)
+        self.assertDecision("echo C:\\; rm -rf /", DENY)
+
+    def test_absolute_posix_program_paths_are_not_a_way_around_the_guard(self):
+        # `/bin/rm` used to raise inside the exemption check, which the hook turned into "allow".
+        self.assertDecision("/bin/rm -rf ~/x", ASK)
+        self.assertDecision("/usr/bin/rm -rf src", ASK)
+        self.assertDecision("/bin/rm -rf dist", None)
+        self.assertDecision("/bin/rm -rf /", DENY)
+
+    def test_a_failing_exemption_check_is_not_an_exemption(self):
+        def broken_exemption(_segments):
+            raise ValueError("boom")
+
+        rule = guard._rule("G-TEST-BROKEN", ASK, r"\brm\b", "test", "Test", "Thử", "x", "x", exempt=broken_exemption)
+        with mock.patch.object(guard, "GUARD_RULES", (rule,)):
+            self.assertEqual(evaluate_command("rm x")[0], ASK)
+
+    def test_hook_blocks_even_when_stdio_is_not_utf8(self):
+        # Windows pipes use the locale code page (cp1252): neither UTF-8 input nor emoji output may make the hook allow.
+        legacy_stdio = {"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+        cases = (("rm -rf ~/x", "ask"), ("rm -rf / # Xóa Đ", "deny"), ("rm -rf src # Đường dẫn", "ask"),
+                 ("Remove-Item -Recurse -Force C:\\Users\\Đào\\src", "ask"), ("Format-Volume -DriveLetter D # ⛔", "deny"))
+        for command, expected in cases:
+            for language in ("en", "vi"):
+                payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command, "description": "Dọn dẹp Đ"}}, ensure_ascii=False)
+                completed = run_cli("guard", "--lang", language, input_text=payload, env={"LANG": "C", **legacy_stdio})
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(completed.stderr, "", f"{command!r} [{language}] hit an internal error: {completed.stderr}")
+                self.assertTrue(completed.stdout.isascii(), "hook JSON must be ASCII so any code page can carry it")
+                output = json.loads(completed.stdout)["hookSpecificOutput"]
+                self.assertEqual(output["permissionDecision"], expected, command)
+                if expected == "ask":
+                    self.assertEqual(output["updatedInput"]["command"], command, "non-ASCII survives the JSON round trip")
+
+    def test_hook_accepts_a_utf8_byte_order_mark(self):
+        payload = "\ufeff" + json.dumps({"tool_name": "Bash", "tool_input": {"command": "rm -rf /"}})
+        completed = run_cli("guard", input_text=payload, env={"LANG": "C", "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
+        self.assertEqual(json.loads(completed.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_check_mode_prints_on_a_legacy_code_page(self):
+        completed = run_cli("guard", "--check", "rm -rf src", "--lang", "vi", env={"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
+        self.assertEqual(completed.returncode, 0)
+        self.assertEqual(completed.stderr, "")
+        self.assertIn("ask:", completed.stdout)
 
     def hook(self, payload: str, *args: str, env: dict[str, str] | None = None) -> dict:
         return json.loads(run_cli("guard", *args, input_text=payload, env={"LANG": "C", **(env or {})}).stdout)["hookSpecificOutput"]

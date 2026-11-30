@@ -67,14 +67,14 @@ class EvidenceCommandTest(unittest.TestCase):
         (self.repo / "deploy/evidence").mkdir(parents=True)
         run_cli("evidence", "init", "--task", "t1", cwd=self.repo)
         run_cli("evidence", "init", "--task", "t2", cwd=self.repo)
-        gitignore = (self.repo / ".gitignore").read_text()
+        gitignore = (self.repo / ".gitignore").read_text(encoding="utf-8")
         self.assertEqual(gitignore.count("/deploy/evidence/"), 1)
         self.assertTrue((self.repo / "deploy/evidence/t2").is_dir())
 
     def test_checklist_renders_three_languages_menu_and_case_folders(self):
         self.init_and_render()
         task_dir = self.repo / "evidence/demo42"
-        page = (task_dir / "checklist.html").read_text()
+        page = (task_dir / "checklist.html").read_text(encoding="utf-8")
         for marker in ('data-set-lang="ja"', 'class="side"', 'data-step="demo42-TC01-s2"', 'data-result="demo42-TC02"',
                        "<pre>・DEMO Projector(1,100円)×1", 'id="pageTotals"', '<span class="ja">'):
             self.assertIn(marker, page)
@@ -109,7 +109,7 @@ class EvidenceCommandTest(unittest.TestCase):
         code, payload = run_cli_json("evidence", "report", "--task", "demo42", cwd=self.repo)
         self.assertEqual(code, 0, payload)
         self.assertEqual(payload["details"]["totals"]["OK"], 2)
-        report = (task_dir / "report.html").read_text()
+        report = (task_dir / "report.html").read_text(encoding="utf-8")
         self.assertIn('src="demo42-TC01_create-allday-qty3/step01_memo-lines.png"', report)
         self.assertIn("r-ok", report)
 
@@ -152,7 +152,7 @@ class EvidenceCommandTest(unittest.TestCase):
         _, payload = run_cli_json("evidence", "report", "--task", "no63_5", cwd=self.repo)
         self.assertEqual(payload["details"]["totals"]["NG"], 1)
         self.assertNotIn("EVIDENCE-FOLDER-UNKNOWN", {finding["rule_id"] for finding in payload["findings"]})
-        self.assertIn("differs", (task_dir / "report.html").read_text())
+        self.assertIn("differs", (task_dir / "report.html").read_text(encoding="utf-8"))
 
 
     def test_report_lists_every_case_with_reason_and_shows_each_step(self):
@@ -172,7 +172,7 @@ class EvidenceCommandTest(unittest.TestCase):
         code, payload = run_cli_json("evidence", "report", "--task", "demo42", cwd=self.repo)
         self.assertEqual(code, 3)
         self.assertEqual(payload["details"]["totals"]["cases"], 2, "a folder outside the checklist is not a case")
-        report = (task_dir / "report.html").read_text()
+        report = (task_dir / "report.html").read_text(encoding="utf-8")
         overview = report.split('rp-overview', 1)[1].split("</table>", 1)[0]
         self.assertIn("Step 03 NG: PDF shows 3,300 instead of 2,200", overview)
         self.assertLess(overview.index("demo42-TC01"), overview.index("demo42-TC02"), "NG is listed before NOT RUN")
@@ -233,7 +233,7 @@ class HighlightAssetTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_asset_is_valid_javascript(self):
-        completed = subprocess.run(["node", "--check", str(self.ASSET)], capture_output=True, text=True, check=False)
+        completed = subprocess.run(["node", "--check", str(self.ASSET)], capture_output=True, text=True, encoding="utf-8", check=False)
         self.assertEqual(completed.returncode, 0, completed.stderr)
 
 

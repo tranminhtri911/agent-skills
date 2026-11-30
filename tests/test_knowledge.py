@@ -1,13 +1,19 @@
 """Knowledge index: init/build/check, Office/PDF/HTML/CSV mirrors, redaction, manual block, freshness."""
 
+import contextlib
+import fnmatch
 import importlib.util
+import io
 import json
+import os
 import subprocess
 import sys
 import unittest
 import zipfile
+from pathlib import Path
+from unittest import mock
 
-from tests._support import make_temp_dir, run_cli, write
+from tests._support import SRC_DIR, make_temp_dir, run_cli, write
 
 W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
 S = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
@@ -138,7 +144,7 @@ class KnowledgeIndexTest(unittest.TestCase):
         self.assertIn("## Sheet: Hidden (hidden)", xlsx_mirror)
         self.assertIn("| 2 | ABC | 125000 |", xlsx_mirror)
         self.assertIn("B3: `=SUM(B2:B2)`", xlsx_mirror)
-        data = json.loads((self.root / ".knowledge" / "data" / "docs/prices.xlsx.json").read_text())
+        data = json.loads((self.root / ".knowledge" / "data" / "docs/prices.xlsx.json").read_text(encoding="utf-8"))
         self.assertEqual(data["sheets"][0]["merged"], ["A3:A4"])
         self.assertIn("Checkout flow", self.mirror("docs/flow.pptx.md"))
         self.assertIn("| 2 | B | 2 |", self.mirror("docs/data.csv.md"))
@@ -242,7 +248,7 @@ class KnowledgeIndexTest(unittest.TestCase):
         self.assertEqual(self.knowledge("init").returncode, 0)
         script = self.root / ".knowledge" / "build.py"
         completed = subprocess.run([sys.executable, str(script), "--search", "partial refund", "--no-fts"],
-                                   capture_output=True, text=True, check=False, cwd=self.root)
+                                   capture_output=True, text=True, encoding="utf-8", check=False, cwd=self.root)
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         self.assertIn("docs/refunds.md", completed.stdout)
         self.assertIn("Partial refund", completed.stdout)
@@ -262,6 +268,115 @@ class KnowledgeIndexTest(unittest.TestCase):
         self.assertEqual(completed.returncode, 4)
         self.assertEqual(run_cli("knowledge", "init", "--repo", str(make_temp_dir(self))).returncode, 2,
                          "nothing to index is a usage error")
+
+
+def load_build_module(project: Path):
+    """Load a private copy of the build script whose paths point at `project/.knowledge`."""
+    spec = importlib.util.spec_from_file_location("knowledge_build_under_test", SRC_DIR / "devskills" / "knowledge_template.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.HERE = project / ".knowledge"
+    module.ROOT = project
+    module.CONFIG_PATH = module.HERE / "config.json"
+    module.CACHE_DIR = module.HERE / ".cache"
+    return module
+
+
+def convert_to_crlf(path: Path) -> None:
+    path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+
+
+class KnowledgeWindowsPortabilityTest(unittest.TestCase):
+    """Behavior that differs on native Windows: CRLF checkouts, console code pages, path limits, case folding."""
+
+    def setUp(self):
+        self.root = make_temp_dir(self)
+        write(self.root, "README.md", "# Shop\n")
+        write(self.root, "docs/refunds.md", "# Refunds\n\n## D\u1eef li\u1ec7u\n\nD\u1eef li\u1ec7u ho\u00e0n ti\u1ec1n n\u1eb1m \u1edf \u0111\u00e2y.\n")
+        write(self.root, "docs/data.csv", "sku,price\nA,1\nB,2\n")
+        write(self.root, "specs/api.yaml", "openapi: 3.1.0\ninfo:\n  title: Shop\n")
+        self.assertEqual(run_cli("knowledge", "init", "--repo", str(self.root)).returncode, 0)
+        self.knowledge_dir = self.root / ".knowledge"
+
+    def check(self):
+        return run_cli("knowledge", "check", "--repo", str(self.root)).stdout
+
+    def test_crlf_checkout_of_every_tracked_text_file_is_still_current(self):
+        for path in [self.knowledge_dir / "build.py", self.knowledge_dir / "config.json", self.knowledge_dir / "INDEX.md",
+                     self.knowledge_dir / "mirrors" / "docs" / "refunds.md",
+                     self.root / "docs" / "refunds.md", self.root / "docs" / "data.csv", self.root / "specs" / "api.yaml"]:
+            if path.is_file():
+                convert_to_crlf(path)
+        self.assertIn("CURRENT", self.check(), "git autocrlf must not make the index permanently STALE")
+
+    def test_rebuild_from_crlf_sources_writes_identical_lf_mirrors(self):
+        mirror = self.knowledge_dir / "mirrors" / "docs" / "refunds.md"
+        before = mirror.read_bytes()
+        convert_to_crlf(self.root / "docs" / "refunds.md")
+        self.assertEqual(run_cli("knowledge", "build", "--repo", str(self.root)).returncode, 0)
+        self.assertEqual(mirror.read_bytes(), before, "mirror content and its Original SHA-256 do not depend on line endings")
+        self.assertNotIn(b"\r", (self.knowledge_dir / "INDEX.md").read_bytes())
+        self.assertNotIn(b"\r", (self.knowledge_dir / "manifest.json").read_bytes())
+        self.assertIn("CURRENT", self.check())
+
+    def test_a_real_content_change_is_still_detected_in_a_crlf_file(self):
+        source = self.root / "docs" / "refunds.md"
+        convert_to_crlf(source)
+        source.write_bytes(source.read_bytes() + b"Extra line\r\n")
+        self.assertIn("source changed: docs/refunds.md", self.check())
+
+    def test_search_prints_non_ascii_text_when_the_parent_console_uses_cp1252(self):
+        legacy_console = {"PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+        completed = run_cli("knowledge", "search", "D\u1eef li\u1ec7u", "--repo", str(self.root), env=legacy_console)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("docs/refunds.md", completed.stdout)
+        self.assertNotIn("Traceback", completed.stdout + completed.stderr)
+
+    def test_build_script_forces_utf8_output_in_a_cp1252_environment(self):
+        script = self.knowledge_dir / "build.py"
+        child_env = dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONUTF8="0")
+        completed = subprocess.run([sys.executable, str(script), "--search", "D\u1eef li\u1ec7u"], capture_output=True, env=child_env,
+                                   check=False, cwd=self.root)
+        self.assertEqual(completed.returncode, 0, completed.stderr.decode("utf-8", errors="replace"))
+        self.assertIn("D\u1eef li\u1ec7u", completed.stdout.decode("utf-8"), "the snippet keeps its Vietnamese text")
+
+    def test_pattern_matching_is_case_sensitive_and_slash_exact_on_every_os(self):
+        module = load_build_module(self.root)
+
+        def windows_style_fnmatch(name, pattern):
+            return fnmatch.fnmatchcase(name.lower().replace("\\", "/"), pattern.lower().replace("\\", "/"))
+
+        with mock.patch.object(fnmatch, "fnmatch", windows_style_fnmatch):
+            self.assertFalse(module._excluded("Docs/Guide.md", ["docs/**"]))
+            self.assertTrue(module._excluded("docs/guide.md", ["docs/**"]))
+            config = {"categories": [{"name": "Specs", "patterns": ["specs/**"]}, {"name": "Documents", "patterns": ["**"]}]}
+            self.assertEqual(module.category_of("Specs/api.yaml", config), "Documents")
+            self.assertEqual(module.category_of("specs/api.yaml", config), "Specs")
+
+    def test_a_file_that_cannot_be_written_is_listed_as_not_converted_instead_of_crashing(self):
+        write(self.root, "docs/deeply-nested.md", "# Deep\n\nNew document.\n")
+        module = load_build_module(self.root)
+        real_write_bytes = Path.write_bytes
+
+        def too_long_for_deeply_nested(path, data):
+            if path.name == "deeply-nested.md" and "mirrors" in path.parts:
+                raise OSError(36, "File name too long (simulated MAX_PATH)")
+            return real_write_bytes(path, data)
+
+        with mock.patch.object(Path, "write_bytes", too_long_for_deeply_nested), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(module.build(), 0)
+        index = (self.knowledge_dir / "INDEX.md").read_text(encoding="utf-8")
+        row = next(line for line in index.splitlines() if "docs/deeply-nested.md" in line)
+        self.assertIn("could not write", row)
+        self.assertIn("(mirrors/docs/data.csv.md)", index, "other files are still built")
+        self.assertTrue((self.knowledge_dir / "mirrors" / "docs" / "refunds.md").is_file())
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(module.check(), 0)
+        self.assertIn("CURRENT", output.getvalue())
+
+    def test_generated_index_tells_windows_users_how_to_run_python(self):
+        index = (self.knowledge_dir / "INDEX.md").read_text(encoding="utf-8")
+        self.assertIn("py -3", index)
 
 
 if __name__ == "__main__":

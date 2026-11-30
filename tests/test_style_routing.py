@@ -7,7 +7,7 @@ import sys
 import unittest
 
 # tests._support puts src/ on sys.path, so it must be imported before devskills.
-from tests._support import REPO_ROOT, make_temp_dir, write  # noqa: I001
+from tests._support import REPO_ROOT, home_env, make_temp_dir, write  # noqa: I001
 from devskills.style_routing import detect_style, style_for_file
 
 CODE_STYLE_DS = REPO_ROOT / "skills" / "code-style" / "scripts" / "ds.py"
@@ -91,7 +91,7 @@ class InspectStyleSectionTest(unittest.TestCase):
 class StyleCommandTest(unittest.TestCase):
     def run_style(self, repo, *arguments):
         completed = subprocess.run([sys.executable, str(CODE_STYLE_DS), "style", "--repo", str(repo), *arguments],
-                                   capture_output=True, text=True, check=False, timeout=60)
+                                   capture_output=True, text=True, encoding="utf-8", check=False, timeout=60)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         return completed.stdout
 
@@ -123,12 +123,12 @@ class GateStyleHintTest(unittest.TestCase):
                     {"type": "tool_use", "name": "Skill", "input": {"skill": skill}}]}}) + "\n")
 
     def edit(self, rel_path):
-        env = dict(os.environ, HOME=str(self.home), DEVSKILLS_CODE_STYLE_DS=str(CODE_STYLE_DS))
+        env = home_env(self.home, DEVSKILLS_CODE_STYLE_DS=str(CODE_STYLE_DS))
         env.pop("SKILL_GATE", None)
         payload = {"session_id": "s1", "transcript_path": str(self.transcript), "cwd": str(self.repo),
                    "tool_name": "Edit", "tool_input": {"file_path": str(self.repo / rel_path), "new_string": "x"}}
         completed = subprocess.run([sys.executable, str(GATE), "gate"], input=json.dumps(payload),
-                                   capture_output=True, text=True, env=env, check=False, timeout=60)
+                                   capture_output=True, text=True, encoding="utf-8", env=env, check=False, timeout=60)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         return json.loads(completed.stdout) if completed.stdout.strip() else None
 
@@ -168,12 +168,12 @@ class CodexStyleHintTest(unittest.TestCase):
             self.skipTest("temp dir is on a path the gate skips by design")
 
     def run_hook(self, tool_name, command, session_id="c1"):
-        env = dict(os.environ, HOME=str(self.home), DEVSKILLS_CODE_STYLE_DS=str(CODE_STYLE_DS))
+        env = home_env(self.home, DEVSKILLS_CODE_STYLE_DS=str(CODE_STYLE_DS))
         env.pop("SKILL_GATE", None)
         payload = {"session_id": session_id, "cwd": str(self.repo), "hook_event_name": "PreToolUse",
                    "tool_name": tool_name, "tool_input": {"command": command}}
         completed = subprocess.run([sys.executable, str(GATE), "codex-style"], input=json.dumps(payload),
-                                   capture_output=True, text=True, env=env, check=False, timeout=60)
+                                   capture_output=True, text=True, encoding="utf-8", env=env, check=False, timeout=60)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         return json.loads(completed.stdout) if completed.stdout.strip() else None
 
@@ -208,14 +208,14 @@ class CodexStyleHintTest(unittest.TestCase):
         for agent_dir in (".claude", ".codex"):
             skill_dir = self.home / agent_dir / "skills" / "code-style"
             (skill_dir / "scripts").mkdir(parents=True)
-            (skill_dir / "scripts" / "ds.py").write_text(STUB_STYLE_ANSWER)
-        env = dict(os.environ, HOME=str(self.home))
+            (skill_dir / "scripts" / "ds.py").write_text(STUB_STYLE_ANSWER, encoding="utf-8")
+        env = home_env(self.home)
         env.pop("DEVSKILLS_CODE_STYLE_DS", None)
         env.pop("SKILL_GATE", None)
         payload = {"session_id": "c9", "cwd": str(self.repo), "hook_event_name": "PreToolUse", "tool_name": "apply_patch",
                    "tool_input": {"command": apply_patch_command("*** Update File: api/billing/views.py\n@@\n-a\n+b\n")}}
         completed = subprocess.run([sys.executable, str(GATE), "codex-style"], input=json.dumps(payload),
-                                   capture_output=True, text=True, env=env, check=False, timeout=60)
+                                   capture_output=True, text=True, encoding="utf-8", env=env, check=False, timeout=60)
         context = json.loads(completed.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertIn(str(self.home / ".codex" / "skills" / "code-style" / "references"), context)
         self.assertNotIn(str(self.home / ".claude"), context)

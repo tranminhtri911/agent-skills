@@ -92,7 +92,7 @@ class VisualCliTest(unittest.TestCase):
         accepted = run_cli("accept-baseline", "--repo", str(directory), "--current", str(current), "--baseline", str(baseline),
                            "--approved-by", "reviewer", "--reason", "new checkout layout")
         self.assertEqual(accepted.returncode, 0, accepted.stderr)
-        approvals = (baseline.parent / "BASELINE_APPROVALS.jsonl").read_text().splitlines()
+        approvals = (baseline.parent / "BASELINE_APPROVALS.jsonl").read_text(encoding="utf-8").splitlines()
         self.assertEqual(json.loads(approvals[0])["approved_by"], "reviewer")
         code, record = run_cli_json("visual-diff", "--repo", str(directory), "--baseline", str(baseline), "--current", str(current))
         self.assertEqual((code, record["domain_result"]), (0, VISUAL_PASS))

@@ -19,8 +19,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -37,7 +39,7 @@ from devskills.models import (
     UsageError,
     exit_code_for_gate,
 )
-from devskills.runner import execute_check
+from devskills.runner import execute_check, windows_shim_for
 from devskills.runs import record_check
 
 KINDS = ("typecheck", "lint", "build", "framework", "migrations", "test")
@@ -56,6 +58,8 @@ UNSAFE_SCRIPT = re.compile(
 CI_ENV = ["CI=true", "NO_UPDATE_NOTIFIER=1", "npm_config_update_notifier=false", "NEXT_TELEMETRY_DISABLED=1",
           "DOTNET_CLI_TELEMETRY_OPTOUT=1", "PYTHONDONTWRITEBYTECODE=1"]
 PYTHON_VENV_DIRS = (".venv", "venv", "env")
+PYTHON_PROBE_SECONDS = 15
+PYTHON_PROBE_CODE = "import importlib.util, sys; sys.exit(importlib.util.find_spec(sys.argv[1]) is None)"
 
 
 @dataclass
@@ -156,7 +160,7 @@ def _plan_node(project: Path, sub: str, repo_root: Path, kinds: set[str]) -> lis
             checks.append(NativeCheck(check_id, kind, sub, manager, [manager, "run", script], blocked_reason=blocked,
                                       source=f"package.json scripts.{script}"))
         elif kind == "typecheck" and (project / "tsconfig.json").exists():
-            tsc = bin_dir / "tsc"
+            tsc = windows_shim_for(bin_dir / "tsc")
             checks.append(NativeCheck(check_id, kind, sub, "tsc", [str(tsc), "--noEmit", "-p", "tsconfig.json"],
                                       blocked_reason=None if tsc.exists() else "typescript not installed in node_modules",
                                       source="tsconfig.json"))
@@ -164,7 +168,7 @@ def _plan_node(project: Path, sub: str, repo_root: Path, kinds: set[str]) -> lis
                                                             "eslint.config.ts", ".eslintrc.js", ".eslintrc.cjs",
                                                             ".eslintrc.json", ".eslintrc.yml", ".eslintrc"))
                                  or "eslintConfig" in package):
-            eslint = bin_dir / "eslint"
+            eslint = windows_shim_for(bin_dir / "eslint")
             checks.append(NativeCheck(check_id, kind, sub, "eslint", [str(eslint), "."],
                                       blocked_reason=None if eslint.exists() else "eslint not installed in node_modules",
                                       source="eslint config"))
@@ -178,16 +182,61 @@ def project_python(project: Path, repo_root: Path) -> str | None:
             for candidate in (directory / venv / "bin" / "python", directory / venv / "Scripts" / "python.exe"):
                 if candidate.exists():
                     return str(candidate)
-    return shutil.which("python3") or shutil.which("python")
+    return system_python()
 
 
-def _python_has(python: str, module: str) -> bool:
-    """True when `module` is importable by that interpreter (checked by finding its files, not importing)."""
-    venv_root = Path(python).parent.parent
-    for site in list(venv_root.glob("lib/python3*/site-packages")) + [venv_root / "Lib" / "site-packages"]:
+def _py_launcher_python() -> str | None:
+    """Interpreter path reported by the Windows `py -3` launcher (None when it is missing or fails)."""
+    launcher = shutil.which("py")
+    if launcher is None:
+        return None
+    try:
+        completed = subprocess.run([launcher, "-3", "-c", "import sys; print(sys.executable)"], stdin=subprocess.DEVNULL,
+                                   capture_output=True, text=True, encoding="utf-8", timeout=PYTHON_PROBE_SECONDS, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    path = completed.stdout.strip().splitlines()[-1] if completed.returncode == 0 and completed.stdout.strip() else ""
+    return path if path and Path(path).is_file() else None
+
+
+def system_python(*, windows: bool | None = None, current: str | None = None, which=shutil.which,
+                  launcher=_py_launcher_python) -> str | None:
+    """A Python outside any project venv. POSIX: python3 then python on PATH.
+
+    Windows: the running interpreter, then PATH, never the Microsoft Store stub in `WindowsApps`
+    (it opens the Store instead of running), then the `py -3` launcher.
+    """
+    if not (os.name == "nt" if windows is None else windows):
+        return which("python3") or which("python")
+    for candidate in (current or sys.executable, which("python"), which("python3")):
+        if candidate and "windowsapps" not in candidate.lower():
+            return candidate
+    return launcher()
+
+
+def _python_has(python: str, module: str, probe: bool | None = None) -> bool:
+    """True when `module` is importable by that interpreter.
+
+    First by finding its files (cheap, no process); on Windows, where global and per-user installs keep
+    packages outside the venv layout, a bounded `find_spec` probe of the interpreter decides.
+    """
+    interpreter = Path(python)
+    venv_root = interpreter.parent.parent
+    sites = list(venv_root.glob("lib/python3*/site-packages")) + [venv_root / "Lib" / "site-packages",
+                                                                  interpreter.parent / "Lib" / "site-packages"]
+    for site in sites:
         if (site / module).exists() or (site / f"{module}.py").exists() or any(site.glob(f"{module}-*.dist-info")):
             return True
-    return Path(python).parent.joinpath(module).exists()
+    if interpreter.parent.joinpath(module).exists():
+        return True
+    if not (os.name == "nt" if probe is None else probe):
+        return False
+    try:
+        completed = subprocess.run([python, "-c", PYTHON_PROBE_CODE, module], stdin=subprocess.DEVNULL,
+                                   capture_output=True, timeout=PYTHON_PROBE_SECONDS, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return completed.returncode == 0
 
 
 def _plan_python(project: Path, sub: str, repo_root: Path, kinds: set[str], log_hint: str) -> list[NativeCheck]:
@@ -243,7 +292,7 @@ def _plan_php(project: Path, sub: str, kinds: set[str], log_hint: str) -> list[N
     def add(kind: str, binary: str, args: list[str], source: str, junit: str | None = None) -> None:
         if kind not in kinds:
             return
-        path = vendor / binary
+        path = windows_shim_for(vendor / binary)
         blocked = None if path.exists() else f"vendor/bin/{binary} missing; run composer install yourself"
         argv = [str(path), *args]
         checks.append(NativeCheck(_check_id(kind, sub), kind, sub, binary, argv, blocked, junit, source))

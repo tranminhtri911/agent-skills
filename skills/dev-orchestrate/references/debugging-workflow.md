@@ -23,7 +23,7 @@ Write each hypothesis with the observation that would prove or refute it, then r
 
 | Hypothesis | Experiment | Result |
 | --- | --- | --- |
-| Timezone: date compared in local time | run test with `TZ=Asia/Tokyo` and UTC | fails only in JST → confirmed |
+| Timezone: date compared in local time | run test with `TZ=Asia/Tokyo` and UTC (Windows ignores `TZ`: inject the zone in the test, e.g. a fixed `ZoneInfo("Asia/Tokyo")` clock) | fails only in JST → confirmed |
 | Race: two workers process the same item | test with two threads + barrier | duplicate created → confirmed |
 
 One change at a time. Keep refuted hypotheses in the notes: they stop the next person from repeating them.

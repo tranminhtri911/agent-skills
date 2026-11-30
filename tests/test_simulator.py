@@ -3,14 +3,18 @@
 import hashlib
 import hmac
 import json
+import os
+import signal
 import threading
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
 from urllib.error import HTTPError
+from unittest import mock
 from urllib.request import Request, urlopen
 
+from devskills.simulators import payment
 from devskills.simulators.payment import PaymentSimulator, start_server
 from tests._support import make_temp_dir
 
@@ -157,6 +161,44 @@ class SimulatorHttpTest(unittest.TestCase):
             self.assertEqual(len(json.loads(response.read())["data"]), 1)
         with urlopen(self.base + "/_sim/health", timeout=5) as response:
             self.assertFalse(json.loads(response.read())["livemode"])
+
+
+class SimulatorServerPlatformTest(unittest.TestCase):
+    """Windows differs from POSIX in port reuse and in which signals can stop a console process."""
+
+    def test_a_second_simulator_cannot_bind_a_port_that_is_in_use(self):
+        first = start_server(PaymentSimulator(), port=0)
+        self.addCleanup(first.server_close)
+        port = first.server_address[1]
+        with self.assertRaises(OSError):
+            second = start_server(PaymentSimulator(), port=port)
+            second.server_close()
+
+    def test_address_reuse_is_off_on_windows_and_unchanged_elsewhere(self):
+        server = start_server(PaymentSimulator(), port=0)
+        self.addCleanup(server.server_close)
+        self.assertIs(bool(server.allow_reuse_address), os.name != "nt")
+
+    def test_sigterm_always_stops_the_simulator_and_sigbreak_when_the_platform_has_it(self):
+        self.assertIn(signal.SIGTERM, payment.stop_signals())
+        with mock.patch.object(signal, "SIGBREAK", 21, create=True):
+            self.assertIn(21, payment.stop_signals())
+        if not hasattr(signal, "SIGBREAK"):
+            self.assertEqual(payment.stop_signals(), (signal.SIGTERM,), "POSIX behavior is unchanged")
+
+    def test_simulate_installs_a_handler_for_every_stop_signal(self):
+        installed = []
+        args = type("Args", (), {"host": "127.0.0.1", "port": 0, "webhook_secret": "w", "delay_seconds": 0.0,
+                                 "state_file": None, "quiet": True})()
+
+        def stop_immediately(self, poll_interval=0.5):
+            raise KeyboardInterrupt
+
+        with mock.patch.object(signal, "SIGBREAK", 21, create=True), \
+                mock.patch.object(payment.signal, "signal", lambda number, handler: installed.append(number)), \
+                mock.patch.object(payment.ThreadingHTTPServer, "serve_forever", stop_immediately):
+            self.assertEqual(payment.cmd_simulate(args), 0)
+        self.assertEqual(installed, [signal.SIGTERM, 21])
 
 
 if __name__ == "__main__":

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from devskills.models import UsageError
+from devskills.runner import cmd_shell_refusal
 
 MODES = ("auto", "on", "off")
 INDEX_DIR = ".codegraph"
@@ -80,7 +81,12 @@ def find_index_root(start: Path) -> Path | None:
 
 
 def _run(executable: str, args: list[str], cwd: Path) -> str | None:
-    """Run one read-only CodeGraph command; None when it fails, times out or is missing."""
+    """Run one read-only CodeGraph command; None when it fails, times out, is missing or is refused.
+
+    On Windows the npm launcher is a `.cmd`; arguments cmd.exe would re-interpret are refused (BatBadBut).
+    """
+    if cmd_shell_refusal(executable, args):
+        return None
     try:
         completed = subprocess.run([executable, *args], cwd=str(cwd), stdin=subprocess.DEVNULL, capture_output=True,
                                    timeout=TIMEOUT_SECONDS, check=False)

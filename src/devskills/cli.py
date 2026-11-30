@@ -461,8 +461,20 @@ def subcommand_names() -> set[str]:
     return set()
 
 
+def use_utf8_output(stream) -> None:
+    """Write UTF-8 whatever the console code page.
+
+    Findings, Vietnamese/Japanese text and symbols (→ ⛔) would raise UnicodeEncodeError on a Windows
+    console or pipe in cp1252/cp932; agents read tool output as UTF-8.
+    """
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Parse argv, run the selected handler and map errors to exit codes (2 usage, 5 internal)."""
+    use_utf8_output(sys.stdout)
+    use_utf8_output(sys.stderr)
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.command == "help":

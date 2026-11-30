@@ -1,10 +1,90 @@
 """Secret detection/redaction and environment preflight classification."""
 
+import os
 import unittest
+from pathlib import Path
+from unittest import mock
 
+from devskills import fsutil
 from devskills.preflight import classify_host, compose_service_names, evaluate_environment, parse_dotenv
 from devskills.secrets_scan import redact_text, scan_text
 from tests._support import fake_secret, make_temp_dir, run_cli, write
+
+
+PRODUCTION_URL = "DATABASE_URL=postgres://u:p@prod-db.example.com/app\n"  # devskills:allow-secret fake fixture credential for preflight tests
+
+
+class ReadTextLimitedTest(unittest.TestCase):
+    """Windows editors and PowerShell write BOMs and UTF-16; neither may hide a key from the safety checks."""
+
+    def read(self, data: bytes):
+        directory = make_temp_dir(self)
+        path = write(directory, "sample.env", data)
+        return fsutil.read_text_limited(path)
+
+    def test_utf8_bom_is_stripped(self):
+        self.assertEqual(self.read(b"\xef\xbb\xbfDATABASE_URL=x\n"), "DATABASE_URL=x\n")
+
+    def test_utf16_with_bom_is_decoded_not_skipped_as_binary(self):
+        text = "DATABASE_URL=x\r\nAPP_ENV=production\r\n"
+        self.assertEqual(self.read(text.encode("utf-16")), text, "UTF-16LE as written by PowerShell 5.1 Out-File")
+        self.assertEqual(self.read(b"\xfe\xff" + text.encode("utf-16-be")), text)
+
+    def test_real_binary_content_is_still_skipped(self):
+        self.assertIsNone(self.read(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"))
+        self.assertIsNone(self.read(b"\xff\xfe\x00\x00A\x00\x00\x00"), "a UTF-32 file is not mistaken for UTF-16")
+
+    def test_invalid_bytes_are_replaced_not_fatal(self):
+        self.assertEqual(self.read(b"key=\xe9\n"), "key=\ufffd\n")
+
+
+class AtomicWriteRetryTest(unittest.TestCase):
+    """Windows refuses os.replace while an antivirus scanner or indexer holds the target open."""
+
+    def setUp(self):
+        self.directory = make_temp_dir(self)
+        self.target = self.directory / "report.json"
+        self.real_replace = os.replace
+
+    def leftovers(self):
+        return [path.name for path in self.directory.iterdir() if path.name != "report.json"]
+
+    def test_replace_is_retried_when_the_target_is_briefly_locked(self):
+        attempts = []
+
+        def locked_twice(source, destination):
+            attempts.append(source)
+            if len(attempts) < 3:
+                raise PermissionError(13, "The process cannot access the file (simulated lock)")
+            return self.real_replace(source, destination)
+
+        with mock.patch.object(fsutil, "_REPLACE_ATTEMPTS", 5), mock.patch.object(fsutil.time, "sleep") as sleep, \
+                mock.patch.object(fsutil.os, "replace", locked_twice):
+            fsutil.atomic_write_text(self.target, "done")
+        self.assertEqual(self.target.read_text(encoding="utf-8"), "done")
+        self.assertEqual(len(attempts), 3)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_permanently_locked_target_raises_and_leaves_no_temp_file(self):
+        with mock.patch.object(fsutil, "_REPLACE_ATTEMPTS", 3), mock.patch.object(fsutil.time, "sleep"), \
+                mock.patch.object(fsutil.os, "replace", side_effect=PermissionError(13, "locked")) as replace:
+            with self.assertRaises(PermissionError):
+                fsutil.atomic_write_text(self.target, "never")
+        self.assertEqual(replace.call_count, 3)
+        self.assertFalse(self.target.exists())
+        self.assertEqual(self.leftovers(), [])
+
+    def test_without_the_windows_retry_a_permission_error_surfaces_immediately(self):
+        with mock.patch.object(fsutil, "_REPLACE_ATTEMPTS", 1), mock.patch.object(fsutil.time, "sleep") as sleep, \
+                mock.patch.object(fsutil.os, "replace", side_effect=PermissionError(13, "locked")) as replace:
+            with self.assertRaises(PermissionError):
+                fsutil.atomic_write_text(self.target, "never")
+        self.assertEqual(replace.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_retry_count_is_five_on_windows_and_one_elsewhere(self):
+        self.assertEqual(fsutil._REPLACE_ATTEMPTS, 5 if os.name == "nt" else 1)
 
 
 class SecretScanTest(unittest.TestCase):
@@ -53,6 +133,33 @@ class SecretScanTest(unittest.TestCase):
         self.assertEqual(completed.returncode, 3)
         self.assertIn("SECRET-TRACKED-SECRET-FILE", completed.stdout)
         self.assertNotIn("do-not-read", completed.stdout)
+
+
+class WindowsEncodedFilesTest(unittest.TestCase):
+    """A `.env` or config written by Notepad or PowerShell 5.1 must be judged like any other file."""
+
+    def preflight(self, data: bytes):
+        repo = make_temp_dir(self)
+        write(repo, ".env", data)
+        return run_cli("preflight", "--repo", str(repo))
+
+    def test_preflight_blocks_a_production_url_in_a_utf8_bom_env_file(self):
+        completed = self.preflight(b"\xef\xbb\xbf" + PRODUCTION_URL.encode())
+        self.assertEqual(completed.returncode, 4, completed.stdout + completed.stderr)
+        self.assertIn("DATABASE_URL", completed.stdout, "the first key keeps its name, not a BOM-prefixed one")
+
+    def test_preflight_blocks_a_production_url_in_a_utf16_env_file(self):
+        completed = self.preflight(PRODUCTION_URL.replace("\n", "\r\n").encode("utf-16"))
+        self.assertEqual(completed.returncode, 4, completed.stdout + completed.stderr)
+
+    def test_scan_secrets_finds_a_key_in_a_utf16_file(self):
+        repo = make_temp_dir(self)
+        live_key = fake_secret("sk_" + "live_")
+        write(repo, "settings.ini", f"STRIPE_KEY = '{live_key}'\r\n".encode("utf-16"))
+        completed = run_cli("scan-secrets", "--repo", str(repo), "--all", "--json")
+        self.assertEqual(completed.returncode, 3, completed.stdout + completed.stderr)
+        self.assertIn("SECRET-STRIPE-LIVE-KEY", completed.stdout)
+        self.assertNotIn(live_key, completed.stdout)
 
 
 class PreflightTest(unittest.TestCase):

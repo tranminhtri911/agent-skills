@@ -1,0 +1,44 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONPATH: src
+      # PYTHONUTF8 is deliberately not set: Windows users run with the locale code page,
+      # so the suite must pass without UTF-8 mode to catch missing encoding= arguments.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Validate skills and eval definitions
+        run: |
+          python -m devskills validate-skills skills
+          python tools/validate-evals.py
+      - name: Unit tests
+        run: python -m unittest discover -s tests -t . -v
+      - name: Smoke test - install, installed ds.py, skill-gate hook
+        run: |
+          python agent-skills.py install --target-dir "$RUNNER_TEMP/skills" --skills dev-orchestrate
+          python "$RUNNER_TEMP/skills/dev-orchestrate/scripts/ds.py" --version
+          python "$RUNNER_TEMP/skills/dev-orchestrate/scripts/ds.py" validate-skills "$RUNNER_TEMP/skills/dev-orchestrate"
+          printf '%s' '{"session_id":"ci","prompt":"Xóa các khảo sát test khỏi danh sách kết quả"}' \
+            | HOME="$RUNNER_TEMP" USERPROFILE="$RUNNER_TEMP" python tools/skill-gate/skill-gate.py prompt \
+            | python -c "import json,sys; t=json.load(sys.stdin)['hookSpecificOutput']['additionalContext']; assert 'change-database' in t, t; print('hook ok')"

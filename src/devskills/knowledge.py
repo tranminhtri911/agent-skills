@@ -4,14 +4,14 @@
 knowledge_template.py) plus `config.json` into the project, so anyone can
 rebuild or check the index later without this skill. The convention matches
 existing projects: `.knowledge/INDEX.md`, `mirrors/`, `data/`, `manifest.json`,
-and `python3 .knowledge/build.py --check` printing CURRENT or STALE.
+and `python3 .knowledge/build.py --check` printing CURRENT or STALE (Windows: `py -3` instead of `python3`).
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib.metadata
-import shutil
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -20,6 +20,8 @@ from devskills.fsutil import atomic_write_json, atomic_write_text, resolve_repo_
 from devskills.models import EXEC_COMPLETED, EXEC_TOOL_ERROR, GATE_BLOCKED, GATE_PASS, GATE_WARN, CheckResult, UsageError
 from devskills.output import emit_result
 
+# The build script prints Vietnamese/Japanese text; a Windows child would otherwise use the ANSI code page.
+UTF8_CHILD_ENV = {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
 TEMPLATE_PATH = Path(__file__).resolve().parent / "knowledge_template.py"
 DOC_ROOT_CANDIDATES = ("docs", "doc", "specs", "spec", "plans", "requirements", "design", "adr", "ticket", "tickets", "wiki")
 ROOT_FILES = ("README.md", "README.rst", "CLAUDE.md", "AGENTS.md", "GEMINI.md", "CONTRIBUTING.md", "ARCHITECTURE.md", "CHANGELOG.md")
@@ -54,11 +56,25 @@ def _run_script(root: Path, check_only: bool, script_args: tuple[str, ...] = ())
         return 4, "no .knowledge/build.py (run `knowledge init`)"
     arguments = [sys.executable, str(script)] + (["--check"] if check_only else []) + list(script_args)
     try:
-        completed = subprocess.run(arguments, cwd=root, capture_output=True, timeout=1800, check=False, stdin=subprocess.DEVNULL)
+        completed = subprocess.run(arguments, cwd=root, capture_output=True, timeout=1800, check=False, stdin=subprocess.DEVNULL,
+                                   env={**os.environ, **UTF8_CHILD_ENV})
     except subprocess.TimeoutExpired:
         return 4, "knowledge build timed out after 30 minutes"
     output = (completed.stdout + completed.stderr).decode("utf-8", errors="replace").strip()
     return completed.returncode, output
+
+
+def install_build_script(destination: Path) -> None:
+    """Copy the build script with LF line endings, even from a CRLF checkout of this repository."""
+    destination.write_bytes(TEMPLATE_PATH.read_bytes().replace(b"\r\n", b"\n"))
+
+
+def print_output(text: str) -> None:
+    """Print child output without failing when this console's encoding cannot show every character (Windows ANSI code page)."""
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(errors="replace")
+    print(text)
 
 
 def cmd_init(args: argparse.Namespace, root: Path) -> int:
@@ -71,7 +87,7 @@ def cmd_init(args: argparse.Namespace, root: Path) -> int:
     if not layout["roots"] and not layout["files"]:
         raise UsageError("no document folders (docs/, specs/, plans/, ...) or guide files found; nothing to index yet")
     knowledge_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(TEMPLATE_PATH, knowledge_dir / "build.py")
+    install_build_script(knowledge_dir / "build.py")
     config_path = knowledge_dir / "config.json"
     if not config_path.is_file() or args.force:
         template_config = {
@@ -91,10 +107,10 @@ def cmd_init(args: argparse.Namespace, root: Path) -> int:
                           "# Only PDF regeneration needs a third-party package; --check uses the standard library.\n" + requirement + "\n")
     print(f"initialised {knowledge_dir} (roots: {', '.join(layout['roots']) or '-'}; files: {', '.join(layout['files']) or '-'})")
     code, output = _run_script(root, check_only=False)
-    print(output)
+    print_output(output)
     if code == 0:
         code, output = _run_script(root, check_only=True)
-        print(output)
+        print_output(output)
     print("next: read the key documents and fill the knowledge:manual block in .knowledge/INDEX.md (reading order, sync rules)")
     return code
 
@@ -106,11 +122,11 @@ def run(args: argparse.Namespace) -> int:
         return cmd_init(args, root)
     if args.knowledge_action == "search":
         code, output = _run_script(root, False, (f"--search={args.query}", "--top", str(args.top)))
-        print(output)
+        print_output(output)
         return code
     if args.knowledge_action == "build":
         code, output = _run_script(root, check_only=False)
-        print(output)
+        print_output(output)
         return code
     code, output = _run_script(root, check_only=True)
     if output.startswith("CURRENT"):

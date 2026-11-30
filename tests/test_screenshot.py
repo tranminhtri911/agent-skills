@@ -80,6 +80,35 @@ class ScreenshotTest(unittest.TestCase):
         self.assertEqual(completed.returncode, 2)
 
 
+class CaseNameTest(unittest.TestCase):
+    """`--name` becomes part of a file name, so it is sanitized the same way on every OS."""
+
+    def test_unsafe_characters_become_dashes(self):
+        from devskills.screenshot import safe_case_name
+
+        self.assertEqual(safe_case_name("checkout"), "checkout")
+        self.assertEqual(safe_case_name("../../etc/passwd"), "..-..-etc-passwd")
+        self.assertEqual(safe_case_name("a\\b:c*d?e|f<g>h\"i"), "a-b-c-d-e-f-g-h-i")
+        self.assertNotIn("/", safe_case_name("a/b"))
+        self.assertEqual(safe_case_name("x" * 200), "x" * 80)
+        self.assertEqual(safe_case_name("///"), "page", "a name with nothing usable falls back like URL-derived names")
+
+    def test_windows_reserved_device_names_are_rejected(self):
+        from devskills.models import UsageError
+        from devskills.screenshot import safe_case_name
+
+        for reserved in ("con", "NUL", "aux", "prn", "com1", "COM9", "lpt1", "Lpt9", "con.txt"):
+            with self.assertRaises(UsageError, msg=reserved):
+                safe_case_name(reserved)
+        for allowed in ("console", "com10", "nulled", "con-1"):
+            self.assertEqual(safe_case_name(allowed), allowed)
+
+    def test_cli_rejects_a_reserved_name_before_any_capture(self):
+        repo = make_temp_dir(self)
+        completed = run_cli("screenshot", "--repo", str(repo), "--url", "http://127.0.0.1:9/", "--name", "nul")
+        self.assertEqual(completed.returncode, 2, completed.stdout + completed.stderr)
+
+
 class ViewportTest(unittest.TestCase):
     def test_default_is_mobile_and_laptop(self):
         from devskills.screenshot import parse_viewports

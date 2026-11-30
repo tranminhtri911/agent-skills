@@ -1,0 +1,9 @@
+# Keep LF everywhere: tests, hashes and generated files compare exact bytes (Git for Windows defaults to CRLF).
+* text=auto eol=lf
+*.png binary
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.pptx binary
+*.zip binary
+*.sqlite binary

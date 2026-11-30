@@ -170,7 +170,7 @@ class TraceTest(unittest.TestCase):
         self.assertEqual(statuses, {"AC-1": "verified", "AC-2": "weak", "AC-3": "unverified", "AC-4": "failed"})
         self.assertEqual((payload["gate_result"], code), ("fail", 3))
         matrix = self.root / ".devskills" / "runs" / self.run_id / "artifacts" / "traceability.md"
-        self.assertIn("| AC-1 |", matrix.read_text())
+        self.assertIn("| AC-1 |", matrix.read_text(encoding="utf-8"))
 
     def test_failed_junit_case_marks_criterion_failed(self):
         write(self.root, "tests/test_orders.py", "def test_retry_creates_one_order():\n    pass\ndef test_cancel_refunds():\n    pass\n")

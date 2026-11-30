@@ -7,7 +7,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from tests._support import REPO_ROOT, make_temp_dir, write
+from tests._support import REPO_ROOT, home_env, make_temp_dir, write
 from devskills.profile import load_profile
 from devskills.runner import execute_check
 
@@ -22,31 +22,31 @@ def load_tool(name):
 class ChecklistRegressionTest(unittest.TestCase):
     def test_install_without_the_gate_never_calls_third_party_or_writes_hooks(self):
         home = make_temp_dir(self)
-        env = dict(os.environ, HOME=str(home), DEVSKILLS_BACKUP_DIR=str(home / 'backups'))
+        env = home_env(home, DEVSKILLS_BACKUP_DIR=str(home / 'backups'))
         # Deliberately invalid JSON: an install that opts out of the gate must not even parse hook settings.
         settings = write(home, '.claude/settings.json', '{keep untouched')
         completed = subprocess.run([sys.executable, str(REPO_ROOT / 'agent-skills.py'), 'install',
                                     '--skills', 'dev-orchestrate', '--without-skill-gate'],
-                                   env=env, text=True, capture_output=True)
+                                   env=env, text=True, encoding="utf-8", capture_output=True)
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         self.assertNotIn('npx', completed.stdout)
         self.assertFalse((home / '.claude/hooks').exists())
-        self.assertEqual(settings.read_text(), '{keep untouched')
+        self.assertEqual(settings.read_text(encoding="utf-8"), '{keep untouched')
 
     def test_project_gate_does_not_touch_user_hook_settings(self):
         home, project = make_temp_dir(self), make_temp_dir(self)
         user_settings = write(home, '.claude/settings.json', '{do not parse')
-        env = dict(os.environ, HOME=str(home), DEVSKILLS_BACKUP_DIR=str(home / 'backups'))
+        env = home_env(home, DEVSKILLS_BACKUP_DIR=str(home / 'backups'))
         completed = subprocess.run([sys.executable, str(REPO_ROOT / 'agent-skills.py'), 'install',
                                     '--skills', 'dev-orchestrate', '--target', 'claude-project',
                                     '--project', str(project), '--with-skill-gate'],
-                                   env=env, text=True, capture_output=True)
+                                   env=env, text=True, encoding="utf-8", capture_output=True)
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-        settings = json.loads((project / '.claude/settings.json').read_text())
+        settings = json.loads((project / '.claude/settings.json').read_text(encoding="utf-8"))
         commands = [hook['command'] for group in settings['hooks']['PreToolUse'] for hook in group['hooks']]
         self.assertTrue(any('skill-gate.py' in command for command in commands))
         self.assertTrue((project / '.claude/hooks/skill-gate.py').exists())
-        self.assertEqual(user_settings.read_text(), '{do not parse')
+        self.assertEqual(user_settings.read_text(encoding="utf-8"), '{do not parse')
 
     def test_ui_install_rejects_unpinned_version_before_writing(self):
         root = make_temp_dir(self)
@@ -54,7 +54,7 @@ class ChecklistRegressionTest(unittest.TestCase):
             target = root / 'skills'
             completed = subprocess.run([sys.executable, str(REPO_ROOT / 'agent-skills.py'), 'install',
                                         '--target-dir', str(target), '--with-ui-ux-pro-max', *version],
-                                       text=True, capture_output=True)
+                                       text=True, encoding="utf-8", capture_output=True)
             self.assertEqual(completed.returncode, 2, completed.stdout + completed.stderr)
             self.assertFalse(target.exists())
 

@@ -26,6 +26,8 @@ python3 agent-skills.py install              # install into ~/.claude/skills (no
 python3 agent-skills.py guard --remove       # existing installs: remove the legacy approval guard
 ```
 
+Windows (PowerShell): the same commands with `py -3` instead of `python3`, e.g. `py -3 agent-skills.py install`. The installer writes `py -3` into the installed skills, the agent rules and the skill-gate hooks; see [INSTALL.md → Windows](INSTALL.md#windows-powershell).
+
 ## Python environment and optional virtualenv
 
 **A virtualenv is not required.** `ds.py` uses only the standard library and runs on any installed Python ≥ 3.11. A virtualenv is for optional features and is created only when requested during installation.

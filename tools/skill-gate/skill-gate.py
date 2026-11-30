@@ -58,7 +58,7 @@ def superpowers_enabled():
     Its skills are required only then: requiring a skill that cannot be loaded would block every edit.
     """
     try:
-        with open(os.path.join(HOME, ".claude", "settings.json"), encoding="utf-8") as fh:
+        with open(os.path.join(HOME, ".claude", "settings.json"), encoding="utf-8-sig") as fh:
             plugins = json.load(fh).get("enabledPlugins") or {}
     except Exception:
         return False
@@ -74,7 +74,13 @@ SKIP_PARTS = (
     "/.playwright-mcp/", "/private/tmp/", "/tmp/", "/scratchpad/", "/build/", "/dist/",
     "/.next/", "/graphify-out/", "/.codegraph/",
     "/tools/skill-gate/",  # the gate's own source holds the patterns below and would match itself
+    "/appdata/local/temp/",  # Windows %TEMP%
 )
+
+
+def portable_path(path):
+    """Lowercase path with forward slashes, so SKIP_PARTS also match Windows paths (C:\\repo\\node_modules\\…)."""
+    return (path or "").replace("\\", "/").lower()
 
 # --------------------------------------------------------------------------- 1. the request
 # Keywords are matched on accent-folded lowercase text ("Xóa dữ liệu" -> "xoa du lieu"), so they are
@@ -456,13 +462,18 @@ COMMIT_RE = re.compile(r"\bgit\s+commit\b")
 _EXT_ALT = "|".join(sorted(e[1:] for e in CODE_EXT))
 BASH_WRITE_RE = re.compile(r"(?:>>?|\btee\s+(?:-a\s+)?)\s*['\"]?([^\s'\";|&<>]+\.(?:%s))\b" % _EXT_ALT)
 INPLACE_RE = re.compile(r"\b(sed\s+-i|perl\s+-[a-z]*i)")
+# PowerShell writes: Set-Content/Add-Content/Out-File -Path x.py, or the positional path after the cmdlet.
+POWERSHELL_WRITE_RE = re.compile(r"\b(?:set-content|add-content|out-file|new-item)\b[^|;]*?['\"]?([^\s'\";|&<>]+\.(?:%s))\b"
+                                 % _EXT_ALT, re.IGNORECASE)
+SHELL_TOOLS = ("Bash", "PowerShell")
 CODE_TOKEN_RE = re.compile(r"['\"]?([^\s'\";|&<>]+\.(?:%s))\b" % _EXT_ALT)
 
 
 # --------------------------------------------------------------------------- state + transcript
 def read_payload():
     try:
-        return json.loads(sys.stdin.read() or "{}")
+        # Hosts send UTF-8; a Windows console code page (cp1252/cp932) must not decode it.
+        return json.loads(sys.stdin.buffer.read().decode("utf-8-sig") or "{}")
     except Exception:
         return {}
 
@@ -472,7 +483,7 @@ def disabled():
 
 
 def emit(obj):
-    sys.stdout.write(json.dumps(obj, ensure_ascii=False))
+    sys.stdout.write(json.dumps(obj))  # ASCII escapes: safe on any console code page
     sys.exit(0)
 
 
@@ -509,7 +520,7 @@ def load_state(session_id):
 def save_state(session_id, st):
     try:
         os.makedirs(STATE_DIR, exist_ok=True)
-        with open(state_path(session_id), "w") as fh:
+        with open(state_path(session_id), "w", encoding="utf-8") as fh:
             json.dump(st, fh)
     except Exception:
         pass
@@ -542,8 +553,8 @@ def scan_file(path, offsets, loaded):
                 inp = part.get("input") or {}
                 if part.get("name") == "Skill":
                     loaded.add(norm(inp.get("skill")))
-                elif part.get("name") in ("Read", "Bash"):
-                    for m in re.finditer(r"skills/([a-z-]+)/SKILL\.md", json.dumps(inp)):
+                elif part.get("name") in ("Read",) + SHELL_TOOLS:
+                    for m in re.finditer(r"skills(?:/|\\\\)+([a-z-]+)(?:/|\\\\)+SKILL\.md", json.dumps(inp)):
                         loaded.add(m.group(1))
         offsets[path] = fh.tell()
 
@@ -589,10 +600,11 @@ def required_for_command(command, task=()):
     if COMMIT_RE.search(command):
         req += ["dev-orchestrate", "review-code"]
     targets = [m.group(1) for m in BASH_WRITE_RE.finditer(command)]
+    targets += [m.group(1) for m in POWERSHELL_WRITE_RE.finditer(command)]
     if INPLACE_RE.search(command):
         targets += [m.group(1) for m in CODE_TOKEN_RE.finditer(command)]
     for target in targets:
-        if not any(part in target.lower() for part in SKIP_PARTS):
+        if not any(part in portable_path(target) for part in SKIP_PARTS):
             req += required_for(target, task)
     return dedupe(req)
 
@@ -681,7 +693,7 @@ def code_style_ds(cwd):
 
 def style_lookup_directory(path, cwd):
     """Where to run the lookup: the session directory when it contains the file, else the file's nearest folder."""
-    if cwd and os.path.abspath(path).startswith(os.path.abspath(cwd) + os.sep):
+    if cwd and os.path.normcase(os.path.abspath(path)).startswith(os.path.normcase(os.path.abspath(cwd)) + os.sep):
         return cwd
     directory = os.path.dirname(os.path.abspath(path))
     while directory and not os.path.isdir(directory):
@@ -696,7 +708,8 @@ def style_hint(p, path, st):
     if not ds or not lookup_directory:
         return None
     completed = subprocess.run([sys.executable, ds, "style", "--path", os.path.abspath(path), "--json"],
-                               cwd=lookup_directory, capture_output=True, text=True,
+                               cwd=lookup_directory, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               env=dict(os.environ, PYTHONUTF8="1"),
                                timeout=STYLE_HINT_TIMEOUT_SECONDS, check=False)
     if completed.returncode != 0:
         return None
@@ -744,7 +757,7 @@ def cmd_codex_style(p):
     hints = []
     for patched_path in patch_paths((p.get("tool_input") or {}).get("command")):
         path = patched_path if os.path.isabs(patched_path) else os.path.join(working_directory, patched_path)
-        lowered_path = path.lower()
+        lowered_path = portable_path(path)
         if any(part in lowered_path for part in SKIP_PARTS) or os.path.splitext(lowered_path)[1] not in CODE_EXT:
             continue
         hint = style_hint(p, path, st)
@@ -763,13 +776,13 @@ def cmd_gate(p):
     ti = p.get("tool_input") or {}
     st = load_state(p.get("session_id") or "")
     task = st.get("request_required", [])
-    if p.get("tool_name") == "Bash":
+    if p.get("tool_name") in SHELL_TOOLS:
         command = ti.get("command") or ""
         req = required_for_command(command, task)
         what = "running this command"
     else:
         path = ti.get("file_path") or ti.get("notebook_path") or ""
-        lp = path.lower()
+        lp = portable_path(path)
         if not path or any(s in lp for s in SKIP_PARTS) or os.path.splitext(lp)[1] not in CODE_EXT:
             return
         req = required_for(path, task)

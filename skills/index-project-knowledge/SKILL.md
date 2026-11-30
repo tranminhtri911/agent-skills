@@ -2,7 +2,7 @@
 name: index-project-knowledge
 description: "Use when locating or verifying project requirements and documents, or building or refreshing their searchable index. Triggers (vi): đọc docs, tìm tài liệu, index tài liệu, đọc spec, file Excel, file Word, PDF."
 metadata:
-  version: "1.0.9"
+  version: "1.0.10"
   suite: devskills
 ---
 
@@ -16,7 +16,7 @@ Keep a searchable, source-traceable Markdown copy of the project's documents in 
 
 1. `python3 .knowledge/build.py --check` from the project root → `CURRENT` or `STALE` (lists changed/new/removed sources).
 2. If `STALE`: `python3 .knowledge/build.py`, then check again.
-3. Search: `python3 .knowledge/build.py --search "<terms>" [--top 5]` (or `DS knowledge search`) prints the best sections with source, heading and mirror line range plus a short snippet; read only those lines (`sed -n 'A,Bp' <mirror>`). It uses a git-ignored SQLite FTS5 cache in `.knowledge/.cache/` that rebuilds itself when the manifest changes, with a plain-scan fallback. `rg -n '<term>' .knowledge/mirrors` remains for exact strings or regexes.
+3. Search: `python3 .knowledge/build.py --search "<terms>" [--top 5]` (or `DS knowledge search`) prints the best sections with source, heading and mirror line range plus a short snippet; read only those lines (the Read tool with offset/limit, `sed -n 'A,Bp' <mirror>`, or PowerShell `Get-Content <mirror> | Select-Object -Skip (A-1) -First (B-A+1)`). It uses a git-ignored SQLite FTS5 cache in `.knowledge/.cache/` that rebuilds itself when the manifest changes, with a plain-scan fallback. `rg -n '<term>' .knowledge/mirrors` remains for exact strings or regexes.
 4. Verify exact wording, PDF pages, spreadsheet cells, layout and images in the **original** files linked from each mirror before quoting or implementing them. References: DOCX `¶N`, PDF page, HTML source line, CSV record number, XLSX cell (A1).
 
 ## Creating the index (project has documents, no `.knowledge/INDEX.md`)
