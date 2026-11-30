@@ -401,7 +401,7 @@ class InstallerTest(unittest.TestCase):
 
         self.assertEqual(self.installer("status").returncode, 0)
         edited = skill / "SKILL.md"
-        edited.write_text(edited.read_text(encoding="utf-8") + "\nlocal note\n")
+        edited.write_text(edited.read_text(encoding="utf-8") + "\nlocal note\n", encoding="utf-8")
         status = self.installer("status")
         self.assertIn("local edit", status.stdout)
         refused = self.installer("update", "--skills", "dev-orchestrate")

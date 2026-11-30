@@ -154,7 +154,7 @@ def affected_tests(graph: CodeGraph, files: list[Path]) -> list[str] | None:
     """Test files that depend on the given source files, according to the graph."""
     if not graph.available or not files:
         return None
-    data = _run_json(graph, ["affected", "-p", str(graph.project_root), "--json", *[str(path) for path in files]])
+    data = _run_json(graph, ["affected", "-p", str(graph.project_root), "--json", *[path.as_posix() for path in files]])
     if not isinstance(data, dict):
         return None
     return [str(path) for path in data.get("affectedTests") or []]
