@@ -2,7 +2,7 @@
   "schema": "devskills.task-plan/1",
   "task": "demo42",
   "title": "demo42 — Giá cả ngày cho thiết bị trong ghi chú lịch",
-  "summary": "Synthetic example. Khi phòng áp dụng giá cả ngày, thiết bị bật 「áp dụng giá cả ngày」 tính cái đầu tiên theo giá cả ngày, từ cái thứ hai theo giá thường; dòng thiết bị trong カレンダーメモ phải ghi đúng như vậy.",
+  "summary": ["Synthetic example", "Phòng áp dụng giá cả ngày + thiết bị bật 「áp dụng giá cả ngày」", "Cái đầu tiên: giá cả ngày", "Từ cái thứ hai: giá thường", "Dòng thiết bị trong カレンダーメモ ghi đúng như vậy"],
   "source": {
     "branch": "fix/demo42",
     "base": "main",
@@ -14,7 +14,7 @@
       "items": [
         {
           "title": "Mục tiêu",
-          "body": "Dòng ◆備品 của カレンダーメモ ghi giá cả ngày cho cái đầu tiên khi booking áp dụng giá cả ngày, giống chi tiết booking và PDF."
+          "body": "- Dòng ◆備品 của カレンダーメモ ghi **giá cả ngày** cho cái đầu tiên\n- Áp dụng khi booking dùng giá cả ngày\n- Cùng số tiền với chi tiết booking và PDF"
         },
         {
           "title": "Đối chiếu với require.md",
@@ -174,9 +174,11 @@
       "items": [
         {
           "title": "resources/js/utils/buildMemo.ts",
+          "tag": "frontend",
           "items": [
             {
               "title": "Tham số mới",
+              "tag": "api",
               "body": "- `estimateRows: EstimateRow[]` (type có sẵn trong `types/estimate.ts`)."
             },
             {
@@ -200,15 +202,15 @@
       "items": [
         {
           "title": "Logic hiện tại",
-          "body": "Chỉ đổi nội dung memo. Cách tính giá, PDF, chi tiết booking không đổi."
+          "body": "- Chỉ đổi: nội dung memo\n- Không đổi: cách tính giá, PDF, chi tiết booking"
         },
         {
           "title": "Source / module khác dùng buildMemo",
-          "body": "`grep buildMemo`: 2 nơi (Create, Edit). Không có job hay API nào khác gọi."
+          "body": "- `grep buildMemo`: 2 nơi (Create, Edit)\n- Không có job hay API nào khác gọi"
         },
         {
           "title": "Dữ liệu đã lưu",
-          "body": "Không migration. Booking cũ giữ memo cũ cho tới khi người dùng sửa."
+          "body": "- Không migration\n- Booking cũ giữ memo cũ cho tới khi người dùng sửa"
         }
       ]
     },
@@ -217,7 +219,7 @@
       "items": [
         {
           "title": "Verify trên local",
-          "body": "Tạo booking 8:00-20:00 với DEMO Projector × 3 → memo `(1,100円)×1` / `(550円)×2`; đổi 10:00-12:00 → `(550円)×3`; so với chi tiết booking và PDF."
+          "body": "- [ ] Tạo booking 8:00-20:00, DEMO Projector × 3 → memo `(1,100円)×1` / `(550円)×2`\n- [ ] Đổi giờ 10:00-12:00 → memo `(550円)×3`\n- [ ] So với chi tiết booking và PDF: **cùng số tiền**"
         }
       ]
     },
@@ -226,11 +228,11 @@
       "items": [
         {
           "title": "Unit test",
-          "body": "`buildMemo.test.ts`: cả ngày × 1, × 3; không cả ngày; thiết bị không bật cả ngày; nhiều thiết bị."
+          "body": "- File: `buildMemo.test.ts`\n- Cả ngày × 1 và × 3\n- Không cả ngày\n- Thiết bị không bật cả ngày\n- Nhiều thiết bị"
         },
         {
           "title": "E2E / thủ công",
-          "body": "Theo checklist.html (TC01, TC02). Chạy và lưu evidence bằng skill e2e-evidence."
+          "body": "- Theo checklist.html: TC01, TC02\n- Chạy và lưu evidence bằng skill e2e-evidence"
         }
       ]
     },
@@ -239,7 +241,7 @@
       "items": [
         {
           "title": "Memo của booking cũ bị đổi khi chỉ mở màn hình sửa",
-          "body": "Chỉ build lại memo khi thiết bị hoặc giờ đổi; test riêng trường hợp mở rồi lưu không sửa."
+          "body": "- Chỉ build lại memo khi thiết bị hoặc giờ đổi\n- Test riêng: mở rồi lưu, không sửa gì"
         }
       ]
     },
@@ -248,7 +250,7 @@
       "items": [
         {
           "title": "Có cần sửa memo của booking cũ hàng loạt không?",
-          "body": "Đề xuất: không. Booking cũ đổi khi người dùng sửa.",
+          "body": "- **Đề xuất: không**\n- Booking cũ đổi khi người dùng sửa",
           "status": "open",
           "owner": "PO"
         },

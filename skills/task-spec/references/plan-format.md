@@ -9,7 +9,7 @@ Write the plan as JSON in a scratch file (not in the task folder) and render it 
 | `schema` | yes | `"devskills.task-plan/1"` |
 | `task` | yes | Task id = folder name |
 | `title` | yes | Text; the page does not repeat the task id when the title starts with it |
-| `summary` | | One or two short sentences under the title |
+| `summary` | | List of short items under the title (one short text is allowed) |
 | `source` | | `{ticket, branch, base}` |
 | `blocks[]` | yes | `{id, title?, items[]}` or `{id, not_applicable: "<reason>"}`; standard ids below; extra blocks with their own id and `title` go after them |
 | `subtasks[]` | yes | `{id: "task01", slug, title, estimate_hours, depends_on?: [...], status?: "todo" \| "done"}`; file `sub_tasks/<id>_<slug>.md` |
@@ -18,6 +18,13 @@ A *text* is a plain string or `{"vi", "en", "ja"}`. `TODO` anywhere fails valida
 
 **Item:** `{title, body?, diagram?, items?, status?, owner?, tag?}` — at least one of `body`, `diagram`, `items`.
 `body` is Markdown (lists, tables, code blocks, `inline code`, **bold**, links). `items` are child items (up to 3 levels), each collapsible on the page. `status` (`open`, `answered`, `n/a`) and `owner` are for `confirm` items; `tag` is a short label shown as a chip.
+
+`plan.html` filters by these fields, so set them where they help a reader find items:
+- `tag` on items and child items: layer or area (`frontend`, `api`, `db`, `batch`).
+- `owner` and `status` on every `confirm` item.
+- `status` on every sub task (`todo`, `done`).
+
+The page has one dropdown each for section, tag, question status, owner and sub task status. A filter on tag, status or owner keeps the matching items, their parents and their detail; other items are hidden.
 
 ## Blocks (pages of plan.html, in this order)
 
@@ -68,5 +75,6 @@ A *text* is a plain string or `{"vi", "en", "ja"}`. `TODO` anywhere fails valida
 | One line of prose | 200 characters | SPEC-LONG-LINE (fails) |
 | One table cell | 140 characters | SPEC-LONG-LINE (fails) |
 | One item | 18 non-empty lines | SPEC-ITEM-TOO-LONG (warns) |
+| A paragraph (a line that is not a list item, heading, callout, table or code) | 100 characters and one sentence | SPEC-PROSE (warns); the summary too |
 
 Write one fact per line, as lists; put detail in child items; prefer tables for comparisons; cite code as `path/to/file.ext` + function; label assumptions and proposals.

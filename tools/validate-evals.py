@@ -16,6 +16,9 @@ def validate(path):
         for key in ("skill", "task", "expect"):
             if not isinstance(scenario.get(key), str) or not scenario[key].strip():
                 errors.append(f"{identifier}: missing {key}")
+    for index, item in enumerate(data.get("hard_fail", [])):
+        if not isinstance(item, str) or not item.strip():
+            errors.append(f"hard_fail[{index}]: must be a text describing a failure (scenarios go in `scenarios`)")
     return errors
 
 

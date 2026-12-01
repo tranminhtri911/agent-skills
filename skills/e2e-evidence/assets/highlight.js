@@ -23,11 +23,14 @@
  *   kind: 'area'  dashed frame around the section the step is about
  *         'title' frame around the label or heading of the value
  *         'value' (default) thick frame with a light fill around the value being checked
- *   label: 'caption'         numbered tag next to the frame: the title and the expected value, e.g. '合計 = 3,300円'
+ *   label: 'caption'         on a value or title: numbered tag next to the frame with the title and the expected
+ *                            value; on an area: an unnumbered caption on its top-left corner saying what the step
+ *                            checks. Write both in the language of the person who asked for the run, keeping the
+ *                            on-screen term in brackets: 'Tổng tiền (合計) = 3,300円', 'Bước 3 · Tổng tiền trên PDF'.
  *
  * The frames sit outside the element and leave the text readable; nothing in the page is changed except an
  * overlay layer (and the scroll position of a field whose line is out of view). Returns one entry per
- * target: { index, found, reason }.
+ * target: { index, found, reason } and, when found, the kind and the text drawn next to it.
  */
 (function installHighlight(global) {
   'use strict';
@@ -307,6 +310,7 @@
    */
   function drawTag(layer, frameBox, text, obstacles, textBoxes) {
     const tag = document.createElement('div');
+    tag.setAttribute('data-e2e', 'tag');
     tag.textContent = text;
     tag.style.cssText = 'position:absolute;left:0;top:0;background:' + RED + ';color:#fff;'
       + 'font:700 12px/18px system-ui,sans-serif;padding:0 7px;border-radius:4px;white-space:nowrap;max-width:460px;'
@@ -344,6 +348,29 @@
     obstacles.push(chosen);
   }
 
+  /*
+   * The caption of an area: what the step checks, in the reader's language. It sits on the frame's top-left
+   * corner (above the frame, or just inside it at the top of the screen) and never carries a number.
+   */
+  function drawCaption(layer, frameBox, text, obstacles) {
+    const caption = document.createElement('div');
+    caption.setAttribute('data-e2e', 'caption');
+    caption.textContent = text;
+    caption.style.cssText = 'position:absolute;left:0;top:0;background:#fff;color:' + RED + ';border:2px solid ' + RED + ';'
+      + 'font:700 13px/18px system-ui,sans-serif;padding:1px 8px;border-radius:6px;white-space:nowrap;max-width:640px;'
+      + 'overflow:hidden;text-overflow:ellipsis;box-shadow:0 1px 3px rgba(0,0,0,.3)';
+    layer.appendChild(caption);
+    const height = caption.offsetHeight;
+    const width = caption.offsetWidth;
+    const screenRight = global.scrollX + document.documentElement.clientWidth;
+    const above = frameBox.top - height - 2;
+    const top = above >= global.scrollY ? above : frameBox.top + 2;
+    const left = Math.min(Math.max(frameBox.left, global.scrollX), screenRight - width);
+    caption.style.left = left + 'px';
+    caption.style.top = top + 'px';
+    obstacles.push({ left, top, width, height });
+  }
+
   function scrollFirstTargetIntoView(targets) {
     const first = targets.find((target) => !Array.isArray(target.rect));
     const element = first ? findElement(first) : null;
@@ -377,20 +404,28 @@
       }
       const frameBox = expand(located.box, target.line ? LINE_FRAME_GAP_PX : FRAME_GAP_PX);
       drawFrame(layer, frameBox, kind);
-      drawn.push({ target, kind, frameBox });
-      results.push({ index, found: true });
+      const result = { index, found: true, kind, text: '' };
+      drawn.push({ target, kind, frameBox, result });
+      results.push(result);
     });
     // Tags go on after every frame is drawn so that none of them covers a frame drawn later.
     const obstacles = drawn.filter((item) => item.kind !== 'area').map((item) => item.frameBox);
     const textBoxes = visibleTextBoxes();
+    for (const item of drawn) {
+      if (item.kind === 'area' && item.target.label) {
+        drawCaption(layer, item.frameBox, item.target.label, obstacles);
+        item.result.text = item.target.label;
+      }
+    }
     let tagNumber = 0;
     for (const item of drawn) {
-      if (item.kind === 'area' && !item.target.label) {
+      if (item.kind === 'area') {
         continue;
       }
       tagNumber += 1;
       const text = item.target.label ? tagNumber + '  ' + item.target.label : String(tagNumber);
       drawTag(layer, item.frameBox, text, obstacles, textBoxes);
+      item.result.text = text;
     }
     return results;
   }

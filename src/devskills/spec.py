@@ -25,8 +25,13 @@ from devskills.evidence import (
     LANGUAGES,
     PLACEHOLDER_PATTERN,
     SLUG_PATTERN,
+    _text_or_list,
     _text_value,
     esc,
+    is_wall_of_text,
+    lead_html,
+    filter_group_html,
+    filter_panel_html,
     heading_html,
     label_html,
     markdown_html,
@@ -253,7 +258,7 @@ def validate_plan(data: Any, task: str) -> list[str]:
     if data.get("task") != task:
         problems.append(f"task must be {task!r} (the folder name)")
     _text_value(data.get("title"), "title", problems)
-    _text_value(data.get("summary"), "summary", problems, required=False)
+    _text_or_list(data.get("summary"), "summary", problems)
     _validate_blocks(data.get("blocks"), problems)
     _validate_subtasks(data.get("subtasks"), problems)
     return problems
@@ -277,6 +282,10 @@ def _texts(value: Any) -> list[str]:
     return []
 
 
+# Lines that are already structured: list items, check items, headings, callouts.
+PROSE_EXEMPT_LINE = re.compile(r"^(?:[-*+]\s|\d+[.)]\s|#|>)")
+
+
 def readability_findings(markdown: str, location: str) -> list[Finding]:
     """SPEC-009: no long one-line paragraphs or table cells, no wall of text in one item."""
     findings: list[Finding] = []
@@ -298,6 +307,10 @@ def readability_findings(markdown: str, location: str) -> list[Finding]:
             findings.append(Finding("SPEC-LONG-LINE", "high", f"{location}: a line has {len(stripped)} characters "
                                     f"(max {MAX_PROSE_LINE}); one fact per line, use a list or sub items", path=location))
             break
+        elif not PROSE_EXEMPT_LINE.match(stripped) and is_wall_of_text(stripped):
+            findings.append(Finding("SPEC-PROSE", "medium", f"{location}: a paragraph (over 100 characters or several "
+                                    "sentences); write it as a list, one fact per item", path=location))
+            break
     lines = [line for line in markdown.splitlines() if line.strip()]
     if len(lines) > MAX_ITEM_LINES:
         findings.append(Finding("SPEC-ITEM-TOO-LONG", "medium", f"{location}: {len(lines)} lines in one item "
@@ -317,6 +330,10 @@ def _plan_readability(plan: dict[str, Any]) -> list[Finding]:
 
     for block in plan["blocks"]:
         walk(block.get("items") or [], f"plan {block['id']}")
+    summary = plan.get("summary")
+    if isinstance(summary, (str, dict)) and any(is_wall_of_text(text) for text in _texts(summary)):
+        findings.append(Finding("SPEC-PROSE", "medium", "plan summary: a paragraph; write it as a list of short items",
+                                path="plan summary"))
     return findings
 
 
@@ -398,6 +415,65 @@ def _body_html(body: Any) -> str:
     return "".join(f'<div class="prose {language}">{markdown_html(body.get(language, ""))}</div>' for language in LANGUAGES)
 
 
+QUESTION_STATUSES = (("open", "status_open"), ("answered", "status_answered"), ("n/a", "status_na"))
+SUBTASK_STATUSES = (("todo", "task_todo"), ("done", "task_done"))
+
+
+def _question_status(block_id: str, item: dict[str, Any], depth: int) -> str:
+    """Status of a confirm question (open by default); other items have none."""
+    return item.get("status", "open") if block_id == "confirm" and depth == 1 else ""
+
+
+def _item_filter_attributes(block_id: str, item: dict[str, Any], depth: int) -> str:
+    """What the plan's filters read on one item: its tag, question status and owner."""
+    values = {"tag": item.get("tag") or "", "status": _question_status(block_id, item, depth),
+              "owner": item.get("owner") or ""}
+    return "data-filterable" + "".join(f' data-f-{group}="{esc(value)}"' for group, value in values.items() if value)
+
+
+def _block_filter_values(block_id: str, block: dict[str, Any] | None, plan: dict[str, Any]) -> dict[str, list[str]]:
+    """Every tag, question status, owner and sub task status inside one block: the block shows when one matches."""
+    values: dict[str, list[str]] = {"block": [block_id], "tag": [], "status": [], "owner": [], "subtask": []}
+
+    def add(group: str, value: str) -> None:
+        if value and value not in values[group]:
+            values[group].append(value)
+
+    def walk(items: list[dict[str, Any]], depth: int) -> None:
+        for item in items:
+            add("tag", item.get("tag") or "")
+            add("status", _question_status(block_id, item, depth))
+            add("owner", item.get("owner") or "")
+            walk(item.get("items") or [], depth + 1)
+
+    walk((block or {}).get("items") or [], 1)
+    if block_id == "subtasks":
+        for subtask in plan["subtasks"]:
+            add("subtask", subtask.get("status", "todo"))
+    return values
+
+
+def _plan_filters_html(plan: dict[str, Any], ordered: list[tuple[str, dict[str, Any] | None]],
+                       block_values: list[dict[str, list[str]]]) -> str:
+    """Dropdowns: section, item tag, question status, owner, sub task status (only those with values)."""
+    def distinct(group: str) -> list[str]:
+        seen: list[str] = []
+        for values in block_values:
+            seen += [value for value in values[group] if value not in seen]
+        return seen
+
+    owners = distinct("owner")
+    groups = [
+        filter_group_html("block", "block_filter", [(block_id, f"{page:02d} {_block_title(block_id, block)}")
+                                                    for page, (block_id, block) in enumerate(ordered, start=1)]),
+        filter_group_html("tag", "tags", [(tag, f"#{esc(tag)}") for tag in distinct("tag")]),
+        filter_group_html("status", "question_status", [(value, label_html(key)) for value, key in QUESTION_STATUSES]),
+        filter_group_html("owner", "owner", [(owner, esc(owner)) for owner in owners]),
+        filter_group_html("subtask", "subtask_status", [(value, label_html(key)) for value, key in SUBTASK_STATUSES]),
+    ]
+    return filter_panel_html(groups)
+
+
 def _item_html(block_id: str, anchor: str, number: str, item: dict[str, Any], depth: int) -> str:
     """A collapsible item with its body, diagram and child items (nested up to MAX_NESTING)."""
     pills = ""
@@ -414,7 +490,8 @@ def _item_html(block_id: str, anchor: str, number: str, item: dict[str, Any], de
         parts.append(render_diagram(item["diagram"], title))
     for child_number, child in enumerate(item.get("items") or [], start=1):
         parts.append(_item_html(block_id, f"{anchor}-{child_number}", f"{number}.{child_number}", child, depth + 1))
-    return (f'<details class="item depth-{depth}" id="{esc(anchor)}" open><summary><span class="inum">{esc(number)}</span>'
+    return (f'<details class="item depth-{depth}" id="{esc(anchor)}" {_item_filter_attributes(block_id, item, depth)} open>'
+            f'<summary><span class="inum">{esc(number)}</span>'
             f'<span class="ititle">{text_html(item["title"])}</span>{pills}</summary>'
             f'<div class="ibody">{"".join(parts)}</div></details>')
 
@@ -427,7 +504,7 @@ def _subtasks_html(task_dir: Path, plan: dict[str, Any]) -> str:
         relative = f"{SUB_TASKS_DIR}/{subtask_file_name(subtask)}"
         depends = ", ".join(subtask.get("depends_on", [])) or "—"
         status = subtask.get("status", "todo")
-        rows.append(f'<tr><td class="nowrap"><a href="#sub-{esc(subtask["id"])}" data-open-sub>{esc(subtask["id"])}</a></td>'
+        rows.append(f'<tr data-filterable data-f-subtask="{esc(status)}"><td class="nowrap"><a href="#sub-{esc(subtask["id"])}" data-open-sub>{esc(subtask["id"])}</a></td>'
                     f'<td>{text_html(subtask["title"])}</td><td class="nowrap num">{_hours(subtask["estimate_hours"])}</td>'
                     f'<td class="nowrap"><span class="pill st-{status}" data-legend="task-{status}"></span></td>'
                     f'<td class="nowrap">{esc(depends)}</td><td class="nowrap"><a href="{esc(relative)}" target="_blank">'
@@ -435,7 +512,8 @@ def _subtasks_html(task_dir: Path, plan: dict[str, Any]) -> str:
         path = task_dir / relative
         content = markdown_html(path.read_text(encoding="utf-8")) if path.is_file() else (
             f'<div class="note">{esc(relative)} is missing</div>')
-        bodies.append(f'<details class="item depth-1" id="sub-{esc(subtask["id"])}"><summary><span class="inum">'
+        bodies.append(f'<details class="item depth-1" id="sub-{esc(subtask["id"])}" data-filterable '
+                      f'data-f-subtask="{esc(status)}"><summary><span class="inum">'
                       f'{esc(subtask["id"])}</span><span class="ititle">{text_html(subtask["title"])}</span>'
                       f' <span class="chip">{_hours(subtask["estimate_hours"])}</span></summary>'
                       f'<div class="ibody"><div class="prose">{content}</div></div></details>')
@@ -504,7 +582,11 @@ def _plan_menu_html(plan: dict[str, Any], ordered: list[tuple[str, dict[str, Any
         if block_id == "subtasks":
             sub_items = "".join(f'<li class="sub" data-sub-page="{page}"><a href="#sub-{esc(subtask["id"])}" data-goto-page="{page}" data-open-sub>'
                                 f'{esc(subtask["id"])} {text_html(subtask["title"])}</a></li>' for subtask in plan["subtasks"])
-        entries.append(f'<li data-page="{page}"><a href="#case-{esc(block_id)}" data-case-link="{esc(block_id)}">'
+        # A block with sub items gets a caret that folds them; the current block unfolds them by itself.
+        toggle = (f'<button type="button" class="mtoggle" data-toggle-sub="{page}" aria-expanded="false" '
+                  f'aria-label="{page:02d}"></button>') if sub_items else ""
+        css = ' class="has-sub"' if sub_items else ""
+        entries.append(f'<li data-page="{page}"{css}>{toggle}<a href="#case-{esc(block_id)}" data-case-link="{esc(block_id)}">'
                        f'<span class="mnum">{page:02d}</span> {_block_title(block_id, block)}</a></li>{sub_items}')
     return f'<ul class="menu">{"".join(entries)}</ul>'
 
@@ -538,12 +620,13 @@ def render_plan(task_dir: Path, plan: dict[str, Any], checklist: dict[str, Any] 
     links = (f'<a href="{REQUIRE_MD}" target="_blank">{label_html("requirement")}</a>'
              f'<a href="{CHECKLIST_HTML}" target="_blank">{CHECKLIST_HTML}</a>'
              f'<a href="{SUB_TASKS_DIR}/" target="_blank">{SUB_TASKS_DIR}/</a>')
-    steps_bar = "".join(f'<a class="stepper-item" href="#case-{esc(block_id)}" data-case-link="{esc(block_id)}" '
-                        f'data-step-page="{page}"><span class="snum">{page:02d}</span>{_block_title(block_id, block)}</a>'
-                        for page, (block_id, block) in enumerate(ordered, start=1))
+    # Section titles for the page switcher's label; the sections themselves are listed in the left menu.
+    section_titles = "".join(f'<span data-section-title="{page}">{_block_title(block_id, block)}</span>'
+                             for page, (block_id, block) in enumerate(ordered, start=1))
     blocks = "".join(_block_html(task_dir, plan, checklist, block_id, block, page)
                      for page, (block_id, block) in enumerate(ordered, start=1))
     show_all = f'<button type="button" id="showAll">{label_html("show_all")}</button>'
+    block_values = [_block_filter_values(block_id, block, plan) for block_id, block in ordered]
     body = f"""<aside class="side" id="side">
   <div class="side-head"><span class="eyebrow">{esc(task)}</span><b>{text_html(plan["title"])}</b></div>
   <input type="search" class="search" id="caseSearch" placeholder="keyword">
@@ -554,17 +637,20 @@ def render_plan(task_dir: Path, plan: dict[str, Any], checklist: dict[str, Any] 
   <header class="hero">
     <div class="hero-top"><span class="eyebrow">{esc(task)}</span>{chips}</div>
     <h1>{heading_html(task, plan["title"])}</h1>
-    {f'<p class="lead">{text_html(plan["summary"])}</p>' if plan.get("summary") else ""}
+    {lead_html(plan.get("summary"))}
     <div class="stats">{_stats_html(plan, checklist, open_questions, len(questions))}</div>
     <div class="hero-links">{links}<span class="muted">{label_html("generated")} {esc(utc_now_iso())}</span></div>
   </header>
-  <nav class="stepper" aria-label="pages">{steps_bar}</nav>
+  {_plan_filters_html(plan, ordered, block_values)}
+  <div hidden>{section_titles}</div>
+  {pager_html()}
   {blocks}
   {pager_html()}
 </main>
 {embed_json(PLAN_SOURCE_ID, plan)}"""
     data_json = json.dumps({"task": task, "page_size": 1, "cases": [
-        {"id": block_id, "page": page} for page, (block_id, _block) in enumerate(ordered, start=1)]},
+        {"id": block_id, "page": page, **values}
+        for page, ((block_id, _block), values) in enumerate(zip(ordered, block_values), start=1)]},
         ensure_ascii=False).replace("</", "<\\/")
     return page_shell(f"{task} Plan", body, PLAN_SCRIPT, data_json, extra_style=PLAN_STYLE)
 

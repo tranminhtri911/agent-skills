@@ -5,6 +5,10 @@ UI: reuse the project's comparable screens, components and tokens (CTX-009); `ui
 
 Context (DLG-001): with subagents available, read new large documents/source trees and run independent long work (build, suite, E2E) in a subagent that returns a short sourced result (`delegate-subagent`; sonnet for analysis, haiku for mechanical search). Decisions, edits and approvals stay in the main thread. Search project documents with `python3 .knowledge/build.py --search "<terms>"` before opening whole files.
 
+Documents you write (Markdown, HTML, plans, specs, checklists, summaries, reports): one fact per line as lists or check items, never a paragraph or a long one-line sentence; highlight what matters (**bold** values and verdicts, a `>` callout for NG, risks and open questions). HTML pages: full width, a left menu with folding groups, folding blocks, dropdown filters with a search box for anything filterable, pagination for long lists, images embedded in the page.
+
+Tools before tokens: mechanical work (rendering pages, resizing or embedding images, counting, tracking progress, reformatting) runs in the skills' bundled `ds.py` commands or another script, not in the model.
+
 Safety (always, details in dev-orchestrate's `references/dangerous-operations.md`):
 - Cloud (OPS-011): never use any cloud profile, key, token, service account, SSO session or ambient credential — read-only, identity, login and connection checks included — before warning with the exact actions, account/profile, environment, target and risks, and receiving the user's explicit approval for those actions. Do not connect to discover the account first.
 - Non-local databases (OPS-012): never connect to or run anything on a database outside this machine (SELECT, schema/EXPLAIN, health checks, backups, writes, migrations; via CLI, ORM, apps, tests, MCP, SSH, tunnels, remote contexts) before the same warning (exact queries, server, database, purpose, risks) and explicit approval. Existing sessions, credentials or localhost tunnels are not permission.

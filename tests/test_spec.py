@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import copy
 import json
+import re
+import subprocess
 import unittest
 
 from devskills import flow_diagram, spec
@@ -132,7 +134,7 @@ class SpecCommandTest(unittest.TestCase):
         page = (self.task_dir / "plan.html").read_text(encoding="utf-8")
         for marker in ('id="case-overview"', 'id="case-target_flow"', '<svg class="flow"', 'class="node k-decision s-new"',
                        'class="item depth-2"', 'href="sub_tasks/task01_memo-allday-lines.md"', 'class="stat"',
-                       'class="pill st-open"', 'href="checklist.html"', 'id="plan-source"', 'data-step-page="12"'):
+                       'class="pill st-open"', 'href="checklist.html"', 'id="plan-source"', 'data-section-title="12"'):
             self.assertIn(marker, page)
         self.assertLess(page.index('id="case-target_flow"'), page.index('id="case-subtasks"'))
         code, _ = self.build()
@@ -142,6 +144,48 @@ class SpecCommandTest(unittest.TestCase):
         plan_out = self.scratch / "again.json"
         run_cli("spec", "source", "--task", "demo42", "--out", str(plan_out), cwd=self.repo)
         self.assertEqual(json.loads(plan_out.read_text(encoding="utf-8")), PLAN)
+
+    def test_plan_is_full_width_with_foldable_menu_groups_and_valid_scripts(self):
+        self.prepare()
+        self.build("--plan", str(self.plan_file), "--checklist", str(self.checklist_file))
+        page = (self.task_dir / "plan.html").read_text(encoding="utf-8")
+        self.assertNotIn("max-width:1120px", page)
+        self.assertNotIn('class="stepper"', page, "the sections are listed in the left menu, not in one long row")
+        self.assertEqual(page.count("<nav class=\"pager\" data-pager>"), 2, "a page switcher above and below the section")
+        self.assertIn('<li data-page="6" class="has-sub"><button type="button" class="mtoggle" data-toggle-sub="6"', page)
+        for script in re.findall(r"<script>(.*?)</script>", page, flags=re.DOTALL):
+            checked = subprocess.run(["node", "--check", "--input-type=commonjs"], input=script, capture_output=True,
+                                     text=True, encoding="utf-8", check=False)
+            self.assertEqual(checked.returncode, 0, checked.stderr)
+
+    def test_plan_filters_by_block_tag_question_status_owner_and_subtask_status(self):
+        self.prepare()
+        self.build("--plan", str(self.plan_file), "--checklist", str(self.checklist_file))
+        page = (self.task_dir / "plan.html").read_text(encoding="utf-8")
+        for marker in ('<details class="fdrop" data-drop="block">', 'data-filter="block" data-value="risks"',
+                       'data-filter="tag" data-value="api"', 'data-filter="status" data-value="answered"',
+                       'data-filter="owner" data-value="PO"', 'data-filter="subtask" data-value="done"',
+                       'data-filter="subtask" data-value="todo"', 'data-option-search="tag"'):
+            self.assertIn(marker, page)
+        self.assertIn('data-filterable data-f-tag="frontend"', page, "items carry their own values")
+        self.assertIn('data-filterable data-f-tag="api"', page, "child items too")
+        self.assertIn('data-f-status="open" data-f-owner="PO"', page)
+        self.assertRegex(page, r'<tr data-filterable data-f-subtask="(todo|done)">')
+        data = json.loads(re.search(r'id="checklist-data">(.*?)</script>', page, flags=re.DOTALL).group(1))
+        changes = next(case for case in data["cases"] if case["id"] == "changes")
+        self.assertEqual((changes["block"], sorted(changes["tag"])), (["changes"], ["api", "frontend"]))
+
+    def test_the_example_plan_is_written_as_lists(self):
+        prose = [finding.message for finding in spec._plan_readability(PLAN) if finding.rule_id == "SPEC-PROSE"]
+        self.assertEqual(prose, [])
+
+    def test_a_paragraph_in_a_body_or_the_summary_is_flagged(self):
+        plan = copy.deepcopy(PLAN)
+        plan["summary"] = "Synthetic example. Khi phòng áp dụng giá cả ngày thì thiết bị tính giá khác."
+        plan["blocks"][0]["items"][0]["body"] = "Dòng thiết bị ghi giá cả ngày; từ cái thứ hai ghi giá thường."
+        rules = [(finding.rule_id, finding.path) for finding in spec._plan_readability(plan)]
+        self.assertIn(("SPEC-PROSE", "plan summary"), rules)
+        self.assertIn(("SPEC-PROSE", "plan overview.1"), rules)
 
     def test_missing_subtask_section_requirement_and_long_line_fail(self):
         self.prepare(with_all_subtasks=False)

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from devskills.evidence_images import DEFAULT_MAX_WIDTH, embed_image, pillow_available
 from devskills.evidence_templates import (
     CHECKLIST_SCRIPT,
     CHECKLIST_STYLE,
@@ -71,6 +72,28 @@ SLUG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
 IMAGE_NAME_PATTERN = re.compile(r"^(?:step\d{2}(?:-\d{2})?[a-z]?|extra)_[a-z0-9][a-z0-9._-]*\.(?:png|jpe?g|webp)$")
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 PLACEHOLDER_PATTERN = re.compile(r"\bTODO\b")
+# Coverage kinds of checklist-format.md; a case's `kind` is one of them so checklist and report can filter by it.
+CASE_KINDS = ("main", "branch", "switch", "create_edit", "unaffected", "existing", "output", "error")
+LABEL_MAX_LENGTH = 60
+# Writing as lists (E2E-013, SPEC-009): a paragraph may hold one short fact; a list item one fact.
+PARAGRAPH_MAX_CHARACTERS = 100
+LIST_ITEM_MAX_CHARACTERS = 160
+# A second clause: ';' then text, '。' / '；' then text, or '.' then a space and a capital or a CJK character.
+# Decimals (1.10) and lower-case abbreviations (incl. tax, e.g. x) do not count.
+CLAUSE_BREAK = re.compile(r"(?:;\s+\S|[。；]\S|\.\s+(\S))")
+CJK_CHARACTER = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
+
+
+def is_wall_of_text(text: str, limit: int = PARAGRAPH_MAX_CHARACTERS) -> bool:
+    """True when one text holds more than one fact: over `limit` characters, or two sentences or clauses."""
+    stripped = text.strip()
+    if len(stripped) > limit:
+        return True
+    for match in CLAUSE_BREAK.finditer(stripped):
+        following = match.group(1)
+        if following is None or following.isupper() or CJK_CHARACTER.match(following):
+            return True
+    return False
 
 
 # --------------------------------------------------------------------------- locating the root and the task
@@ -160,6 +183,45 @@ def _text_list(values: Any, path: str, problems: list[str]) -> None:
         _text_value(value, f"{path}[{index}]", problems)
 
 
+def _text_or_list(value: Any, path: str, problems: list[str]) -> None:
+    """Optional free text that may be written as a list of texts (one fact per item)."""
+    if isinstance(value, list):
+        _text_list(value, path, problems)
+    else:
+        _text_value(value, path, problems, required=False)
+
+
+def _label_list(values: Any, path: str, problems: list[str]) -> None:
+    """Screen names and tags: a list of short plain strings, written as they appear in the product."""
+    if values is None:
+        return
+    if not isinstance(values, list):
+        problems.append(f"{path}: must be a list of names, e.g. [\"案件登録\", \"案件詳細\"]")
+        return
+    for index, value in enumerate(values):
+        if not isinstance(value, str) or not value.strip():
+            problems.append(f"{path}[{index}]: required, a non-empty name")
+        elif len(value) > LABEL_MAX_LENGTH:
+            problems.append(f"{path}[{index}]: at most {LABEL_MAX_LENGTH} characters")
+
+
+TRANSLATED_LANGUAGES = ("vi", "en")  # screen names stay in the product's language; these get a translation beside it
+
+
+def _validate_screen_names(names: Any, problems: list[str]) -> None:
+    """{"案件詳細": {"vi": "Chi tiết đặt phòng", "en": "Booking detail"}}: translations shown beside a screen name."""
+    if names is None:
+        return
+    if not isinstance(names, dict):
+        problems.append("screen_names: must be an object {screen name: {vi, en}}")
+        return
+    for name, translations in names.items():
+        if not isinstance(translations, dict) or not all(
+                isinstance(translations.get(language), str) and translations[language].strip()
+                for language in TRANSLATED_LANGUAGES if language in translations):
+            problems.append(f"screen_names.{name}: must be {{vi, en}} with non-empty texts")
+
+
 def validate_checklist(data: Any) -> list[str]:
     """Return every problem in a checklist document (empty list = valid)."""
     problems: list[str] = []
@@ -172,9 +234,10 @@ def validate_checklist(data: Any) -> list[str]:
         problems.append("task: required, letters/digits/._- only")
         task = ""
     _text_value(data.get("title"), "title", problems)
-    _text_value(data.get("summary"), "summary", problems, required=False)
+    _text_or_list(data.get("summary"), "summary", problems)
     _text_list(data.get("preparation"), "preparation", problems)
-    _text_value(data.get("rules"), "rules", problems, required=False)
+    _text_or_list(data.get("rules"), "rules", problems)
+    _validate_screen_names(data.get("screen_names"), problems)
     page_size = data.get("page_size", DEFAULT_PAGE_SIZE)
     if not isinstance(page_size, int) or isinstance(page_size, bool) or not 1 <= page_size <= 100:
         problems.append("page_size: integer 1-100")
@@ -211,7 +274,13 @@ def _validate_case(case: Any, index: int, task: str, seen_ids: set[str], problem
     _text_value(case.get("purpose"), f"{where}.purpose", problems)
     _text_list(case.get("preconditions"), f"{where}.preconditions", problems)
     _validate_case_data(case.get("data"), f"{where}.data", problems)
-    _text_value(case.get("notes"), f"{where}.notes", problems, required=False)
+    _text_or_list(case.get("notes"), f"{where}.notes", problems)
+    _label_list(case.get("screens"), f"{where}.screens", problems)
+    _label_list(case.get("tags"), f"{where}.tags", problems)
+    kind = case.get("kind")
+    if kind is not None and kind not in CASE_KINDS:
+        problems.append(f"{where}.kind: one of {', '.join(CASE_KINDS)}")
+    declared_screens = case.get("screens") if isinstance(case.get("screens"), list) else None
     steps = case.get("steps")
     if not isinstance(steps, list) or not steps:
         problems.append(f"{where}.steps: at least one step is required")
@@ -225,6 +294,12 @@ def _validate_case(case: Any, index: int, task: str, seen_ids: set[str], problem
         _text_value(step.get("action"), f"{step_where}.action", problems)
         _text_value(step.get("data"), f"{step_where}.data", problems, required=False)
         _text_value(step.get("expected"), f"{step_where}.expected", problems, required=False)
+        screen = step.get("screen")
+        if screen is not None:
+            if not isinstance(screen, str) or not screen.strip():
+                problems.append(f"{step_where}.screen: a non-empty screen name")
+            elif declared_screens is not None and screen not in declared_screens:
+                problems.append(f"{step_where}.screen: {screen!r} is not in the case's screens {declared_screens}")
         expected_block = step.get("expected_block")
         if expected_block is not None and not isinstance(expected_block, str):
             problems.append(f"{step_where}.expected_block: must be a string (exact text shown on screen)")
@@ -265,6 +340,62 @@ def load_checklist(task_dir: Path) -> dict[str, Any]:
     return data
 
 
+def case_screens(case: dict[str, Any]) -> list[str]:
+    """The case's screens, then any screen a step names that the case did not list, in order of appearance."""
+    screens: list[str] = list(case.get("screens") or [])
+    for step in case.get("steps") or []:
+        screen = step.get("screen")
+        if screen and screen not in screens:
+            screens.append(screen)
+    return screens
+
+
+def case_labels(case: dict[str, Any] | None) -> dict[str, Any]:
+    """What the filters of checklist.html and report.html read for one case."""
+    if not case:
+        return {"screens": [], "kind": "", "tags": []}
+    return {"screens": case_screens(case), "kind": case.get("kind") or "", "tags": list(case.get("tags") or [])}
+
+
+def _long_texts(value: Any) -> list[str]:
+    """Translations that hold more than one fact: a paragraph (single text) or a list item (E2E-013)."""
+    limit = LIST_ITEM_MAX_CHARACTERS if isinstance(value, list) else PARAGRAPH_MAX_CHARACTERS
+    items = value if isinstance(value, list) else [value]
+    found = []
+    for item in items:
+        translations = [item] if isinstance(item, str) else list(item.values()) if isinstance(item, dict) else []
+        found += [text for text in translations if isinstance(text, str) and is_wall_of_text(text, limit)]
+    return found
+
+
+def checklist_findings(data: dict[str, Any]) -> list[Finding]:
+    """Valid but hard to use: cases without screens (nothing to filter by) and walls of text (E2E-012, E2E-013)."""
+    findings: list[Finding] = []
+    for field in ("summary", "rules", "preparation"):
+        if _long_texts(data.get(field)):
+            findings.append(Finding("EVIDENCE-TEXT-LONG", "low", f"{field}: a paragraph or a long item; write it as "
+                                    "a list, one fact per item", path=CHECKLIST_JSON))
+    names = data.get("screen_names") or {}
+    used_screens: list[str] = []
+    for case in data["cases"]:
+        used_screens += [screen for screen in case_screens(case) if screen not in used_screens]
+    for screen in used_screens:
+        if NON_LATIN_NAME.search(screen) and not (names.get(screen) or {}).get("vi"):
+            findings.append(Finding("EVIDENCE-SCREEN-NO-VI", "low", f"screen {screen!r}: add its Vietnamese name in "
+                                    "`screen_names` so the Vietnamese page shows it beside the original",
+                                    path=CHECKLIST_JSON))
+    for case in data["cases"]:
+        if not case_screens(case):
+            findings.append(Finding("EVIDENCE-CASE-NO-SCREEN", "low", f"{case['id']}: no screens; add `screens` (and "
+                                    "`screen` per step) so the checklist and report can filter by screen",
+                                    path=CHECKLIST_JSON))
+        for field in ("purpose", "notes", "preconditions"):
+            if _long_texts(case.get(field)):
+                findings.append(Finding("EVIDENCE-TEXT-LONG", "low", f"{case['id']}.{field}: a paragraph or a long "
+                                        "item; write it as a list, one fact per item", path=CHECKLIST_JSON))
+    return findings
+
+
 def case_folder_name(case: dict[str, Any]) -> str:
     return f"{case['id']}_{case['slug']}"
 
@@ -288,6 +419,97 @@ def text_html(value: Any) -> str:
     if isinstance(value, str):
         return esc(value)
     return "".join(f'<span class="{language}">{esc(value.get(language, ""))}</span>' for language in LANGUAGES)
+
+
+def lead_html(value: Any) -> str:
+    """The summary under a page title: a short line, or a bulleted list."""
+    if not value:
+        return ""
+    if isinstance(value, list):
+        return '<ul class="lead lead-list">' + "".join(f"<li>{text_html(item)}</li>" for item in value) + "</ul>"
+    return f'<p class="lead">{text_html(value)}</p>'
+
+
+def text_block_html(value: Any) -> str:
+    """A text as a paragraph, or a list of texts as a bulleted list."""
+    if isinstance(value, list):
+        return '<ul class="cl-list">' + "".join(f"<li>{text_html(item)}</li>" for item in value) + "</ul>"
+    return text_html(value)
+
+
+NON_LATIN_NAME = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+
+
+def screen_html(name: str, names: dict[str, Any]) -> str:
+    """The screen name as on screen, then its translation in the page language (vi, en); none in Japanese."""
+    translations = names.get(name) if isinstance(names.get(name), dict) else {}
+    return esc(name) + "".join(f'<span class="{language} tr"> ({esc(translations[language])})</span>'
+                               for language in TRANSLATED_LANGUAGES if translations.get(language))
+
+
+def screen_search_text(name: str, names: dict[str, Any]) -> str:
+    """What a filter's search box matches for a screen: the name and every translation."""
+    translations = names.get(name) if isinstance(names.get(name), dict) else {}
+    return " ".join([name] + [translations[language] for language in TRANSLATED_LANGUAGES if translations.get(language)]).lower()
+
+
+def labels_html(labels: dict[str, Any], names: dict[str, Any]) -> str:
+    """Kind, screens and tags of a case as small labels under its title."""
+    parts = []
+    if labels["kind"]:
+        parts.append(f'<span class="lbl kind">{label_html("kind_" + labels["kind"])}</span>')
+    parts += [f'<span class="lbl screen"><b>{label_html("screen")}</b>{screen_html(screen, names)}</span>'
+              for screen in labels["screens"]]
+    parts += [f'<span class="lbl tag">#{esc(tag)}</span>' for tag in labels["tags"]]
+    return f'<div class="labels">{"".join(parts)}</div>' if parts else ""
+
+
+def filter_group_html(group: str, title_key: str, options: list[tuple[str, ...]]) -> str:
+    """One filter as a dropdown: a box to type in narrows the options, each option is a checkbox with its count
+    (filled by the script). Several options of one filter combine with OR."""
+    if not options:
+        return ""
+    checks = "".join(f'<label class="fopt" data-option-text="{esc(search[0] if search else value.lower())}">'
+                     f'<input type="checkbox" class="fcheck" data-filter="{group}" data-value="{esc(value)}">'
+                     f'<span class="ftext">{label}</span><span class="fcount"></span></label>'
+                     for value, label, *search in options)
+    return (f'<details class="fdrop" data-drop="{group}"><summary><span class="flabel">{label_html(title_key)}</span>'
+            f'<span class="fvalue" data-filter-summary="{group}"></span></summary><div class="fpanel">'
+            f'<input type="search" class="fsearch" data-option-search="{group}" placeholder="…" '
+            f'aria-label="{group}"><div class="foptions">{checks}</div></div></details>')
+
+
+def filters_html(all_labels: list[dict[str, Any]], result_options: list[tuple[str, str]],
+                 names: dict[str, Any], progress: bool = False) -> str:
+    """Filter block: one dropdown each for result, tick progress (checklist), screen, kind and tag, laid out in a
+    grid that wraps with the width; the count of matching cases and a clear button below."""
+    def distinct(key: str) -> list[str]:
+        seen: list[str] = []
+        for labels in all_labels:
+            values = labels[key] if isinstance(labels[key], list) else [labels[key]]
+            seen += [value for value in values if value and value not in seen]
+        return seen
+
+    kinds = [kind for kind in CASE_KINDS if kind in distinct("kind")]
+    groups = [
+        filter_group_html("result", "result", result_options),
+        filter_group_html("progress", "progress", [("none", label_html("progress_none")),
+                                                    ("partial", label_html("progress_partial")),
+                                                    ("all", label_html("progress_all"))]) if progress else "",
+        filter_group_html("screen", "screen", [(screen, screen_html(screen, names), screen_search_text(screen, names))
+                                                for screen in distinct("screens")]),
+        filter_group_html("kind", "kind", [(kind, label_html("kind_" + kind)) for kind in kinds]),
+        filter_group_html("tag", "tags", [(tag, f"#{esc(tag)}") for tag in distinct("tags")]),
+    ]
+    return filter_panel_html(groups)
+
+
+def filter_panel_html(groups: list[str]) -> str:
+    """The folding filter block shared by checklist, report and plan: dropdowns in a wrapping grid, count, clear."""
+    return (f'<details class="filters" id="filters" open><summary><span class="ftitle">{label_html("filters")}</span>'
+            f'<span id="filterCount"></span></summary><div class="fgrid">{"".join(groups)}</div>'
+            f'<div class="ffoot"><button type="button" class="fclear" id="filterClear">{label_html("clear_filters")}'
+            f'</button></div></details>')
 
 
 def heading_html(task: str, title: Any) -> str:
@@ -350,13 +572,15 @@ def render_checklist(data: dict[str, Any]) -> str:
     pages = case_pages(cases, page_size)
     menu_items = []
     blocks = []
+    all_labels = [case_labels(case) for case in cases]
+    names = data.get("screen_names") or {}
     for number, (case, page) in enumerate(zip(cases, pages), start=1):
         case_id = case["id"]
         menu_items.append(
             f'<li data-page="{page}"><a href="#case-{esc(case_id)}" data-case-link="{esc(case_id)}" title="{esc(case_id)}">'
             f'<i class="dot" data-dot="{esc(case_id)}"></i><span class="mnum">{number:02d}</span>'
             f'<span>{text_html(case["title"])}</span></a></li>')
-        blocks.append(_checklist_case_html(case, page, number))
+        blocks.append(_checklist_case_html(case, page, number, names))
     step_count = sum(len(case["steps"]) for case in cases)
     intro = []
     if data.get("preparation"):
@@ -365,7 +589,7 @@ def render_checklist(data: dict[str, Any]) -> str:
                      f'</summary><div class="ibody"><div class="prose"><ol>{items}</ol></div></div></details>')
     if data.get("rules"):
         intro.append(f'<details class="item depth-1" open><summary><span class="ititle">{label_html("rules")}</span>'
-                     f'</summary><div class="ibody"><div class="prose"><p>{text_html(data["rules"])}</p></div></div></details>')
+                     f'</summary><div class="ibody"><div class="prose">{text_block_html(data["rules"])}</div></div></details>')
     stats = _checklist_stats_html(len(cases), step_count)
     body = f"""<aside class="side" id="side">
   <div class="side-head"><span class="eyebrow">{esc(task)} · {label_html("checklist")}</span><b>{text_html(data["title"])}</b></div>
@@ -378,19 +602,20 @@ def render_checklist(data: dict[str, Any]) -> str:
   <header class="hero">
     <div class="hero-top"><span class="eyebrow">{esc(task)} · {label_html("checklist")}</span>{_source_chips(data.get("source"))}</div>
     <h1>{heading_html(task, data["title"])}</h1>
-    {f'<p class="lead">{text_html(data["summary"])}</p>' if data.get("summary") else ""}
+    {lead_html(data.get("summary"))}
     <div class="stats stats-5">{stats}</div>
     {_environment_html(data.get("environment"), data.get("source"))}
   </header>
   {"".join(intro)}
+  {filters_html(all_labels, [("OK", "OK"), ("NG", "NG"), ("untested", label_html("untested"))], names, progress=True)}
   <div class="page-totals" id="pageTotals"></div>
   {pager_html()}
   {"".join(blocks)}
   {pager_html()}
 </main>"""
     data_json = json.dumps({"task": task, "page_size": page_size, "cases": [
-        {"id": case["id"], "page": page, "steps": len(case["steps"])} for case, page in zip(cases, pages)]},
-        ensure_ascii=False).replace("</", "<\\/")
+        {"id": case["id"], "page": page, "steps": len(case["steps"]), **labels}
+        for case, page, labels in zip(cases, pages, all_labels)]}, ensure_ascii=False).replace("</", "<\\/")
     # The full checklist travels with its page: task-spec keeps no JSON file next to it (`spec source` reads it back).
     source = json.dumps(data, ensure_ascii=False, indent=1).replace("</", "<\\/")
     body += f'\n<script type="application/json" id="checklist-source">{source}</script>'
@@ -429,7 +654,7 @@ def _environment_html(environment: Any, source: Any) -> str:
     return f'<div class="env">{"".join(rows)}</div>' if rows else ""
 
 
-def _checklist_case_html(case: dict[str, Any], page: int, number: int) -> str:
+def _checklist_case_html(case: dict[str, Any], page: int, number: int, names: dict[str, Any]) -> str:
     """One case card: purpose, evidence folder, preconditions and test data side by side, steps, result."""
     case_id = case["id"]
     panels = []
@@ -445,18 +670,19 @@ def _checklist_case_html(case: dict[str, Any], page: int, number: int) -> str:
         expected = text_html(step.get("expected"))
         if step.get("expected_block"):
             expected += f"<pre>{esc(step['expected_block'])}</pre>"
+        screen = f'<span class="stag">{screen_html(step["screen"], names)}</span>' if step.get("screen") else ""
         step_rows.append(
             f'<tr data-step-row><td class="n"><label><input type="checkbox" data-step="{esc(case_id)}-s{step_number}">'
-            f'<span>{step_number:02d}</span></label></td><td>{text_html(step["action"])}</td>'
+            f'<span>{step_number:02d}</span></label></td><td>{screen}{text_html(step["action"])}</td>'
             f'<td>{text_html(step.get("data"))}</td><td class="exp">{expected}</td></tr>')
-    parts = [f'<div class="case-meta"><span class="chip">{label_html("evidence_folder")}: '
+    parts = [labels_html(case_labels(case), names), f'<div class="case-meta"><span class="chip">{label_html("evidence_folder")}: '
              f'<code>{esc(case_folder_name(case))}/</code></span></div>']
     if panels:
         parts.append(f'<div class="cl-grid">{"".join(panels)}</div>')
     parts.append(f'<div class="table-wrap"><table class="grid-table steps"><tr><th>Step</th><th>{label_html("action")}</th>'
                  f'<th>{label_html("data")}</th><th>{label_html("expected")}</th></tr>{"".join(step_rows)}</table></div>')
     if case.get("notes"):
-        parts.append(f'<div class="note">{text_html(case["notes"])}</div>')
+        parts.append(f'<div class="note">{text_block_html(case["notes"])}</div>')
     parts.append(
         f'<div class="res"><span class="res-label">{label_html("result")}</span>'
         f'<label class="toggle ok"><input type="checkbox" data-result="{esc(case_id)}" value="OK"><span>OK</span></label>'
@@ -666,9 +892,33 @@ def collect_case(task_dir: Path, folder: Path, case: dict[str, Any] | None, find
         findings.append(Finding("EVIDENCE-IMAGE-UNREFERENCED", "low",
                                 f"{case_id}: {len(unreferenced)} screenshot(s) not mentioned in the summary: "
                                 f"{', '.join(unreferenced[:5])}", path=entry["summary_file"]))
+    findings += summary_prose_findings(entry["summary_file"], body)
     entry["result"] = result
     entry["reason"] = _case_reason(result, fields, entry["steps"], entry["conclusion"])
     return entry
+
+
+LIST_OR_TABLE_LINE = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|\||#|>|```)")
+
+
+def summary_prose_findings(summary_file: str, body: str) -> list[Finding]:
+    """One finding per summary section that has a long line outside lists, tables and code (E2E-013)."""
+    findings = []
+    for title, text in split_sections(body):
+        in_code = False
+        longest = 0
+        for line in text.splitlines():
+            if line.strip().startswith("```"):
+                in_code = not in_code
+                continue
+            if not in_code and line.strip() and not LIST_OR_TABLE_LINE.match(line) and is_wall_of_text(line):
+                longest = max(longest, len(line.strip()))
+        if longest:
+            section = title or "(before the first section)"
+            findings.append(Finding("EVIDENCE-SUMMARY-PROSE", "low",
+                                    f"{summary_file}: section {section!r} has a paragraph ({longest} characters or "
+                                    "several sentences); write it as a list, one fact per item", path=summary_file))
+    return findings
 
 
 def _case_id_of_unlisted_folder(folder: Path) -> str:
@@ -755,6 +1005,20 @@ def _inline_markdown(text: str) -> str:
     return re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", r'<a href="\2">\1</a>', escaped)
 
 
+CHECK_ITEM = re.compile(r"^\[([ xX])\]\s+(.*)$")
+
+
+def _list_item_html(text: str) -> str:
+    """A list item; `[x] done` / `[ ] open` become read-only check items (checklist style)."""
+    check = CHECK_ITEM.match(text)
+    if not check:
+        return f"<li>{_inline_markdown(text)}</li>"
+    if check.group(1).strip():
+        return (f'<li class="check done"><input type="checkbox" disabled checked aria-label="done"> '
+                f'{_inline_markdown(check.group(2))}</li>')
+    return f'<li class="check"><input type="checkbox" disabled aria-label="open"> {_inline_markdown(check.group(2))}</li>'
+
+
 def _list_html(lines: list[str]) -> str:
     """A Markdown list with nesting by indentation (`  - child` under `- parent`); continuation lines join their item."""
     entries: list[tuple[int, bool, str]] = []  # (indent, ordered, text)
@@ -777,7 +1041,7 @@ def _list_html(lines: list[str]) -> str:
                 nested, position = build(position, entries[position][0])
                 items[-1] = items[-1][:-len("</li>")] + nested + "</li>"
                 continue
-            items.append(f"<li>{_inline_markdown(entries[position][2])}</li>")
+            items.append(_list_item_html(entries[position][2]))
             position += 1
         tag = "ol" if ordered else "ul"
         return f"<{tag}>{''.join(items)}</{tag}>", position
@@ -791,7 +1055,7 @@ def _list_html(lines: list[str]) -> str:
 
 
 def markdown_html(text: str) -> str:
-    """Headings, tables, lists, code fences, bold, inline code and links: what case summaries use."""
+    """Headings, tables, lists and check items, `>` callouts, code fences, bold, inline code and links."""
     output: list[str] = []
     lines = text.splitlines()
     index = 0
@@ -819,6 +1083,14 @@ def markdown_html(text: str) -> str:
                 body = "".join("<tr>" + "".join(f"<td>{_inline_markdown(cell)}</td>" for cell in row) + "</tr>"
                                for row in rows[1:])
                 output.append(f'<table class="md"><tr>{head}</tr>{body}</table>')
+            continue
+        if stripped.startswith(">"):
+            quoted: list[str] = []
+            while index < len(lines) and lines[index].strip().startswith(">"):
+                quoted.append(lines[index].strip()[1:].strip())
+                index += 1
+            paragraphs = "".join(f"<p>{_inline_markdown(text)}</p>" for text in quoted if text)
+            output.append(f'<blockquote class="callout">{paragraphs}</blockquote>')
             continue
         heading = re.match(r"^(#{1,4})\s+(.*)$", stripped)
         if heading:
@@ -877,7 +1149,7 @@ def _overview_html(entries: list[dict[str, Any]]) -> str:
         group = [entry for entry in entries if entry["result"] == result]
         if not group:
             continue
-        rows.append(f'<tr class="group r-{result.lower()}"><th colspan="5">{_result_pill(result)} '
+        rows.append(f'<tr class="group r-{result.lower()}" data-group><th colspan="5">{_result_pill(result)} '
                     f'<span class="muted">{len(group)} {label_html("cases")}</span></th></tr>')
         for entry in group:
             case = entry["case"]
@@ -886,7 +1158,7 @@ def _overview_html(entries: list[dict[str, Any]]) -> str:
             passed = sum(1 for step in steps.values() if step["status"] == STEP_PASS)
             total = len(case["steps"]) if case else len(steps)
             rows.append(
-                f'<tr class="row"><td class="nowrap c-id"><span class="cid">{esc(entry["id"])}</span></td>'
+                f'<tr class="row" data-case="{esc(entry["id"])}"><td class="nowrap c-id"><span class="cid">{esc(entry["id"])}</span></td>'
                 f'<td class="c-title">{title}</td><td class="nowrap num c-steps">{passed} / {total}</td>'
                 f'<td class="c-reason">{_inline_markdown(entry["reason"]) or "—"}</td>'
                 f'<td class="nowrap c-links">{_case_links(entry)}</td></tr>')
@@ -910,19 +1182,27 @@ def _images_for_step(number: int, images: list[str]) -> list[str]:
     return matched
 
 
+def image_key(folder: str, name: str) -> str:
+    return f"{folder}/{name}"
+
+
 def _figures_html(folder: str, names: list[str]) -> str:
+    """Screenshots by key: the page embeds each image once (base64) and the script fills the <img> when shown."""
     figures = "".join(
-        f'<figure><a href="{file_href(folder, name)}" target="_blank"><img loading="lazy" src="{file_href(folder, name)}" '
-        f'alt="{esc(name)}"></a><figcaption>{esc(name)}</figcaption></figure>' for name in names)
+        f'<figure><button type="button" class="shot" data-zoom="{esc(image_key(folder, name))}">'
+        f'<img data-img="{esc(image_key(folder, name))}" alt="{esc(name)}"></button>'
+        f'<figcaption>{esc(name)}</figcaption></figure>' for name in names)
     return f'<div class="shots">{figures}</div>' if figures else ""
 
 
 def _step_block_html(number: int, step: dict[str, Any] | None, recorded: dict[str, Any] | None, images: list[str],
-                     folder: str) -> str:
+                     folder: str, names: dict[str, Any]) -> str:
     """One step card: ticked box from the recorded result, action / data / expected, what was seen, its screenshots."""
     status = recorded["status"] if recorded else STEP_NOT_RUN
     checked = " checked" if status == STEP_PASS else ""
     rows = []
+    if step and step.get("screen"):
+        rows.append((label_html("screen"), screen_html(step["screen"], names)))
     action = text_html(step["action"]) if step else _inline_markdown(recorded["action"] if recorded else "")
     rows.append((label_html("action"), action))
     if step and step.get("data"):
@@ -953,7 +1233,8 @@ def _case_panels_html(case: dict[str, Any]) -> str:
     return f'<div class="cl-grid">{"".join(panels)}</div>' if panels else ""
 
 
-def _report_case_html(entry: dict[str, Any], page: int, number: int, case_findings: list[Finding]) -> str:
+def _report_case_html(entry: dict[str, Any], page: int, number: int, case_findings: list[Finding],
+                      names: dict[str, Any]) -> str:
     """One case card: result, reason and conclusion, preconditions and data, a card per step with its screenshots."""
     case = entry["case"]
     result = entry["result"]
@@ -962,7 +1243,8 @@ def _report_case_html(entry: dict[str, Any], page: int, number: int, case_findin
     fields = entry["fields"]
     chips = [f'<span class="chip">{label_html(key)}: {esc(fields[key])}</span>'
              for key in ("environment", "tested_at", "tester") if fields.get(key)]
-    parts = [f'<div class="case-meta">{"".join(chips)}<span class="links">{_case_links(entry)}</span></div>']
+    parts = [labels_html(case_labels(case), names),
+             f'<div class="case-meta">{"".join(chips)}<span class="links">{_case_links(entry)}</span></div>']
     if entry["reason"] and result != RESULT_OK:
         parts.append(f'<div class="reason r-{result.lower()}"><b>{label_html("reason")}</b>'
                      f'<span>{_inline_markdown(entry["reason"])}</span></div>')
@@ -980,7 +1262,7 @@ def _report_case_html(entry: dict[str, Any], page: int, number: int, case_findin
         images = named + [name for name in _images_for_step(step_number, entry["images"]) if name not in named]
         shown.update(images)
         step = case["steps"][step_number - 1] if case else None
-        step_blocks.append(_step_block_html(step_number, step, recorded, images, folder))
+        step_blocks.append(_step_block_html(step_number, step, recorded, images, folder, names))
     parts.append(f'<h4 class="rp-h">{label_html("steps")}</h4><div class="rp-steps">{"".join(step_blocks)}</div>')
     other_images = [name for name in entry["images"] if name not in shown]
     if other_images:
@@ -1021,7 +1303,7 @@ def _report_stats_html(counts: dict[str, int]) -> str:
 
 
 def render_task_report(task_dir: Path, checklist: dict[str, Any] | None, entries: list[dict[str, Any]],
-                       unlisted: list[dict[str, Any]], findings: list[Finding]) -> str:
+                       unlisted: list[dict[str, Any]], findings: list[Finding], images: dict[str, str] | None = None) -> str:
     """report.html in the plan / checklist look: verdict and stats, every case OK/NG with its reason and links,
     then a card per case with its steps, observations and screenshots. The only report file of a task."""
     task = checklist["task"] if checklist else task_dir.name
@@ -1035,12 +1317,14 @@ def render_task_report(task_dir: Path, checklist: dict[str, Any] | None, entries
         findings_by_folder.setdefault((finding.path or "").split("/", 1)[0], []).append(finding)
     menu = []
     blocks = []
+    all_labels = [case_labels(entry["case"]) for entry in entries]
+    names = (checklist or {}).get("screen_names") or {}
     for number, (entry, page) in enumerate(zip(entries, pages), start=1):
         case_title = text_html(entry["case"]["title"]) if entry["case"] else esc(entry["folder"])
         menu.append(f'<li data-page="{page}"><a href="#case-{esc(entry["id"])}" data-case-link="{esc(entry["id"])}" '
                     f'title="{esc(entry["id"])}"><i class="dot r-{entry["result"].lower()}"></i><span class="mnum">'
                     f'{number:02d}</span><span>{case_title}</span></a></li>')
-        blocks.append(_report_case_html(entry, page, number, findings_by_folder.get(entry["folder"], [])))
+        blocks.append(_report_case_html(entry, page, number, findings_by_folder.get(entry["folder"], []), names))
     task_notes = "".join(f'<div class="note">{esc(finding.message)}</div>' for finding in findings if not finding.path)
     links = [f'<a href="{CHECKLIST_HTML}" target="_blank">{CHECKLIST_HTML}</a>'] if (task_dir / CHECKLIST_HTML).is_file() else []
     environment = next((entry["fields"]["environment"] for entry in entries if entry["fields"].get("environment")), "")
@@ -1063,6 +1347,7 @@ def render_task_report(task_dir: Path, checklist: dict[str, Any] | None, entries
     <div class="hero-links">{"".join(links)}<span class="muted">{label_html("generated")} {esc(utc_now_iso())}</span></div>
   </header>
   {task_notes}
+  {filters_html(all_labels, [(result, result.replace("_", " ")) for result in RESULT_ORDER], names)}
   {_overview_html(entries)}
   <h2 class="rp-section">{label_html("case_details")}</h2>
   <div class="page-totals" id="pageTotals"></div>
@@ -1070,10 +1355,12 @@ def render_task_report(task_dir: Path, checklist: dict[str, Any] | None, entries
   {"".join(blocks)}
   {pager_html()}
   {_unlisted_html(unlisted)}
-</main>"""
+</main>
+<dialog class="lightbox" id="lightbox"><figure><img alt=""><figcaption></figcaption></figure></dialog>
+<script type="application/json" id="evidence-images">{json.dumps(images or {}, ensure_ascii=False)}</script>"""
     data_json = json.dumps({"task": task, "page_size": page_size, "cases": [
-        {"id": entry["id"], "page": page, "result": entry["result"]} for entry, page in zip(entries, pages)]},
-        ensure_ascii=False).replace("</", "<\\/")
+        {"id": entry["id"], "page": page, "result": entry["result"], **labels}
+        for entry, page, labels in zip(entries, pages, all_labels)]}, ensure_ascii=False).replace("</", "<\\/")
     return page_shell(f"{task} Report", body, REPORT_SCRIPT, data_json,
                       extra_style=PLAN_STYLE + CHECKLIST_STYLE + REPORT_STYLE)
 
@@ -1128,11 +1415,13 @@ def cmd_checklist(args: argparse.Namespace) -> int:
     case_count = len(data["cases"])
     step_count = sum(len(case["steps"]) for case in data["cases"])
     page_count = max(case_pages(data["cases"], data.get("page_size", DEFAULT_PAGE_SIZE)) or [1])
+    findings = checklist_findings(data)
     lines = [f"checklist: {task_dir / CHECKLIST_HTML}",
              f"cases: {case_count}, steps: {step_count}, pages: {page_count}",
-             f"case folders created: {len(created)}" + _first_names(created)]
+             f"case folders created: {len(created)}" + _first_names(created)] + format_findings(findings)
     result = CheckResult(check_id=args.check_id, tool="devskills.evidence", execution_status=EXEC_COMPLETED,
-                         gate_result=GATE_PASS, summary=f"{case_count} case(s), {step_count} step(s)",
+                         gate_result=GATE_WARN if findings else GATE_PASS, findings=findings,
+                         summary=f"{case_count} case(s), {step_count} step(s)",
                          details={"task_dir": str(task_dir), "cases": case_count, "steps": step_count,
                                   "pages": page_count, "created_folders": created},
                          evidence_refs=[str(task_dir / CHECKLIST_HTML)])
@@ -1141,11 +1430,34 @@ def cmd_checklist(args: argparse.Namespace) -> int:
 
 
 
+def embed_task_images(task_dir: Path, entries: list[dict[str, Any]], max_width: int) -> tuple[dict[str, str], dict[str, int]]:
+    """Every screenshot of the task's cases as a data URI by key, with sizes before and after."""
+    images: dict[str, str] = {}
+    sizes = {"count": 0, "original": 0, "embedded": 0, "resized": 0}
+    for entry in entries:
+        for name in entry["images"]:
+            embedded = embed_image(task_dir / entry["folder"] / name, max_width=max_width)
+            images[image_key(entry["folder"], name)] = embedded.data_uri
+            sizes["count"] += 1
+            sizes["original"] += embedded.original_bytes
+            sizes["embedded"] += embedded.embedded_bytes
+            sizes["resized"] += int(embedded.resized)
+    return images, sizes
+
+
+def _size_text(byte_count: int) -> str:
+    return f"{byte_count / 1_048_576:.1f} MB" if byte_count >= 1_048_576 else f"{byte_count / 1024:.0f} KB"
+
+
 def cmd_report(args: argparse.Namespace) -> int:
     """Write <task>/report.html for one task (--task) or for every task under the evidence root."""
     repo_root, root = _repo_and_root(args)
     if not root.is_dir():
         raise UsageError(f"evidence root {root} does not exist (run `evidence init --task <id>` first)")
+    max_width = DEFAULT_MAX_WIDTH if args.image_max_width is None else args.image_max_width
+    if max_width < 0:
+        raise UsageError("--image-max-width must be 0 (keep the size) or a width in pixels")
+    resize_note = "" if pillow_available() else "; Pillow is not installed, so images keep their size (pip install pillow)"
     task_dirs = ([task_dir_for(root, args.task)] if args.task
                  else sorted(path for path in root.iterdir() if path.is_dir() and not path.name.startswith(".")))
     all_findings: list[Finding] = []
@@ -1156,7 +1468,8 @@ def cmd_report(args: argparse.Namespace) -> int:
             raise UsageError(f"task folder {task_dir} does not exist")
         checklist, entries, unlisted, findings = collect_task(task_dir)
         report_path = task_dir / TASK_REPORT_HTML
-        atomic_write_text(report_path, render_task_report(task_dir, checklist, entries, unlisted, findings))
+        images, sizes = embed_task_images(task_dir, entries, max_width)
+        atomic_write_text(report_path, render_task_report(task_dir, checklist, entries, unlisted, findings, images))
         counts = task_counts(entries)
         for key in totals:
             totals[key] += counts[key]
@@ -1166,6 +1479,9 @@ def cmd_report(args: argparse.Namespace) -> int:
         lines.append(f"{task_dir.name}: {_verdict(counts)}  OK {counts[RESULT_OK]} · NG {counts[RESULT_NG]} · "
                      f"PARTIAL {counts[RESULT_PARTIAL]} · BLOCKED {counts[RESULT_BLOCKED]} · NOT_RUN "
                      f"{counts[RESULT_NOT_RUN]} · images {counts['images']}  -> {report_path}")
+        if sizes["count"]:
+            lines.append(f"  images embedded: {sizes['count']} ({sizes['resized']} resized), "
+                         f"{_size_text(sizes['original'])} -> {_size_text(sizes['embedded'])}{resize_note}")
         for entry in entries:
             reason = f"  {entry['reason']}" if entry["reason"] and entry["result"] != RESULT_OK else ""
             lines.append(f"  {entry['result']:8} {entry['id']}{reason[:160]}")

@@ -389,7 +389,7 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
     knowledge_search.add_argument("--top", type=int, default=5, help="number of results (1-50)")
     knowledge_search.set_defaults(handler="devskills.knowledge:run")
 
-    evidence = commands.add_parser("evidence", help="E2E/manual test evidence by checklist: init, checklist, progress, report")
+    evidence = commands.add_parser("evidence", help="E2E/manual test evidence by checklist: init, checklist, frame, progress, report")
     evidence_actions = evidence.add_subparsers(dest="evidence_action", required=True, metavar="ACTION")
     evidence_init = evidence_actions.add_parser("init", help="create <root>/<task>/ and add the evidence root to .gitignore")
     evidence_checklist = evidence_actions.add_parser(
@@ -408,6 +408,18 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
     evidence_init.add_argument("--task", required=True, help="ticket or task id, one folder per task, e.g. no63_5")
     evidence_checklist.add_argument("--task", required=True, help="task folder whose checklist.json is rendered")
     evidence_report.add_argument("--task", help="report one task (default: every task under the root)")
+    evidence_report.add_argument("--image-max-width", type=int, metavar="PX",
+                                 help="screenshots are embedded in report.html; wider ones are scaled to PX with "
+                                      "Pillow (default 1280, 0 keeps the size)")
+    evidence_frame = evidence_actions.add_parser(
+        "frame", help="draw a step's red frames on a screenshot a developer took; the original goes to <case>/raw/")
+    _add_common(evidence_frame)
+    evidence_frame.add_argument("--image", required=True, help="the screenshot as given (PNG, JPEG or WebP)")
+    evidence_frame.add_argument("--output", required=True, help="framed step image, stepNN[a-z]_<what-is-shown>.png")
+    evidence_frame.add_argument("--targets", required=True, metavar="FILE",
+                                help="JSON list of {kind: area|title|value, rect: [x, y, w, h] in image pixels, label}")
+    evidence_frame.add_argument("--highlight-js", metavar="FILE", help="highlight.js to use (default: the skill's asset)")
+    evidence_frame.set_defaults(handler="devskills.evidence_frame:cmd_frame")
     evidence_progress = evidence_actions.add_parser(
         "progress", help="how far a run is: cases done per result, the case in progress, the last progress.md lines")
     _add_common(evidence_progress)

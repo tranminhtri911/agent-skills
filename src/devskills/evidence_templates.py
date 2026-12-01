@@ -9,6 +9,32 @@ from __future__ import annotations
 # Interface labels rendered server-side as <span class="vi|en|ja">; the case content comes from checklist.json.
 UI_LABELS: dict[str, dict[str, str]] = {
     "expand_all": {"vi": "Mở hết", "en": "Expand all", "ja": "すべて開く"},
+    "filters": {"vi": "Lọc", "en": "Filter", "ja": "絞り込み"},
+    "block_filter": {"vi": "Mục", "en": "Section", "ja": "セクション"},
+    "owner": {"vi": "Người phụ trách", "en": "Owner", "ja": "担当"},
+    "question_status": {"vi": "Câu hỏi confirm", "en": "Open questions", "ja": "確認事項"},
+    "status_open": {"vi": "Còn mở", "en": "Open", "ja": "未回答"},
+    "status_answered": {"vi": "Đã trả lời", "en": "Answered", "ja": "回答済み"},
+    "status_na": {"vi": "Không áp dụng", "en": "N/A", "ja": "対象外"},
+    "subtask_status": {"vi": "Sub task", "en": "Sub tasks", "ja": "サブタスク"},
+    "task_todo": {"vi": "Chưa làm", "en": "To do", "ja": "未着手"},
+    "task_done": {"vi": "Đã xong", "en": "Done", "ja": "完了"},
+    "clear_filters": {"vi": "Xoá lọc", "en": "Clear filters", "ja": "解除"},
+    "screen": {"vi": "Màn hình", "en": "Screen", "ja": "画面"},
+    "kind": {"vi": "Loại case", "en": "Case kind", "ja": "種別"},
+    "tags": {"vi": "Tag", "en": "Tags", "ja": "タグ"},
+    "progress": {"vi": "Tiến độ", "en": "Progress", "ja": "進捗"},
+    "progress_none": {"vi": "Chưa tick", "en": "Not started", "ja": "未着手"},
+    "progress_partial": {"vi": "Đang làm", "en": "In progress", "ja": "途中"},
+    "progress_all": {"vi": "Tick hết", "en": "All ticked", "ja": "全チェック"},
+    "kind_main": {"vi": "Luồng chính", "en": "Main path", "ja": "正常系"},
+    "kind_branch": {"vi": "Nhánh điều kiện", "en": "Rule branch", "ja": "条件分岐"},
+    "kind_switch": {"vi": "Đổi qua lại", "en": "Switching", "ja": "切替"},
+    "kind_create_edit": {"vi": "Tạo & sửa", "en": "Create & edit", "ja": "登録・編集"},
+    "kind_unaffected": {"vi": "Không ảnh hưởng", "en": "Unaffected", "ja": "影響なし"},
+    "kind_existing": {"vi": "Dữ liệu cũ", "en": "Existing data", "ja": "既存データ"},
+    "kind_output": {"vi": "Đầu ra", "en": "Outputs", "ja": "出力"},
+    "kind_error": {"vi": "Lỗi", "en": "Errors", "ja": "エラー"},
     "collapse_all": {"vi": "Thu gọn", "en": "Collapse all", "ja": "すべて閉じる"},
     "reset": {"vi": "Xoá tick", "en": "Reset ticks", "ja": "チェックをリセット"},
     "preparation": {"vi": "Chuẩn bị", "en": "Preparation", "ja": "事前準備"},
@@ -118,9 +144,9 @@ a{color:var(--accent)} code{background:var(--code);padding:0 5px;border-radius:4
 .search{width:100%;font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);margin:4px 0}
 .side-totals{font-size:12px;color:var(--muted);margin:4px 0 8px}
 .menu{list-style:none;margin:0;padding:0} .menu li a{display:block;padding:3px 6px;border-radius:6px;color:var(--ink);text-decoration:none;font-size:12.5px}
-.menu li a:hover,.menu li.current a{background:var(--code)} .menu li.hidden{display:none}
+.menu li a:hover,.menu li.current a{background:var(--code)} .menu li.hidden{display:none!important}
 .menu .page-head{font-size:11px;color:var(--muted);margin:8px 0 2px;text-transform:uppercase;letter-spacing:.04em;cursor:pointer}
-.main{margin-left:270px;padding:0 16px 40px;max-width:1240px} .main.wide{margin-left:0;margin:0 auto}
+.main{margin-left:270px;padding:0 16px 40px} .main.wide{margin-left:0}
 h1{font-size:19px;margin:8px 0 2px} h4{font-size:12.5px;margin:8px 0 2px;color:var(--muted)} .sub{color:var(--muted);margin:0 0 8px}
 .toolbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:10;border-bottom:1px solid var(--line)}
 .toolbar button,.pager button{font:inherit;font-size:12px;padding:3px 10px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;cursor:pointer}
@@ -188,29 +214,138 @@ var LANG_KEY = 'devskills-evidence-lang';
 var WORDS = {
   page: {vi: 'Trang', en: 'Page', ja: 'ページ'}, cases: {vi: 'case', en: 'cases', ja: 'ケース'},
   steps: {vi: 'step đã tick', en: 'steps ticked', ja: 'チェック済み手順'}, untested: {vi: 'chưa test', en: 'not tested', ja: '未実施'},
-  pageTotal: {vi: 'Tổng trang này', en: 'This page', ja: 'このページ'}, all: {vi: 'Tất cả', en: 'All', ja: '全体'}
+  pageTotal: {vi: 'Tổng trang này', en: 'This page', ja: 'このページ'}, all: {vi: 'Tất cả', en: 'All', ja: '全体'},
+  filters: {vi: 'Đang lọc', en: 'Filtered', ja: '絞り込み中'}, any: {vi: 'Tất cả', en: 'Any', ja: 'すべて'},
+  sections: {vi: 'mục', en: 'sections', ja: 'セクション'}
 };
 function store(key, value){ try { if (value === undefined) { return localStorage.getItem(key); } localStorage.setItem(key, value); } catch (e) { return null; } }
 function lang(){ return document.body.getAttribute('data-lang') || 'vi'; }
 function word(key){ return WORDS[key][lang()] || WORDS[key].en; }
 var pageCount = 1; DATA.cases.forEach(function(c){ if (c.page > pageCount) { pageCount = c.page; } });
 var currentPage = 1;
+// Filters: OR inside a group (two screens), AND across groups (screen and result); text search on top.
+var filters = {};
+var folded = {};
 function caseBlocks(){ return Array.prototype.slice.call(document.querySelectorAll('details.case')); }
-function showPage(page){
-  currentPage = Math.max(1, Math.min(pageCount, page));
-  caseBlocks().forEach(function(d){ d.style.display = (+d.getAttribute('data-page') === currentPage) ? '' : 'none'; });
-  document.querySelectorAll('.menu li[data-page]').forEach(function(li){ li.classList.toggle('current', +li.getAttribute('data-page') === currentPage); });
+function selected(group){ return filters[group] || []; }
+function searchNeedle(){ var input = document.getElementById('caseSearch'); return input ? input.value.trim().toLowerCase() : ''; }
+function filtering(){ return !!searchNeedle() || Object.keys(filters).some(function(group){ return selected(group).length > 0; }); }
+function valuesOf(c, group){
+  var own = (typeof caseValues === 'function') ? caseValues(c, group) : null;
+  if (own) { return own; }
+  if (group === 'screen') { return c.screens || []; }
+  if (group === 'tag') { return c.tags || c.tag || []; }
+  if (group === 'kind') { return c.kind ? [c.kind] : []; }
+  if (group === 'result') { return c.result ? [c.result] : []; }
+  var value = c[group];
+  return Array.isArray(value) ? value : (value ? [value] : []);
+}
+// Filters that also narrow the items inside a shown block (plan): an element marked data-filterable shows when it
+// matches every such filter, when one of its descendants does, or when an ancestor matches (its detail stays).
+function itemGroups(){ return (typeof ITEM_GROUPS !== 'undefined' && ITEM_GROUPS) || []; }
+function itemMatches(el){
+  return itemGroups().every(function(group){
+    var wanted = selected(group);
+    if (!wanted.length) { return true; }
+    var values = (el.getAttribute('data-f-' + group) || '').split('|').filter(Boolean);
+    return wanted.some(function(value){ return values.indexOf(value) >= 0; });
+  });
+}
+function applyItemFilters(){
+  var elements = Array.prototype.slice.call(document.querySelectorAll('[data-filterable]'));
+  elements.forEach(function(el){ el.classList.remove('f-hidden'); });
+  if (!itemGroups().some(function(group){ return selected(group).length > 0; })) { return; }
+  elements.slice().reverse().forEach(function(el){
+    var shown = itemMatches(el) || !!el.querySelector('[data-filterable]:not(.f-hidden)');
+    el.classList.toggle('f-hidden', !shown);
+    if (shown && el.tagName === 'DETAILS') { el.open = true; }
+  });
+  elements.forEach(function(el){ if (itemMatches(el)) { el.querySelectorAll('.f-hidden').forEach(function(child){ child.classList.remove('f-hidden'); }); } });
+}
+var textCache = {};
+function caseText(c){
+  if (!(c.id in textCache)) { var block = document.getElementById('case-' + c.id); textCache[c.id] = ((block ? block.textContent : '') + ' ' + c.id).toLowerCase(); }
+  return textCache[c.id];
+}
+function matches(c){
+  var needle = searchNeedle();
+  if (needle && caseText(c).indexOf(needle) < 0) { return false; }
+  return Object.keys(filters).every(function(group){
+    var wanted = selected(group);
+    if (!wanted.length) { return true; }
+    var values = valuesOf(c, group);
+    return wanted.some(function(value){ return values.indexOf(value) >= 0; });
+  });
+}
+function visibleCases(){ return filtering() ? DATA.cases.filter(matches) : DATA.cases.filter(function(c){ return c.page === currentPage; }); }
+function hideEmptyGroups(){
+  document.querySelectorAll('table').forEach(function(table){
+    var head = null, shown = 0;
+    function close(){ if (head) { head.style.display = shown ? '' : 'none'; } }
+    table.querySelectorAll('tr').forEach(function(row){
+      if (row.hasAttribute('data-group')) { close(); head = row; shown = 0; }
+      else if (row.hasAttribute('data-case') && row.style.display !== 'none') { shown += 1; }
+    });
+    close();
+  });
+}
+function render(){
+  var on = filtering();
+  document.body.classList.toggle('filtering', on);
+  var shown = {};
+  visibleCases().forEach(function(c){ shown[c.id] = true; });
+  caseBlocks().forEach(function(d){ d.style.display = shown[d.getAttribute('data-case')] ? '' : 'none'; });
+  document.querySelectorAll('.menu li[data-page]').forEach(function(li){
+    var link = li.querySelector('[data-case-link]');
+    var id = link ? link.getAttribute('data-case-link') : '';
+    li.classList.toggle('hidden', on && !shown[id]);
+    li.classList.toggle('current', !on && +li.getAttribute('data-page') === currentPage);
+    li.classList.toggle('folded', !!folded[+li.getAttribute('data-page')]);
+  });
+  var shownPages = {};
+  DATA.cases.forEach(function(c){ if (shown[c.id]) { shownPages[c.page] = true; } });
+  document.querySelectorAll('.menu li.sub[data-sub-page]').forEach(function(li){ li.classList.toggle('hidden', on && !shownPages[+li.getAttribute('data-sub-page')]); });
+  document.querySelectorAll('tr[data-case]').forEach(function(row){ row.style.display = (!on || shown[row.getAttribute('data-case')]) ? '' : 'none'; });
+  hideEmptyGroups();
+  applyItemFilters();
   document.querySelectorAll('[data-pager]').forEach(function(p){
-    p.classList.toggle('single', pageCount < 2);
+    p.classList.toggle('single', pageCount < 2 || on);
     p.querySelector('[data-page-label]').textContent = word('page') + ' ' + currentPage + ' / ' + pageCount;
   });
+  document.querySelectorAll('[data-filter]').forEach(function(box){
+    var group = box.getAttribute('data-filter'), value = box.getAttribute('data-value');
+    box.checked = selected(group).indexOf(value) >= 0;
+    var count = box.parentNode.querySelector('.fcount');
+    if (count) { count.textContent = DATA.cases.filter(function(c){ return valuesOf(c, group).indexOf(value) >= 0; }).length; }
+  });
+  document.querySelectorAll('[data-filter-summary]').forEach(function(label){
+    var group = label.getAttribute('data-filter-summary'), chosen = [];
+    document.querySelectorAll('[data-filter="' + group + '"]').forEach(function(box){ if (box.checked) { chosen.push(textInLang(box.parentNode.querySelector('.ftext'))); } });
+    label.textContent = chosen.length ? chosen.join(', ') : word('any');
+    label.closest('.fdrop').classList.toggle('active', chosen.length > 0);
+  });
+  var counter = document.getElementById('filterCount');
+  var noun = word((typeof COUNT_WORD !== 'undefined' && COUNT_WORD) || 'cases');
+  if (counter) { counter.textContent = on ? visibleCases().length + ' / ' + DATA.cases.length + ' ' + noun : DATA.cases.length + ' ' + noun; }
   refresh();
+  if (typeof loadImages === 'function') { loadImages(false); }
+}
+// Text of an element in the page language: spans of the other languages are left out.
+function textInLang(el){
+  var copy = el.cloneNode(true);
+  copy.querySelectorAll('.vi,.en,.ja').forEach(function(span){ if (!span.classList.contains(lang())) { span.remove(); } });
+  return copy.textContent.trim();
+}
+function showPage(page){
+  currentPage = Math.max(1, Math.min(pageCount, page));
+  render();
 }
 function setLang(code){
   document.body.setAttribute('data-lang', code); document.documentElement.setAttribute('lang', code);
   document.querySelectorAll('[data-set-lang]').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-set-lang') === code); });
   store(LANG_KEY, code); buildMenuHeads(); showPage(currentPage);
 }
+// Menu: one collapsible group per page; the caret folds the group, the label opens the page.
 function buildMenuHeads(){
   document.querySelectorAll('.menu .page-head').forEach(function(h){ h.remove(); });
   if (pageCount < 2) { return; }
@@ -219,14 +354,20 @@ function buildMenuHeads(){
     var page = +li.getAttribute('data-page');
     if (seen[page]) { return; }
     seen[page] = true;
-    var head = document.createElement('li'); head.className = 'page-head'; head.textContent = word('page') + ' ' + page;
-    head.addEventListener('click', function(){ showPage(page); });
+    var head = document.createElement('li'); head.className = 'page-head';
+    var toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'mtoggle';
+    toggle.setAttribute('aria-expanded', folded[page] ? 'false' : 'true'); toggle.setAttribute('aria-label', word('page') + ' ' + page);
+    toggle.addEventListener('click', function(){ folded[page] = !folded[page]; toggle.setAttribute('aria-expanded', folded[page] ? 'false' : 'true'); render(); });
+    var label = document.createElement('span'); label.textContent = word('page') + ' ' + page;
+    label.addEventListener('click', function(){ folded[page] = false; toggle.setAttribute('aria-expanded', 'true'); showPage(page); });
+    head.appendChild(toggle); head.appendChild(label);
     li.parentNode.insertBefore(head, li);
   });
 }
 function openCase(id){
   var block = document.getElementById('case-' + id);
   if (!block) { return; }
+  if (!filtering() || !matches({id: id, page: +block.getAttribute('data-page')})) { filters = {}; var input = document.getElementById('caseSearch'); if (input) { input.value = ''; } }
   showPage(+block.getAttribute('data-page')); block.open = true; block.scrollIntoView({block: 'start'});
   document.body.classList.remove('menu-open');
 }
@@ -240,10 +381,30 @@ if (collapseButton) { collapseButton.addEventListener('click', function(){ caseB
 var menuToggle = document.getElementById('menuToggle');
 if (menuToggle) { menuToggle.addEventListener('click', function(){ document.body.classList.toggle('menu-open'); }); }
 var search = document.getElementById('caseSearch');
-if (search) { search.addEventListener('input', function(){
-  var needle = search.value.trim().toLowerCase();
-  document.querySelectorAll('.menu li[data-page]').forEach(function(li){ li.classList.toggle('hidden', !!needle && li.textContent.toLowerCase().indexOf(needle) < 0); });
-}); }
+if (search) { search.addEventListener('input', function(){ render(); }); }
+document.querySelectorAll('[data-filter]').forEach(function(box){ box.addEventListener('change', function(){
+  var group = box.getAttribute('data-filter'), value = box.getAttribute('data-value');
+  var list = selected(group).filter(function(item){ return item !== value; });
+  if (box.checked) { list.push(value); }
+  filters[group] = list; render();
+}); });
+// Dropdowns: typing narrows the options; one dropdown open at a time; a click outside or Escape closes it.
+document.querySelectorAll('[data-option-search]').forEach(function(input){ input.addEventListener('input', function(){
+  var needle = input.value.trim().toLowerCase();
+  input.closest('.fdrop').querySelectorAll('.fopt').forEach(function(option){
+    option.classList.toggle('hidden', !!needle && (option.getAttribute('data-option-text') + ' ' + option.textContent.toLowerCase()).indexOf(needle) < 0);
+  });
+}); });
+var drops = Array.prototype.slice.call(document.querySelectorAll('details.fdrop'));
+drops.forEach(function(drop){ drop.addEventListener('toggle', function(){
+  if (!drop.open) { return; }
+  drops.forEach(function(other){ if (other !== drop) { other.open = false; } });
+  var input = drop.querySelector('.fsearch'); if (input) { input.focus(); }
+}); });
+document.addEventListener('click', function(ev){ drops.forEach(function(drop){ if (drop.open && !drop.contains(ev.target)) { drop.open = false; } }); });
+document.addEventListener('keydown', function(ev){ if (ev.key === 'Escape') { drops.forEach(function(drop){ if (drop.open) { drop.open = false; drop.querySelector('summary').focus(); } }); } });
+var clearButton = document.getElementById('filterClear');
+if (clearButton) { clearButton.addEventListener('click', function(){ filters = {}; if (search) { search.value = ''; } render(); }); }
 """
 
 _COMMON_START = r"""
@@ -273,6 +434,13 @@ function totalsFor(cases){
     if (s.result === 'OK') { t.ok += 1; } else if (s.result === 'NG') { t.ng += 1; } else { t.untested += 1; } });
   return t;
 }
+// Result and progress of a checklist case come from the tester's ticks, not from the data.
+function caseValues(c, group){
+  if (group !== 'result' && group !== 'progress') { return null; }
+  var s = caseStats(c.id);
+  if (group === 'result') { return [s.result || 'untested']; }
+  return [s.done === 0 ? 'none' : (s.done < s.total ? 'partial' : 'all')];
+}
 function totalsText(t){ return t.cases + ' ' + word('cases') + ' · ' + word('steps') + ' ' + t.done + '/' + t.steps + ' · OK ' + t.ok + ' · NG ' + t.ng + ' · ' + word('untested') + ' ' + t.untested; }
 function refresh(){
   DATA.cases.forEach(function(c){
@@ -282,10 +450,11 @@ function refresh(){
     var label = document.querySelector('[data-case-progress="' + c.id + '"]');
     if (label) { label.textContent = s.done + '/' + s.total + (s.result ? ' · ' + s.result : ''); }
   });
-  var onPage = DATA.cases.filter(function(c){ return c.page === currentPage; });
+  var onPage = visibleCases();
+  var scope = filtering() ? word('filters') : word('pageTotal') + ' (' + word('page') + ' ' + currentPage + ')';
   var pageTotals = document.getElementById('pageTotals');
-  if (pageTotals) { pageTotals.innerHTML = '<span><b>' + word('pageTotal') + ' (' + word('page') + ' ' + currentPage + '):</b> ' + totalsText(totalsFor(onPage)) + '</span>'
-    + (pageCount > 1 ? '<span><b>' + word('all') + ':</b> ' + totalsText(totalsFor(DATA.cases)) + '</span>' : ''); }
+  if (pageTotals) { pageTotals.innerHTML = '<span><b>' + scope + ':</b> ' + totalsText(totalsFor(onPage)) + '</span>'
+    + (pageCount > 1 || filtering() ? '<span><b>' + word('all') + ':</b> ' + totalsText(totalsFor(DATA.cases)) + '</span>' : ''); }
   var all = totalsFor(DATA.cases);
   document.getElementById('progress').textContent = 'Steps ' + all.done + '/' + all.steps + ' · OK ' + all.ok + ' · NG ' + all.ng;
   var side = document.getElementById('sideTotals'); if (side) { side.textContent = totalsText(all); }
@@ -295,13 +464,13 @@ function refresh(){
 document.querySelectorAll('[data-step]').forEach(function(box){
   var id = box.getAttribute('data-step'); box.checked = !!state.steps[id];
   box.closest('tr').classList.toggle('done', box.checked);
-  box.addEventListener('change', function(){ state.steps[id] = box.checked; box.closest('tr').classList.toggle('done', box.checked); save(); refresh(); });
+  box.addEventListener('change', function(){ state.steps[id] = box.checked; box.closest('tr').classList.toggle('done', box.checked); save(); render(); });
 });
 document.querySelectorAll('[data-result]').forEach(function(box){
   var id = box.getAttribute('data-result'); box.checked = state.result[id] === box.value;
   box.addEventListener('change', function(){
     document.querySelectorAll('[data-result="' + id + '"]').forEach(function(other){ if (other !== box) { other.checked = false; } });
-    state.result[id] = box.checked ? box.value : ''; save(); refresh();
+    state.result[id] = box.checked ? box.value : ''; save(); render();
   });
 });
 document.querySelectorAll('[data-memo]').forEach(function(input){
@@ -312,21 +481,44 @@ var resetButton = document.getElementById('resetChecks');
 if (resetButton) { resetButton.addEventListener('click', function(){
   state = {steps: {}, result: {}, memo: {}}; save();
   document.querySelectorAll('[data-step],[data-result]').forEach(function(b){ b.checked = false; var row = b.closest('tr'); if (row) { row.classList.remove('done'); } });
-  document.querySelectorAll('[data-memo]').forEach(function(i){ i.value = ''; }); refresh();
+  document.querySelectorAll('[data-memo]').forEach(function(i){ i.value = ''; }); render();
 }); }
 """ + _COMMON_START
 
 REPORT_SCRIPT = _COMMON_SCRIPT + r"""
 function refresh(){
   if (!DATA.cases.length) { return; }
-  var onPage = DATA.cases.filter(function(c){ return c.page === currentPage; });
+  var onPage = visibleCases();
   function count(list){ var t = {OK: 0, NG: 0, PARTIAL: 0, BLOCKED: 0, NOT_RUN: 0}; list.forEach(function(c){ t[c.result] = (t[c.result] || 0) + 1; }); return t; }
   function text(list){ var t = count(list); return list.length + ' ' + word('cases') + ' · OK ' + t.OK + ' · NG ' + t.NG + ' · PARTIAL ' + t.PARTIAL + ' · BLOCKED ' + t.BLOCKED + ' · NOT RUN ' + t.NOT_RUN; }
   var pageTotals = document.getElementById('pageTotals');
-  if (pageTotals) { pageTotals.innerHTML = '<span><b>' + word('pageTotal') + ' (' + word('page') + ' ' + currentPage + '):</b> ' + text(onPage) + '</span>'
-    + (pageCount > 1 ? '<span><b>' + word('all') + ':</b> ' + text(DATA.cases) + '</span>' : ''); }
+  var scope = filtering() ? word('filters') : word('pageTotal') + ' (' + word('page') + ' ' + currentPage + ')';
+  if (pageTotals) { pageTotals.innerHTML = '<span><b>' + scope + ':</b> ' + text(onPage) + '</span>'
+    + (pageCount > 1 || filtering() ? '<span><b>' + word('all') + ':</b> ' + text(DATA.cases) + '</span>' : ''); }
   var progress = document.getElementById('progress'); if (progress) { progress.textContent = text(DATA.cases); }
 }
+// Screenshots travel inside the page (base64); an <img> gets its data only when its case is shown and open.
+var IMAGES = (function(){ var el = document.getElementById('evidence-images'); try { return el ? JSON.parse(el.textContent) : {}; } catch (e) { return {}; } })();
+function loadImages(all){
+  document.querySelectorAll('img[data-img]').forEach(function(img){
+    if (img.getAttribute('src')) { return; }
+    var block = img.closest('details.case');
+    if (!all && block && (block.style.display === 'none' || !block.open)) { return; }
+    var uri = IMAGES[img.getAttribute('data-img')];
+    if (uri) { img.setAttribute('src', uri); }
+  });
+}
+caseBlocks().forEach(function(d){ d.addEventListener('toggle', function(){ if (d.open) { loadImages(false); } }); });
+window.addEventListener('beforeprint', function(){ loadImages(true); });
+var lightbox = document.getElementById('lightbox');
+document.querySelectorAll('[data-zoom]').forEach(function(button){ button.addEventListener('click', function(){
+  if (!lightbox || !lightbox.showModal) { return; }
+  var img = lightbox.querySelector('img');
+  img.setAttribute('src', IMAGES[button.getAttribute('data-zoom')] || ''); img.setAttribute('alt', button.getAttribute('data-zoom'));
+  lightbox.querySelector('figcaption').textContent = button.getAttribute('data-zoom');
+  lightbox.showModal();
+}); });
+if (lightbox) { lightbox.addEventListener('click', function(){ lightbox.close(); }); }
 """ + _COMMON_START
 
 
@@ -338,7 +530,7 @@ PLAN_STYLE = r"""
 --line:#1f2a3d;--code:#16213a;--new:#34d399;--new-bg:#0c2a20;--chg:#fbbf24;--chg-bg:#2b2110;--rm:#f87171;--rm-bg:#2d1414;--node:#16213a;
 --edge:#94a3b8}}
 body{font:15px/1.65 "IBM Plex Sans",-apple-system,"Hiragino Sans","Noto Sans JP","Segoe UI",Roboto,sans-serif}
-.main.plan{max-width:1120px;padding:0 28px 64px}
+.main.plan{padding:0 28px 64px}
 .side{width:280px;padding:16px 12px} .main{margin-left:280px}
 .side-head{display:flex;flex-direction:column;gap:4px;margin-bottom:10px} .side-head b{font-size:14px;line-height:1.4}
 .eyebrow{font:600 11px/1.2 ui-monospace,"JetBrains Mono",Menlo,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
@@ -358,12 +550,7 @@ text-decoration:none;color:var(--ink);transition:border-color .2s,transform .2s}
 .slabel{font-size:12px;color:var(--muted);font-weight:600} .svalue{font:700 24px/1.2 ui-monospace,"JetBrains Mono",Menlo,monospace}
 .snote{font-size:12px;color:var(--muted)}
 .hero-links{display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-size:13px}
-.stepper{display:flex;gap:6px;overflow-x:auto;padding:4px 0 10px;margin-bottom:6px;scrollbar-width:thin}
-.stepper-item{flex:none;display:flex;gap:6px;align-items:center;padding:6px 12px;border:1px solid var(--line);border-radius:999px;
 background:var(--card);color:var(--muted);font-size:13px;text-decoration:none;white-space:nowrap;min-height:32px}
-.stepper-item .snum{font:600 11px ui-monospace,Menlo,monospace}
-.stepper-item:hover{border-color:var(--accent);color:var(--ink)}
-.stepper-item.current{background:var(--accent);border-color:var(--accent);color:var(--card)}
 .case.block{background:var(--card);border:1px solid var(--line);border-left:1px solid var(--line);border-radius:16px;padding:0 22px 18px;margin:10px 0}
 .case.block>summary{display:flex;gap:12px;align-items:center;padding:16px 0 6px;list-style:none;cursor:pointer}
 .case.block>summary::before{content:none}
@@ -413,7 +600,14 @@ svg.flow .edge-label{font:11.5px -apple-system,sans-serif;fill:var(--muted)}
 .lg.k-decision::before{transform:skewX(-20deg)} .lg.k-data::before{border-top-width:3px} .lg.k-external::before{border-style:dashed}
 .flow-text{margin-top:8px;font-size:13px} .flow-text summary{cursor:pointer;color:var(--accent)}
 /* polish: quieter navigation, real code font, light nesting, wrapping step bar */
-.menu li.sub{display:none} .menu li.sub.on{display:block} body.show-all .menu li.sub{display:none}
+.menu li.sub{display:none} .menu li.sub.on:not(.closed),.menu li.sub.open{display:block} body.show-all .menu li.sub:not(.open){display:none}
+/* The fold caret sits at the end of a row, so numbers and nesting keep their place; only rows with sub items get one. */
+.menu li.has-sub{display:flex;align-items:center} .menu li.has-sub>a{flex:1;min-width:0}
+.mtoggle{flex:none;order:2;width:24px;height:24px;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer;font-size:11px;padding:0;opacity:.55}
+.mtoggle::before{content:"▸"} .mtoggle[aria-expanded="true"]::before{content:"▾"}
+.mtoggle:hover,.mtoggle:focus-visible,li:hover>.mtoggle{opacity:1;background:var(--code);color:var(--ink)}
+.menu .page-head{display:flex;align-items:center;gap:2px} .menu .page-head span{cursor:pointer;flex:1}
+body:not(.filtering) .menu li.folded{display:none}
 .menu li a,.menu li.sub a{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
 .menu li a{display:flex} .menu li a>span:not(.mnum){overflow:hidden;text-overflow:ellipsis}
 .menu li.sub a{border-left:2px solid var(--line);margin-left:16px;border-radius:0 6px 6px 0;padding-left:12px}
@@ -422,8 +616,6 @@ code,.prose code,.grid-table code,pre{font-family:ui-monospace,"SF Mono",SFMono-
 .prose code,.grid-table code{font-size:.86em;padding:1px 6px;border-radius:5px;background:var(--code);border:1px solid var(--line);
 color:var(--ink);white-space:normal;overflow-wrap:anywhere}
 .prose{font-size:14.5px;line-height:1.7} .prose li::marker{color:var(--muted)}
-.stepper{flex-wrap:wrap;overflow:visible;gap:6px 6px}
-.stepper-item{min-height:30px;padding:4px 11px;font-size:12.5px}
 details.item{border:1px solid var(--line);border-left:1px solid var(--line);border-radius:12px;background:var(--card);
 box-shadow:0 1px 2px rgba(15,23,42,.04)}
 details.item>summary{padding:12px 16px;font-size:15px}
@@ -438,7 +630,31 @@ details.item.depth-2:hover,details.item.depth-3:hover{border-left-color:var(--ac
 .inum{font-size:12px;color:var(--muted)} details.item.depth-1>summary .inum{color:var(--accent)}
 .case.block{padding:4px 26px 22px}
 .flow-figure{padding:16px}
-body.show-all details.case{display:block!important} body.show-all .pager{display:none}
+.lead-list{margin:0 0 14px 20px;padding:0} .lead-list li{margin:2px 0}
+/* Filters: shared by checklist, report and plan. */
+.filters{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:10px 0;display:flex;flex-direction:column;gap:8px}
+.filters>summary{cursor:pointer;display:flex;gap:10px;align-items:baseline;font-weight:600}
+.ftitle{font-size:14px} #filterCount{font-weight:400}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:10px}
+.fdrop{position:relative} .fdrop>summary{list-style:none;display:flex;flex-direction:column;gap:2px;min-height:44px;padding:6px 32px 6px 12px;
+border:1px solid var(--line);border-radius:10px;background:var(--bg);cursor:pointer;position:relative}
+.fdrop>summary::-webkit-details-marker{display:none}
+.fdrop>summary::after{content:"▾";position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--muted)}
+.fdrop[open]>summary,.fdrop>summary:hover{border-color:var(--accent)} .fdrop.active>summary{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--bg))}
+.fdrop>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.flabel{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.fvalue{font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fpanel{position:absolute;z-index:30;top:calc(100% + 4px);left:0;right:0;min-width:220px;background:var(--card);border:1px solid var(--line);
+border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:8px}
+.fsearch{width:100%;font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);margin-bottom:6px}
+.foptions{max-height:260px;overflow:auto} .fopt{display:flex;gap:8px;align-items:center;min-height:34px;padding:4px 8px;border-radius:6px;cursor:pointer}
+.fopt:hover{background:var(--code)} .fopt.hidden{display:none} .fopt .ftext{flex:1}
+.fcheck{width:16px;height:16px;accent-color:var(--accent)} .fcount{font-size:11.5px;color:var(--muted)}
+.ffoot{display:flex;justify-content:flex-end;margin-top:8px}
+.fclear{font:inherit;font-size:12.5px;min-height:32px;padding:4px 14px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.fclear:hover{border-color:var(--accent)}
+@media (max-width:800px){.fgrid{grid-template-columns:1fr}}
+body.show-all:not(.filtering) details.case{display:block!important} .f-hidden{display:none!important} body.show-all .pager{display:none}
 a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
 @media (max-width:1024px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:800px){.main{margin-left:0} .main.plan{padding:0 12px 48px} .hero{padding:16px} .hero h1{font-size:20px}
@@ -478,6 +694,8 @@ body[data-lang="ja"] [data-legend="task-done"]::after{content:"完了"}
 
 
 PLAN_SCRIPT = _COMMON_SCRIPT + r"""
+var ITEM_GROUPS = ['tag', 'status', 'owner', 'subtask'];
+var COUNT_WORD = 'sections';
 // One block per page and a numbered menu: no "Page N" headings in the menu.
 function buildMenuHeads(){ }
 function refresh(){
@@ -485,11 +703,11 @@ function refresh(){
   var progress = document.getElementById('progress');
   if (progress) { progress.textContent = all ? '' : word('page') + ' ' + currentPage + ' / ' + pageCount; }
   document.querySelectorAll('[data-sub-page]').forEach(function(li){ li.classList.toggle('on', !all && +li.getAttribute('data-sub-page') === currentPage); });
-  document.querySelectorAll('[data-step-page]').forEach(function(a){
-    var current = !all && +a.getAttribute('data-step-page') === currentPage;
-    a.classList.toggle('current', current);
-    if (current) { a.setAttribute('aria-current', 'page'); } else { a.removeAttribute('aria-current'); }
-  });
+  // The page switcher names the section it shows: "02 Flow hiện tại · 2 / 12".
+  var title = document.querySelector('[data-section-title="' + currentPage + '"]');
+  var label = (currentPage < 10 ? '0' : '') + currentPage + ' ' + (title ? textInLang(title) : '') + ' · ' + currentPage + ' / ' + pageCount;
+  document.querySelectorAll('[data-page-label]').forEach(function(el){ el.textContent = label; });
+  if (typeof syncSubToggles === 'function') { syncSubToggles(); }
 }
 function items(){ return Array.prototype.slice.call(document.querySelectorAll('details.item')); }
 function visible(el){ return document.body.classList.contains('show-all') || el.closest('details.case').style.display !== 'none'; }
@@ -507,6 +725,17 @@ document.querySelectorAll('[data-goto-page]').forEach(function(a){ a.addEventLis
 }); });
 document.querySelectorAll('a[data-open-sub]').forEach(function(a){ a.addEventListener('click', function(){
   var target = document.querySelector(a.getAttribute('href')); if (target) { target.open = true; }
+}); });
+function subsVisible(page){
+  var subs = document.querySelectorAll('.menu li.sub[data-sub-page="' + page + '"]');
+  return subs.length > 0 && Array.prototype.some.call(subs, function(li){ return li.classList.contains('open') || (li.classList.contains('on') && !li.classList.contains('closed')); });
+}
+function syncSubToggles(){ document.querySelectorAll('[data-toggle-sub]').forEach(function(b){ b.setAttribute('aria-expanded', subsVisible(b.getAttribute('data-toggle-sub')) ? 'true' : 'false'); }); }
+document.querySelectorAll('[data-toggle-sub]').forEach(function(button){ button.addEventListener('click', function(ev){
+  ev.preventDefault(); ev.stopPropagation();
+  var page = button.getAttribute('data-toggle-sub'), open = !subsVisible(page);
+  document.querySelectorAll('.menu li.sub[data-sub-page="' + page + '"]').forEach(function(li){ li.classList.toggle('open', open); li.classList.toggle('closed', !open); });
+  syncSubToggles();
 }); });
 var showAllButton = document.getElementById('showAll');
 if (showAllButton) { showAllButton.addEventListener('click', function(){
@@ -557,9 +786,19 @@ font-weight:700;color:var(--muted);background:var(--card)}
 .toggle.ng input:checked+span{background:var(--rm-bg);border-color:var(--rm);color:var(--rm)}
 .res .memo{flex:1;min-width:200px;padding:7px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
 .page-totals{border-radius:12px;padding:8px 14px}
+#filterCount{font-size:12.5px;color:var(--muted)} body.filtering .pager{display:none}
+.labels{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.lbl{font-size:12px;padding:1px 9px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.tr{color:var(--muted);font-weight:400} .lbl.kind{border-color:var(--accent);color:var(--accent)} .lbl.tag{color:var(--muted)} .lbl b{font-weight:600;color:var(--muted);margin-right:4px}
+.stag{display:inline-block;font-size:11.5px;padding:0 7px;margin:0 6px 2px 0;border-radius:6px;background:var(--code);color:var(--muted);white-space:nowrap}
+.cl-list{margin:4px 0 0 18px} .cl-list li{margin:2px 0}
+blockquote.callout{margin:8px 0;padding:8px 12px;border-left:4px solid var(--chg);border-radius:0 10px 10px 0;background:var(--chg-bg);color:var(--ink)}
+blockquote.callout p{margin:2px 0} li.check{list-style:none;margin-left:-18px} li.check input{margin-right:4px;accent-color:var(--accent)}
+li.check.done{color:var(--muted)}
 .dot.s-ok{background:var(--new)} .dot.s-ng{background:var(--rm)} .dot.s-part{background:var(--chg)}
 @media (max-width:1024px){.stats.stats-5{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:800px){.stats.stats-5{grid-template-columns:repeat(2,minmax(0,1fr))} .env-row{grid-template-columns:1fr}
+.fgrid{grid-template-columns:1fr}
 .grid-table.steps{min-width:640px}}
 """
 
@@ -608,7 +847,7 @@ white-space:pre-wrap;color:var(--ink)}
 .shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:10px}
 .shots figure{margin:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg);padding:0}
 .shots img{display:block;width:100%;height:150px;object-fit:cover;object-position:top;transition:transform .2s}
-.shots a:hover img{transform:scale(1.02)} .shots figcaption{font-size:11.5px;color:var(--muted);padding:6px 8px;
+.shots .shot:hover img{transform:scale(1.02)} .shots figcaption{font-size:11.5px;color:var(--muted);padding:6px 8px;
 overflow-wrap:anywhere;border-top:1px solid var(--line)}
 @media (max-width:1024px){.stats.stats-6{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:800px){.stats.stats-6{grid-template-columns:repeat(2,minmax(0,1fr))} .kv-row{grid-template-columns:1fr;gap:2px}
@@ -622,4 +861,9 @@ border-top:1px solid var(--line)}
 .rp-overview .c-steps{grid-column:2;grid-row:1}
 .rp-overview .c-title,.rp-overview .c-reason,.rp-overview .c-links{grid-column:1/-1}
 .rp-overview .c-reason{color:var(--muted)} .reason{flex-direction:column;gap:2px}}
+.shot{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in}
+.shot img{min-height:40px;background:var(--code)}
+.lightbox{max-width:96vw;max-height:96vh;padding:8px;border:0;border-radius:10px;background:var(--card);color:var(--ink)}
+.lightbox::backdrop{background:rgba(0,0,0,.75)} .lightbox img{display:block;max-width:100%;height:auto;cursor:zoom-out}
+.lightbox figcaption{font-size:12px;color:var(--muted);margin-top:4px}
 """

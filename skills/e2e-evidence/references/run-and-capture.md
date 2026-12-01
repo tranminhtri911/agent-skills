@@ -26,7 +26,9 @@ Logins: use the test account the user names or the project's seeded test user. N
 
 1. **The project's E2E suite** (Playwright Test, Cypress, Dusk, Selenium) — run it through test-safely `DS run-tests --profile integration_isolated ...`; configure its screenshot output into the case folders, or copy the produced screenshots there and rename them by step.
 2. **An agent-driven browser** — a browser tool of the host (Playwright MCP, built-in browser, Chrome extension), or a short Playwright script kept outside the repository (scratch directory), using an already installed Playwright and browser. Do not add a dependency to the project for this.
-3. **Manual run by the user** — the user does the steps and gives the screenshots; you map each to its step, rename it and verify it like any other.
+3. **Manual run** — someone else does the steps and takes the screenshots. Who took them decides what you may do:
+   - **a developer** (or the user working as one): frame, rename and report them as below;
+   - **a tester**: the screenshots are the tester's evidence. Never move, rename or draw on them; map each one to its step in the summary's step table (`Image` column, exact file name) and run `DS evidence report`. Unclear who took them → ask before touching a file.
 
 Do not install packages or browsers without the user's approval.
 
@@ -49,7 +51,11 @@ Before every step screenshot, draw red frames so the image says what it proves; 
 | `title` | frame | the label or heading of the value (`カレンダーメモ`, `合計(税込)`) |
 | `value` (default) | thick frame, light fill, numbered tag | each value the expected result names: one line of a memo, an amount, a status |
 
-- Take the targets from the step's expected result: every value it names gets a `value` frame, with its title. The tag `label` is the title and the expected value (`備品 = (1,100円)×1`), short enough to read.
+- Take the targets from the step's expected result: every value it names gets a `value` frame, with its title. The tag `label` is the title and the expected value, short enough to read.
+- Every step image has one `area` frame **with a caption** (`label`) saying what the step checks: `Bước 3 · Tổng tiền trên PDF (見積書PDF)`. The caption has no number; the value tags are numbered.
+- Captions and tags are written in the language of the person who asked for the run (Vietnamese prompt → Vietnamese), with the on-screen term in brackets so the reader finds it on the screen:
+  - area: `Bước 1 · Dòng thiết bị trong ghi chú lịch (カレンダーメモ)`
+  - value: `Tổng tiền (合計) = 3,300円`, `Thiết bị (備品) = (1,100円)×1`
 - A memo or other multi-line field: `line:` frames just the line of its value that contains the text, not the whole field.
 - `e2eHighlight` returns `found: false` with a reason for a target it could not place. Fix the selector or text and draw again; never capture with a missing frame.
 - Frames sit outside the element with a light fill; if one still hides a value, use `kind: 'title'` for that target or take a `stepNNb` without it.
@@ -57,20 +63,25 @@ Before every step screenshot, draw red frames so the image says what it proves; 
 
 Load it from this skill's folder (`<skill dir>/assets/highlight.js`); a browser tool that only evaluates JavaScript can paste the file's content.
 
-**Screenshots you were given** (manual run, the suite's output): keep the original in `<case>/raw/` (the report ignores sub folders), show it 1:1 in a blank page, frame the spots by pixel rectangle and save the framed image under the step name:
+**Screenshots a developer took** (or the project suite's output): never write a script or re-encode images yourself. A tester's screenshots stay as they are (section 2). For each developer image:
 
-```js
-const png = fs.readFileSync(`${caseDir}/raw/step03_detail.png`);
-await page.setViewportSize({ width: png.readUInt32BE(16), height: png.readUInt32BE(20) }); // PNG width/height
-await page.setContent(`<body style="margin:0"><img id="shot" src="data:image/png;base64,${png.toString('base64')}"></body>`);
-await page.addScriptTag({ path: highlightJs });
-await page.evaluate((targets) => window.e2eHighlight(targets, { scroll: false }), [
-  { kind: 'value', rect: [1124, 222, 130, 30], label: '合計 = 31,460円' },   // x, y, width, height in image pixels
-]);
-await page.locator('#shot').screenshot({ path: `${caseDir}/step03_detail-total.png` });
+- [ ] Open it once and decide which step it proves and where the values are, in image pixels.
+- [ ] Write the targets in a scratch file:
+
+```json
+[
+  {"kind": "area", "rect": [24, 80, 600, 130], "label": "Bước 3 · Tổng tiền trên PDF (見積書PDF)"},
+  {"kind": "value", "rect": [1124, 222, 130, 30], "label": "Tổng tiền (合計) = 31,460円"}
+]
 ```
 
-Use a page with `deviceScaleFactor: 1` so image pixels and page pixels match.
+- [ ] Run `DS evidence frame --image "<case>/Screenshot … .png" --output <case>/step03_pdf-total.png --targets <scratch>/targets.json`:
+  - the original moves to `<case>/raw/` (the report ignores sub folders);
+  - the framed image gets the step name: no separate rename;
+  - `EVIDENCE-FRAME-NO-CAPTION` means the area caption is missing; `EVIDENCE-FRAME-NOT-PLACED` means a rectangle is off the image.
+- [ ] Open the framed image and check the frames sit on the values (E2E-005), then write the summary and run `DS evidence report`.
+
+The command shows the image 1:1 in Chromium (Playwright for Python) and draws with the same highlight.js; without Playwright it reports BLOCKED and makes no image.
 
 ## 5. Minimal Playwright (Node) step capture, outside the repository
 

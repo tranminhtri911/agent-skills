@@ -2,7 +2,7 @@
 name: task-spec
 description: "Use when producing a written ticket spec or task plan with plan.html, subtasks and a test checklist. Triggers (vi): viết spec, lên plan cho ticket, chia task, estimate task, require.md, plan.html."
 metadata:
-  version: "1.0.11"
+  version: "1.0.12"
   suite: devskills
 ---
 
@@ -40,13 +40,13 @@ No JSON file stays in the folder. Write the plan and checklist JSON in a scratch
 2. **Read before planning (SPEC-002).** Read `require.md`, the project's instructions and documents, and the code along the flow the requirement touches (discover-codebase): entry points, callers, data, jobs, outputs (PDF, CSV, mail, calendar). If the branch already has an implementation, read its diff against the base: the current flow is the base, the target flow is the branch.
 3. **Write the plan (SPEC-003).** All standard blocks: overview, current_flow, target_flow, changes, impact, verify, test, risks, confirm, estimate, deploy (`not_applicable` with the reason when one does not apply). Format, block contents and diagram schema: [plan-format.md](references/plan-format.md).
 4. **Diagrams (SPEC-008).** current_flow and target_flow each carry a diagram `{nodes, edges}`: every step, decision, data store and external system on the path, in order; the target diagram marks nodes `new`, `changed` or `removed`. Add diagrams wherever a branch or a sequence is easier to see than to read.
-5. **Small, explicit items (SPEC-009).** One item per point; one fact per line; lists and tables instead of paragraphs; child items (`items`) for detail. `DS spec build` fails on a line over 200 characters or a table cell over 140, and warns on an item over 18 lines.
+5. **Small, explicit items (SPEC-009).** One item per point; one fact per line; lists and tables instead of paragraphs; child items (`items`) for detail. `DS spec build` fails on a line over 200 characters or a table cell over 140, and warns on an item over 18 lines and on any paragraph (`SPEC-PROSE`: over 100 characters or two sentences; the summary included).
 6. **Sub tasks (SPEC-004).** As small as can be done, reviewed and tested alone (about 0.5–4 h), ordered by `depends_on`, `status: done` for work already on the branch. Each `sub_tasks/taskNN_<slug>.md` has `## Overview`, `## Implementation`, `## Unit test`, `## E2E test`, `## Verify` (and Files, Done criteria), written as short lists. Template: [subtasks.md](references/subtasks.md).
 7. **Checklist (SPEC-005).** Every case the change needs (main path, each rule branch, switching back and forth, create and edit, untouched data, every output, errors), concrete data and exact expected results in vi/en/ja: the e2e-evidence checklist schema, ids `<task>-TC01`. Reuse an existing checklist of the task as it is when one exists.
 8. **Build (SPEC-006).** `DS spec build --task <task> --plan <scratch>/plan.json --checklist <scratch>/checklist.json` validates everything and writes `plan.html` and `checklist.html`. Fix every finding and build again until the gate passes. Later edits: `DS spec source … --out <scratch>/plan.json`, edit, build again.
 9. **Report to the user:** the plan path, open questions (they block the decisions they name), total and remaining estimate, assumptions to confirm, and what you could not verify in the code. Do not implement unless the user asks.
 
-## Rules (SPEC-001…SPEC-009)
+## Rules (SPEC-001…SPEC-010)
 
 - SPEC-001 one folder per task; `require.md` holds only the verbatim requirement and its source; no JSON next to the pages.
 - SPEC-002 the plan cites what it is based on: requirement lines, file paths and functions read; current flow from the code, never from memory.
@@ -56,7 +56,8 @@ No JSON file stays in the folder. Write the plan and checklist JSON in a scratch
 - SPEC-006 `plan.html` and `checklist.html` come from `DS spec build`, never by hand; rebuild after every change.
 - SPEC-007 unclear money, permission, deletion or data semantics become `confirm` items with an owner; the plan continues with the parts not blocked (DES-003).
 - SPEC-008 both flows have a diagram; the target diagram marks what is new, changed or removed.
-- SPEC-009 one fact per line, small items, child items for detail; no long paragraphs or one-line walls of text.
+- SPEC-009 one fact per line, small items, child items for detail, check items (`- [ ]`) for things to do or verify; highlight what matters (**bold** values and decisions, a `> ` callout for a risk or open question); no long paragraphs or one-line walls of text.
+- SPEC-010 `plan.html` and `checklist.html` follow the document page layout: full width, a left menu whose groups fold, folding blocks, dropdown filters with a search box wherever items can be filtered, pages for long lists. The plan filters by section, item `tag`, question `status`, `owner` and sub task `status`: set them (plan-format.md). `DS spec build` produces it; never write or post-process these pages by hand (tools before tokens).
 
 ## Common mistakes
 

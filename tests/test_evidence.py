@@ -7,10 +7,15 @@ import json
 import shutil
 import subprocess
 import threading
+import base64
+import importlib.util
+import re
 import time
 import unittest
+from pathlib import Path
 
-from devskills import evidence
+from devskills import evidence, evidence_images
+from devskills.png import RgbaImage, encode_png
 from tests._support import REPO_ROOT, commit_all, init_git_repo, make_temp_dir, run_cli, run_cli_json, write
 
 EXAMPLE = json.loads((REPO_ROOT / "skills/e2e-evidence/assets/checklist.example.json").read_text(encoding="utf-8"))
@@ -112,7 +117,7 @@ class EvidenceCommandTest(unittest.TestCase):
         self.assertEqual(code, 0, payload)
         self.assertEqual(payload["details"]["totals"]["OK"], 2)
         report = (task_dir / "report.html").read_text(encoding="utf-8")
-        self.assertIn('src="demo42-TC01_create-allday-qty3/step01_memo-lines.png"', report)
+        self.assertIn('data-img="demo42-TC01_create-allday-qty3/step01_memo-lines.png"', report)
         self.assertIn("r-ok", report)
 
     def test_ng_fails_and_ok_without_image_is_downgraded(self):
@@ -180,11 +185,11 @@ class EvidenceCommandTest(unittest.TestCase):
         self.assertLess(overview.index("demo42-TC01"), overview.index("demo42-TC02"), "NG is listed before NOT RUN")
         self.assertIn('href="demo42-TC01_create-allday-qty3/summary_demo42-TC01.md"', overview)
         step3 = report.split('<span class="snum">Step 03</span>', 1)[1].split("</section>", 1)[0]
-        self.assertIn('src="demo42-TC01_create-allday-qty3/step03_pdf.png"', step3)
+        self.assertIn('data-img="demo42-TC01_create-allday-qty3/step03_pdf.png"', step3)
         self.assertIn("2,200", step3, "the expected result of the checklist step is shown")
         self.assertIn('<input type="checkbox" disabled checked aria-label="step"><span class="snum">Step 01</span>', report)
         other_images = report.split('<h4 class="rp-h">', 2)[-1]
-        self.assertIn('src="demo42-TC01_create-allday-qty3/extra_detail.png"', other_images,
+        self.assertIn('data-img="demo42-TC01_create-allday-qty3/extra_detail.png"', other_images,
                       "screenshots of no step are shown under other screenshots")
         self.assertIn('class="verdict-pill r-ng"', report)
         self.assertIn("TC9_old-manual-run/", report)
@@ -265,6 +270,285 @@ class ProgressCommandTest(unittest.TestCase):
         self.assertIn("--wait", completed.stderr)
 
 
+HAS_PILLOW = importlib.util.find_spec("PIL") is not None
+
+
+def wide_png(width: int = 1600, height: int = 4) -> bytes:
+    """A synthetic screenshot wider than the report's image width."""
+    return encode_png(RgbaImage(width, height, bytearray([40, 90, 200, 255] * width * height)))
+
+
+def inline_scripts(page: str) -> list[str]:
+    return re.findall(r"<script>(.*?)</script>", page, flags=re.DOTALL)
+
+
+class LabelsAndFiltersTest(unittest.TestCase):
+    """Screens, kind and tags label each case (E2E-012); checklist and report filter by them and by result."""
+
+    def setUp(self):
+        self.repo = make_temp_dir(self)
+        init_git_repo(self.repo)
+        write(self.repo, "README.md", "demo\n")
+        commit_all(self.repo)
+        self.assertEqual(run_cli("evidence", "init", "--task", "demo42", cwd=self.repo).returncode, 0)
+        self.task_dir = self.repo / "evidence/demo42"
+
+    def render(self, data=None) -> tuple[int, dict]:
+        write(self.task_dir, "checklist.json", json.dumps(data or EXAMPLE, ensure_ascii=False))
+        return run_cli_json("evidence", "checklist", "--task", "demo42", cwd=self.repo)
+
+    def test_labels_are_validated(self):
+        data = copy.deepcopy(EXAMPLE)
+        data["cases"][0]["screens"] = "案件登録"
+        data["cases"][0]["kind"] = "happy"
+        data["cases"][1]["tags"] = [""]
+        data["cases"][1]["steps"][0]["screen"] = "案件一覧"
+        problems = "\n".join(evidence.validate_checklist(data))
+        self.assertIn("demo42-TC01.screens: must be a list", problems)
+        self.assertIn("demo42-TC01.kind: one of main", problems)
+        self.assertIn("demo42-TC02.tags[0]: required", problems)
+        self.assertIn("steps[0].screen: '案件一覧' is not in the case's screens", problems)
+
+    def test_notes_and_rules_may_be_lists(self):
+        data = copy.deepcopy(EXAMPLE)
+        data["rules"] = ["1st unit = all-day price", "2nd unit onward = normal price"]
+        self.assertEqual(evidence.validate_checklist(data), [])
+        code, _ = self.render(data)
+        self.assertEqual(code, 0)
+        page = (self.task_dir / "checklist.html").read_text(encoding="utf-8")
+        self.assertIn("<li>2nd unit onward = normal price</li>", page)
+        self.assertIn('<li><span class="vi">Dùng lại booking này cho TC02.</span>', page)
+
+    def test_checklist_shows_labels_and_filters_by_every_label_result_and_progress(self):
+        code, payload = self.render()
+        self.assertEqual(code, 0, payload)
+        page = (self.task_dir / "checklist.html").read_text(encoding="utf-8")
+        for marker in ('data-filter="screen" data-value="案件詳細"', 'data-filter="kind" data-value="branch"',
+                       'data-filter="tag" data-value="ST01"', 'data-filter="result" data-value="NG"',
+                       'data-filter="result" data-value="untested"', 'data-filter="progress" data-value="none"',
+                       'id="filterCount"', 'id="filterClear"', '<span class="stag">案件詳細<span class="vi tr">',
+                       '<details class="fdrop" data-drop="screen">', 'data-option-search="screen"',
+                       '<input type="checkbox" class="fcheck" data-filter="tag" data-value="memo">',
+                       'data-filter-summary="kind"'):
+            self.assertIn(marker, page)
+        data = json.loads(re.search(r'id="checklist-data">(.*?)</script>', page, flags=re.DOTALL).group(1))
+        self.assertEqual(data["cases"][0]["screens"], ["案件登録", "案件詳細", "見積書PDF"])
+        self.assertEqual(data["cases"][1]["kind"], "branch")
+
+    def test_screen_names_show_their_translation_beside_the_original(self):
+        self.render()
+        page = (self.task_dir / "checklist.html").read_text(encoding="utf-8")
+        translated = ('案件詳細<span class="vi tr"> (Chi tiết đặt phòng)</span>'
+                      '<span class="en tr"> (Booking detail)</span>')
+        self.assertIn(f'<span class="stag">{translated}</span>', page, "step label")
+        self.assertIn(f'<span class="ftext">{translated}</span>', page, "filter option")
+        self.assertIn('data-option-text="案件詳細 chi tiết đặt phòng booking detail"', page, "the search box finds both")
+        self.assertNotIn('<span class="ja tr">', page, "the original language needs no translation")
+
+    def test_screen_without_vietnamese_name_is_a_warning(self):
+        data = copy.deepcopy(EXAMPLE)
+        del data["screen_names"]["見積書PDF"]["vi"]
+        data["screen_names"]["案件一覧"] = "not an object"
+        self.assertIn("screen_names.案件一覧: must be {vi, en}", "\n".join(evidence.validate_checklist(data)))
+        del data["screen_names"]["案件一覧"]
+        _, payload = self.render(data)
+        messages = [finding["message"] for finding in payload["findings"] if finding["rule_id"] == "EVIDENCE-SCREEN-NO-VI"]
+        self.assertEqual(len(messages), 1, payload["findings"])
+        self.assertIn("見積書PDF", messages[0])
+
+    def test_case_without_screens_is_a_warning(self):
+        data = copy.deepcopy(EXAMPLE)
+        del data["cases"][1]["screens"]
+        for step in data["cases"][1]["steps"]:
+            step.pop("screen", None)
+        code, payload = self.render(data)
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["gate_result"], "warn")
+        self.assertIn("EVIDENCE-CASE-NO-SCREEN", {finding["rule_id"] for finding in payload["findings"]})
+
+    def test_report_filters_by_result_and_labels(self):
+        self.render()
+        write(self.task_dir, "demo42-TC01_create-allday-qty3/step01_room.png", PNG_1PX)
+        write(self.task_dir, "demo42-TC01_create-allday-qty3/summary_demo42-TC01.md",
+              summary("demo42-TC01", "NG", "`step01_room.png` differs"))
+        run_cli_json("evidence", "report", "--task", "demo42", cwd=self.repo)
+        report = (self.task_dir / "report.html").read_text(encoding="utf-8")
+        for marker in ('data-filter="result" data-value="NG"', 'data-filter="result" data-value="NOT_RUN"',
+                       'data-filter="screen" data-value="見積書PDF"', 'data-filter="kind" data-value="main"',
+                       'data-filter="tag" data-value="memo"', '<tr class="row" data-case="demo42-TC01"'):
+            self.assertIn(marker, report)
+
+    def test_pages_use_the_full_width_and_their_scripts_parse(self):
+        self.render()
+        run_cli_json("evidence", "report", "--task", "demo42", cwd=self.repo)
+        for name in ("checklist.html", "report.html"):
+            page = (self.task_dir / name).read_text(encoding="utf-8")
+            self.assertNotIn("max-width:1240px", page)
+            self.assertNotIn("max-width:1120px", page)
+            for script in inline_scripts(page):
+                checked = subprocess.run(["node", "--check", "--input-type=commonjs"], input=script, capture_output=True,
+                                         text=True, encoding="utf-8", check=False)
+                self.assertEqual(checked.returncode, 0, f"{name}: {checked.stderr}")
+
+
+class ReportImagesTest(unittest.TestCase):
+    """report.html carries its screenshots inline (base64), resized when Pillow is available."""
+
+    def setUp(self):
+        self.repo = make_temp_dir(self)
+        init_git_repo(self.repo)
+        write(self.repo, "README.md", "demo\n")
+        commit_all(self.repo)
+        run_cli("evidence", "init", "--task", "demo42", cwd=self.repo)
+        write(self.repo, "evidence/demo42/checklist.json", json.dumps(EXAMPLE, ensure_ascii=False))
+        run_cli("evidence", "checklist", "--task", "demo42", cwd=self.repo)
+        self.task_dir = self.repo / "evidence/demo42"
+
+    def test_report_embeds_each_image_once_and_links_no_image_file(self):
+        folder = "demo42-TC01_create-allday-qty3"
+        write(self.task_dir, f"{folder}/step02-03_memo-and-detail.png", wide_png())
+        write(self.task_dir, f"{folder}/summary_demo42-TC01.md",
+              summary("demo42-TC01", "OK", "`step02-03_memo-and-detail.png`"))
+        run_cli_json("evidence", "report", "--task", "demo42", cwd=self.repo)
+        report = (self.task_dir / "report.html").read_text(encoding="utf-8")
+        self.assertNotIn(f'src="{folder}/', report)
+        self.assertNotIn(f'href="{folder}/step02-03', report)
+        self.assertEqual(report.count(f'data-img="{folder}/step02-03_memo-and-detail.png"'), 2, "shown under steps 2 and 3")
+        images = json.loads(re.search(r'id="evidence-images">(.*?)</script>', report, flags=re.DOTALL).group(1))
+        self.assertEqual(list(images), [f"{folder}/step02-03_memo-and-detail.png"])
+        self.assertTrue(images[f"{folder}/step02-03_memo-and-detail.png"].startswith("data:image/"))
+
+    def test_without_pillow_the_original_bytes_are_embedded(self):
+        path = self.task_dir / "wide.png"
+        path.write_bytes(wide_png())
+        embedded = evidence_images.embed_image(path, max_width=1280, use_pillow=False)
+        self.assertFalse(embedded.resized)
+        self.assertTrue(embedded.data_uri.startswith("data:image/png;base64,"))
+        self.assertEqual(base64.b64decode(embedded.data_uri.split(",", 1)[1]), wide_png())
+
+    @unittest.skipUnless(HAS_PILLOW, "Pillow not installed")
+    def test_with_pillow_wide_images_are_shrunk_to_the_maximum_width(self):
+        from PIL import Image
+        import io
+        path = self.task_dir / "wide.png"
+        path.write_bytes(wide_png())
+        embedded = evidence_images.embed_image(path, max_width=1280)
+        self.assertTrue(embedded.resized)
+        with Image.open(io.BytesIO(base64.b64decode(embedded.data_uri.split(",", 1)[1]))) as image:
+            self.assertEqual(image.width, 1280)
+        self.assertLess(embedded.embedded_bytes, len(wide_png()) * 2)
+
+
+def chromium_available() -> bool:
+    """Playwright for Python with its Chromium installed: needed to draw frames on screenshots."""
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as playwright:
+            return Path(playwright.chromium.executable_path).is_file()
+    except Exception:  # noqa: BLE001 - any failure means the browser cannot be used here
+        return False
+
+
+HAS_CHROMIUM = chromium_available()
+
+
+@unittest.skipUnless(HAS_CHROMIUM, "Playwright for Python with Chromium is not installed")
+class FrameScreenshotTest(unittest.TestCase):
+    """Screenshots a tester took are framed by `evidence frame`, with captions in the prompt's language (E2E-004)."""
+
+    TARGETS = [
+        {"kind": "area", "rect": [10, 10, 300, 120], "label": "Bước 3 · Tổng tiền trên PDF (見積書PDF)"},
+        {"kind": "value", "rect": [40, 40, 120, 24], "label": "Tổng tiền (合計) = 3,300円"},
+    ]
+
+    def setUp(self):
+        self.repo = make_temp_dir(self)
+        init_git_repo(self.repo)
+        write(self.repo, "README.md", "demo\n")
+        commit_all(self.repo)
+        self.case_dir = self.repo / "evidence/demo42/demo42-TC01_create-allday-qty3"
+        write(self.case_dir, "Screenshot 2026-12-01 at 10.00.00.png", encode_png(RgbaImage(400, 200, bytearray([255] * 400 * 200 * 4))))
+
+    def frame(self, targets, out="step03_pdf-total.png"):
+        targets_file = self.repo / "targets.json"
+        targets_file.write_text(json.dumps(targets, ensure_ascii=False), encoding="utf-8")
+        return run_cli_json("evidence", "frame", "--image", str(self.case_dir / "Screenshot 2026-12-01 at 10.00.00.png"),
+                            "--output", str(self.case_dir / out), "--targets", str(targets_file), cwd=self.repo)
+
+    def test_frames_the_image_and_keeps_the_original_in_raw(self):
+        code, payload = self.frame(self.TARGETS)
+        self.assertEqual(code, 0, payload)
+        framed = self.case_dir / "step03_pdf-total.png"
+        self.assertTrue(framed.is_file())
+        self.assertEqual(png_size(framed.read_bytes()), (400, 200), "the framed image keeps the original size")
+        self.assertTrue((self.case_dir / "raw/Screenshot 2026-12-01 at 10.00.00.png").is_file())
+        self.assertFalse((self.case_dir / "Screenshot 2026-12-01 at 10.00.00.png").exists())
+        self.assertEqual(payload["details"]["drawn"], [
+            {"index": 0, "found": True, "kind": "area", "text": "Bước 3 · Tổng tiền trên PDF (見積書PDF)"},
+            {"index": 1, "found": True, "kind": "value", "text": "1  Tổng tiền (合計) = 3,300円"}])
+
+    def test_a_frame_without_an_area_caption_is_a_warning(self):
+        code, payload = self.frame([{"kind": "value", "rect": [40, 40, 120, 24], "label": "合計 = 3,300円"}])
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["gate_result"], "warn")
+        self.assertIn("EVIDENCE-FRAME-NO-CAPTION", {finding["rule_id"] for finding in payload["findings"]})
+
+    def test_the_output_must_be_named_by_step(self):
+        targets_file = self.repo / "targets.json"
+        targets_file.write_text(json.dumps(self.TARGETS, ensure_ascii=False), encoding="utf-8")
+        completed = run_cli("evidence", "frame", "--image", str(self.case_dir / "Screenshot 2026-12-01 at 10.00.00.png"),
+                            "--output", str(self.case_dir / "final.png"), "--targets", str(targets_file), cwd=self.repo)
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn("name it by step", completed.stderr)
+        self.assertTrue((self.case_dir / "Screenshot 2026-12-01 at 10.00.00.png").is_file(), "nothing moved on a usage error")
+
+
+def png_size(data: bytes) -> tuple[int, int]:
+    return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+
+
+class SummaryWritingTest(unittest.TestCase):
+    """Summary sections are lists, one fact per line (E2E-013)."""
+
+    def test_the_example_checklist_is_written_as_lists(self):
+        self.assertEqual([finding.message for finding in evidence.checklist_findings(EXAMPLE)], [])
+
+    def test_a_paragraph_with_two_sentences_or_over_100_characters_is_flagged(self):
+        self.assertTrue(evidence.is_wall_of_text("Synthetic example. Khi phòng áp dụng giá cả ngày, thiết bị tính khác."))
+        self.assertTrue(evidence.is_wall_of_text("cái đầu theo giá cả ngày; từ cái thứ hai theo giá thường"))
+        self.assertTrue(evidence.is_wall_of_text("x" * 101))
+        self.assertFalse(evidence.is_wall_of_text("Memo (incl. tax) = 3,600 × 1.10 = 3,960"))
+        data = copy.deepcopy(EXAMPLE)
+        data["summary"] = "Synthetic example. Khi phòng áp dụng giá cả ngày thì thiết bị tính giá khác."
+        messages = [finding.message for finding in evidence.checklist_findings(data)]
+        self.assertTrue(any(message.startswith("summary:") for message in messages), messages)
+
+    def test_a_summary_list_renders_as_bullets(self):
+        data = copy.deepcopy(EXAMPLE)
+        data["summary"] = ["Phòng cả ngày: cái đầu theo giá cả ngày", "Từ cái thứ hai: giá thường"]
+        self.assertEqual(evidence.validate_checklist(data), [])
+        page = evidence.render_checklist(data)
+        self.assertIn('<ul class="lead lead-list"><li>Phòng cả ngày: cái đầu theo giá cả ngày</li>', page)
+
+    def test_long_prose_line_outside_tables_is_flagged(self):
+        repo = make_temp_dir(self)
+        init_git_repo(repo)
+        write(repo, "README.md", "demo\n")
+        commit_all(repo)
+        run_cli("evidence", "init", "--task", "demo42", cwd=repo)
+        write(repo, "evidence/demo42/checklist.json", json.dumps(EXAMPLE, ensure_ascii=False))
+        run_cli("evidence", "checklist", "--task", "demo42", cwd=repo)
+        task_dir = repo / "evidence/demo42"
+        long_line = "Memo, detail and PDF were all checked and " * 6
+        write(task_dir, "demo42-TC02_short-time-no-allday/step01_memo.png", PNG_1PX)
+        write(task_dir, "demo42-TC02_short-time-no-allday/summary_demo42-TC02.md",
+              summary("demo42-TC02", "OK", f"`step01_memo.png`\n\n## Notes\n\n- short bullet\n\n## Conclusion\n\n{long_line}\n"))
+        _, payload = run_cli_json("evidence", "report", "--task", "demo42", cwd=repo)
+        prose = [finding for finding in payload["findings"] if finding["rule_id"] == "EVIDENCE-SUMMARY-PROSE"]
+        self.assertEqual(len(prose), 1, payload["findings"])
+        self.assertIn("Conclusion", prose[0]["message"])
+
+
 class StepTableTest(unittest.TestCase):
     def test_ranges_continuations_and_worst_status(self):
         steps = evidence.parse_step_table(
@@ -313,6 +597,14 @@ class MarkdownTest(unittest.TestCase):
         rendered = evidence.markdown_html("- a\n  - a1\n  - a2\n- b\n1. x\n   - x1\n2. y")
         self.assertEqual(rendered, "<ul><li>a<ul><li>a1</li><li>a2</li></ul></li><li>b</li></ul>"
                                    "<ol><li>x<ul><li>x1</li></ul></li><li>y</li></ol>")
+
+    def test_callouts_and_check_items_highlight_what_matters(self):
+        rendered = evidence.markdown_html("> **NG**: PDF shows 2,200円\n> expected 3,300円\n\n- [x] memo checked\n- [ ] PDF")
+        self.assertIn('<blockquote class="callout"><p><b>NG</b>: PDF shows 2,200円</p><p>expected 3,300円</p></blockquote>',
+                      rendered)
+        self.assertIn('<li class="check done"><input type="checkbox" disabled checked aria-label="done"> memo checked</li>',
+                      rendered)
+        self.assertIn('<li class="check"><input type="checkbox" disabled aria-label="open"> PDF</li>', rendered)
 
 
 if __name__ == "__main__":

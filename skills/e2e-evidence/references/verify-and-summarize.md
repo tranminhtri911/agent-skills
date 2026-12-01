@@ -49,23 +49,34 @@ tester: AI (Claude) / <name>
 
 ## Cross-check
 
-- Memo (incl. tax) 1,100 + 550 + 770 × 3 = 3,960 = 3,600 × 1.10
-- Detail (excl. tax) 1,000 + 500 + 700 × 3 = 3,600; PDF 3,960 — all three agree.
+- [x] Memo (incl. tax): 1,100 + 550 + 770 × 3 = **3,960** = 3,600 × 1.10
+- [x] Detail (excl. tax): 1,000 + 500 + 700 × 3 = **3,600**
+- [x] PDF: **3,960**, same as the memo
 
 ## Notes
 
-1. Deviations from the checklist, missing screenshots and why, data changed on the environment.
+- Deviations from the checklist: none
+- Data created: booking UK1004
 
 ## Conclusion
 
-10 / 10 steps PASS with screenshots; memo, detail and PDF agree. Result: OK.
+- **Result: OK**
+- 10 / 10 steps PASS with screenshots
+- Memo, detail and PDF agree
+```
+
+For an NG case, put the difference in a callout so it stands out in the report:
+
+```markdown
+> **NG** step 04 PDF: expected **3,960円** / screen **3,600円**
 ```
 
 Rules the report relies on (`DS evidence report` reads them; other layouts show as "not recorded"):
 
 - The `## Steps` table keeps exactly these columns: `Step | Checklist action | Image | What the image shows | Result`. One row per checklist step; the first cell is the step number (`2`, or `2-3` for one row covering two steps; several rows for one step are merged, the worst result wins).
 - `Result` is one of `PASS`, `NG`, `NO EVIDENCE`, `NOT RUN`; put explanations in the observation, not in this cell.
-- `What the image shows` lists the exact screen values, separated by ` / `, in the order of the frame numbers (`1: 備品 (1,100円)×1 / 2: 合計 31,460円`); no paragraphs inside a table cell.
+- `What the image shows` lists the exact screen values, separated by ` / `, in the order of the frame numbers (`1: 備品 (1,100円)×1 / 2: 合計 31,460円`); no paragraphs inside a table cell. ` / ` is only for table cells, where a list cannot go.
+- Every other section is a list, one fact per item (`- ...`, check items `- [x] ...`), highlights in **bold** or a `> ` callout. A section line over 160 characters outside lists and tables is reported as `EVIDENCE-SUMMARY-PROSE` (E2E-013).
 - `reason:` in the front matter is empty for OK and otherwise says in one line why the case is not OK (e.g. `Step 02 NG: memo rewritten when 編集 opens`) (the report's overview shows it); without it the first failing step is used.
 - Other sections (`## Cross-check`, `## Notes`, `## NG — reproduction`, a precondition deviation) each become their own block in the report; `## Conclusion` is shown at the top of the case.
 

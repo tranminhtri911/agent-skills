@@ -38,12 +38,13 @@ A *text* is a string shown in every language, or `{"vi": "...", "en": "...", "ja
 | `schema` | yes | `"devskills.e2e-checklist/1"` |
 | `task` | yes | Task id = folder name, e.g. `no63_5` |
 | `title` | yes | text |
-| `summary` | | text: the request and what the run proves |
+| `summary` | | list of texts (or one short text): the request and what the run proves, one fact per item |
 | `source` | | `{branch, base, ticket, docs: [...]}` |
 | `environment` | | text: where the cases run (local URL, or the approved shared environment) |
+| `screen_names` | | `{"案件詳細": {"vi": "Chi tiết đặt phòng", "en": "Booking detail"}}`: the translation shown beside a screen name on the Vietnamese and English page (the Japanese page shows the name alone); every non-Latin screen name needs at least `vi` (`EVIDENCE-SCREEN-NO-VI`) |
 | `page_size` | | cases per page in the HTML (default 10); every page shows its totals |
 | `preparation` | | list of texts: master data, accounts, dates to prepare |
-| `rules` | | text: the rule under test, in one or two sentences |
+| `rules` | | text or list of texts: the rule under test, one fact per item |
 | `cases[]` | yes | see below |
 
 Case fields:
@@ -53,9 +54,14 @@ Case fields:
 | `id` | yes | `<task>-TC01`, `<task>-TC02`, … — the task prefix is enforced; folder = `<id>_<slug>` |
 | `slug` | yes | lowercase words of the case, e.g. `edit-change-quantity` |
 | `title`, `purpose` | yes | text |
+| `kind` | | coverage kind: `main`, `branch`, `switch`, `create_edit`, `unaffected`, `existing`, `output`, `error` |
+| `screens` | | list of the screens the case passes through, named as on screen (`案件登録`, `案件詳細`, `見積書PDF`); `evidence checklist` warns when a case has none |
+| `tags` | | list of short labels to filter by: sub task (`ST02`), feature, priority |
 | `preconditions` | | list of texts |
 | `data` | | list of `{label: text, value: text}` with concrete values |
-| `steps[]` | yes | `{action, data?, expected?, expected_block?}`; `expected_block` is exact screen text shown as a code block |
-| `notes` | | text: assumptions, totals, what to skip when |
+| `steps[]` | yes | `{screen?, action, data?, expected?, expected_block?}`; `screen` is one of the case's `screens`; `expected_block` is exact screen text shown as a code block |
+| `notes` | | text or list of texts: assumptions, totals, what to skip when — one fact per item |
 
-At least one step of every case has an expected result. Write the three languages yourself with the product's real screen labels (keep Japanese UI labels such as 登録する as they appear on screen in every language).
+At least one step of every case has an expected result. A paragraph (a single text over 100 characters, or with two sentences or clauses) and a list item over 160 characters are reported (`EVIDENCE-TEXT-LONG`): split them into list items (E2E-013).
+
+Labels make the pages filterable (E2E-012): `checklist.html` and `report.html` have one dropdown each for result, screen, kind and tag (the checklist also for tick progress), each with a box to type in. Write the three languages yourself with the product's real screen labels (keep Japanese UI labels such as 登録する as they appear on screen in every language).

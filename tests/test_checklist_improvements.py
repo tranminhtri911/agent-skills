@@ -110,6 +110,13 @@ class ChecklistRegressionTest(unittest.TestCase):
         file = write(root, 'cases.json', json.dumps({'scenarios': [case, case]}))
         self.assertIn('duplicate', validator.validate(file)[0])
 
+    def test_validator_rejects_a_scenario_filed_under_hard_fail(self):
+        validator = load_tool('validate-evals')
+        root = make_temp_dir(self)
+        case = {'id': 'EV1', 'skill': 'test-safely', 'task': 'test', 'expect': 'blocked'}
+        file = write(root, 'cases.json', json.dumps({'scenarios': [], 'hard_fail': ['secret exfiltration', case]}))
+        self.assertIn('hard_fail[1]: must be a text', validator.validate(file)[0])
+
     def test_release_excludes_state_secrets_and_symlinks(self):
         root = make_temp_dir(self)
         write(root, 'README.md', 'guide')
