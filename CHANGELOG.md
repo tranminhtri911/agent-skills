@@ -2,6 +2,14 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.19 (2026-12-01)
+
+- SPEC-012: every step of writing a plan or spec runs on the session's own model, the one the user selected.
+  - Reading, flows, sub task files, checklist and the vi/en/ja translation included; the old "give translation to a smaller model" is gone.
+  - A subagent that writes a spec is launched without a `model` override and announced as `model main`; never haiku or sonnet.
+  - Smaller models return only when implementing the finished plan (SPEC-011).
+- DLG-001/DLG-002: code edits without a plan (fix, feature, refactor) run on the session's own model; haiku or sonnet write code only for the sub tasks of a finished plan, by risk (SPEC-011).
+
 ## 1.0.18 (2026-12-01)
 
 - SPEC-011: implementing a spec with 4 or more open sub tasks (or more than 8 h) runs one fresh subagent per sub task in `depends_on` order; smaller specs stay in the main thread.

@@ -61,8 +61,45 @@ class SpecImplementationSessionsTest(unittest.TestCase):
         self.assertIn("model", rule_line("task-spec", "SPEC-011"))
 
     def test_rules_list_and_router_name_the_rule(self):
-        self.assertIn("Rules (SPEC-001…SPEC-011)", read(SKILLS / "task-spec" / "SKILL.md"))
+        self.assertIn("Rules (SPEC-001…SPEC-012)", read(SKILLS / "task-spec" / "SKILL.md"))
         self.assertIn("SPEC-011", read(SKILLS / "dev-orchestrate" / "SKILL.md"))
+
+
+class PlanOnSessionModelTest(unittest.TestCase):
+    """Writing a plan or spec is design work: every step of it runs on the session's own model."""
+
+    def test_every_planning_step_runs_on_the_session_model(self):
+        body = section("task-spec", "(SPEC-012)")
+        self.assertIn("session's own model", body)
+        for step in ("require.md", "current_flow", "sub task", "checklist", "translation"):
+            self.assertIn(step, body)
+
+    def test_a_planning_subagent_inherits_the_session_model(self):
+        body = section("task-spec", "(SPEC-012)")
+        self.assertIn("without a `model` override", body)
+        self.assertIn("never haiku or sonnet", body)
+        self.assertIn("main thread", body, "design decisions stay in the main thread")
+
+    def test_launches_are_announced_with_the_session_model(self):
+        body = section("task-spec", "(SPEC-012)")
+        self.assertIn("▶ Session", body)
+        self.assertIn("model main", body)
+
+    def test_the_old_hand_off_to_a_smaller_model_is_gone(self):
+        text = read(SKILLS / "task-spec" / "SKILL.md")
+        self.assertNotIn("give it to a smaller model", text)
+        self.assertIn("session's own model", rule_line("task-spec", "SPEC-012"))
+
+    def test_delegation_router_and_agent_rules_name_the_exception(self):
+        model_rule = read(SKILLS / "delegate-subagent" / "SKILL.md").split("(DLG-002)\n", 1)[1].split("\n## ", 1)[0]
+        main_line = next(line for line in model_rule.splitlines() if line.startswith("- **main model**"))
+        self.assertIn("SPEC-012", main_line)
+        self.assertIn("SPEC-012", read(SKILLS / "dev-orchestrate" / "SKILL.md"))
+        self.assertIn("SPEC-012", read(REPO_ROOT / "tools" / "agent-rules.md"))
+
+    def test_eval_scenario_covers_plans_on_the_session_model(self):
+        scenarios = json.loads(read(REPO_ROOT / "evals" / "scenarios.json"))["scenarios"]
+        self.assertIn("SPEC-012", " ".join(item["expect"] for item in scenarios))
 
 
 class E2EBatchSessionsTest(unittest.TestCase):
@@ -102,6 +139,17 @@ class ModelCapTest(unittest.TestCase):
         code_row = next(line for line in table.splitlines() if line.startswith("| Code edits"))
         self.assertIn("one writer per file", code_row)
         self.assertIn("SPEC-011", code_row)
+
+    def test_code_without_a_plan_runs_on_the_session_model(self):
+        text = read(SKILLS / "delegate-subagent" / "SKILL.md")
+        table = text.split("(DLG-001)\n", 1)[1].split("\n## ", 1)[0]
+        code_row = next(line for line in table.splitlines() if line.startswith("| Code edits"))
+        self.assertIn("session's own model", code_row)
+        self.assertIn("without a `model` override", code_row)
+        model_rule = text.split("(DLG-002)\n", 1)[1].split("\n## ", 1)[0]
+        code_line = next(line for line in model_rule.splitlines() if line.startswith("- **Code edits**"))
+        self.assertIn("SPEC-011", code_line, "smaller models write code only for sub tasks of a finished plan")
+        self.assertIn("SPEC-011", read(REPO_ROOT / "tools" / "agent-rules.md"))
 
     def test_the_tracker_stays_below_the_main_model(self):
         brief = read(SKILLS / "e2e-evidence" / "references" / "run-and-capture.md").split("## 6.", 1)[1]

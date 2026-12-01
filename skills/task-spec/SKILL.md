@@ -2,7 +2,7 @@
 name: task-spec
 description: "Use when producing a written ticket spec or task plan with plan.html, subtasks and a test checklist. Triggers (vi): viết spec, lên plan cho ticket, chia task, estimate task, require.md, plan.html."
 metadata:
-  version: "1.0.18"
+  version: "1.0.19"
   suite: devskills
 ---
 
@@ -38,13 +38,32 @@ No JSON file stays in the folder. Write the plan and checklist JSON in a scratch
 
 1. **Folder and requirement.** Task id from the prompt, else the branch (`fix/no63_5` → `no63_5`). `DS spec init --task <task>` creates the folder, `sub_tasks/` and a short `require.md` (never overwrites). Paste the requirement into `require.md` exactly as given — no translation, summary or analysis — and fill `Nguồn:` (who, when, ticket). No requirement → ask for it.
 2. **Read before planning (SPEC-002).** Read `require.md`, the project's instructions and documents, and the code along the flow the requirement touches (discover-codebase): entry points, callers, data, jobs, outputs (PDF, CSV, mail, calendar). If the branch already has an implementation, read its diff against the base: the current flow is the base, the target flow is the branch.
-3. **Write the plan (SPEC-003)** in vi/en/ja like the checklist: every title, body, summary item, sub task title and diagram label is `{vi, en, ja}`; code, paths, numbers and on-screen terms stay plain strings; inside every translation the product's terms stay in the system's language, vi adding the Vietnamese in brackets at the first use (`終日料金 (giá cả ngày)`). `DS spec build` reports Vietnamese-only texts (`SPEC-LANG`): the English and Japanese pages would show Vietnamese. Translation is plain writing work: give it to a smaller model (delegate-subagent) when the plan is long. All standard blocks: overview, current_flow, target_flow, changes, impact, verify, test, risks, confirm, estimate, deploy (`not_applicable` with the reason when one does not apply). Format, block contents and diagram schema: [plan-format.md](references/plan-format.md).
+3. **Write the plan (SPEC-003)** in vi/en/ja like the checklist: every title, body, summary item, sub task title and diagram label is `{vi, en, ja}`; code, paths, numbers and on-screen terms stay plain strings; inside every translation the product's terms stay in the system's language, vi adding the Vietnamese in brackets at the first use (`終日料金 (giá cả ngày)`). `DS spec build` reports Vietnamese-only texts (`SPEC-LANG`): the English and Japanese pages would show Vietnamese. The translation is part of the plan and runs on the session's own model like the rest (SPEC-012). All standard blocks: overview, current_flow, target_flow, changes, impact, verify, test, risks, confirm, estimate, deploy (`not_applicable` with the reason when one does not apply). Format, block contents and diagram schema: [plan-format.md](references/plan-format.md).
 4. **Diagrams (SPEC-008).** current_flow and target_flow each carry a diagram `{nodes, edges}`: every step, decision, data store and external system on the path, in order; the target diagram marks nodes `new`, `changed` or `removed`. Add diagrams wherever a branch or a sequence is easier to see than to read.
 5. **Small, explicit items (SPEC-009).** One item per point; one fact per line; lists and tables instead of paragraphs; child items (`items`) for detail. `DS spec build` fails on a line over 200 characters or a table cell over 140, and warns on an item over 18 lines and on any paragraph (`SPEC-PROSE`: over 100 characters or two sentences; the summary included).
 6. **Sub tasks (SPEC-004).** As small as can be done, reviewed and tested alone (about 0.5–4 h), ordered by `depends_on`, `status: done` for work already on the branch. Each `sub_tasks/taskNN_<slug>.md` has `## Overview`, `## Implementation`, `## Unit test`, `## E2E test`, `## Verify` (and Files, Done criteria), written as short lists. Template: [subtasks.md](references/subtasks.md).
 7. **Checklist (SPEC-005).** Every case the change needs (main path, each rule branch, switching back and forth, create and edit, untouched data, every output, errors), concrete data and exact expected results in vi/en/ja: the e2e-evidence checklist schema, ids `<task>-TC01`. Reuse an existing checklist of the task as it is when one exists.
 8. **Build (SPEC-006).** `DS spec build --task <task> --plan <scratch>/plan.json --checklist <scratch>/checklist.json` validates everything and writes `plan.html` and `checklist.html`. Fix every finding and build again until the gate passes. Later edits: `DS spec source … --out <scratch>/plan.json`, edit, build again.
 9. **Report to the user:** the plan path, open questions (they block the decisions they name), total and remaining estimate, assumptions to confirm, and what you could not verify in the code. Do not implement unless the user asks; when asked, implement as SPEC-011 says.
+
+## Plans run on the session's model (SPEC-012)
+
+Writing a plan or spec is design work. Every step of it runs on the session's own model, the one the user selected:
+
+- Reading `require.md`, the project documents and the code along the flow (SPEC-002).
+- overview, current_flow, target_flow, changes, impact, risks, confirm, estimate, deploy.
+- The sub task list (titles, `depends_on`, estimates, risk) and every sub task file.
+- The checklist cases with their expected values.
+- The vi/en/ja translation of all of it.
+
+**Where it runs.** The main thread by default. When a request covers several specs or the context runs short, a subagent may write one spec or a group of sub task files:
+
+- It is launched without a `model` override, so it inherits the session's own model; never haiku or sonnet for any planning step.
+- The main thread keeps the decisions: scope, sub task list, shared names, what is out of scope; the brief carries them.
+- Announce it like any session: `▶ Session spec <task> · model main · effort default`.
+- The main thread runs `DS spec build` on its output and reads it before reporting.
+
+DLG-002's smaller models apply again once the plan is done: implementing sub tasks follows SPEC-011.
 
 ## Implement from the plan (SPEC-011)
 
@@ -70,7 +89,7 @@ Count the open sub tasks (status not `done`) and add up their estimates, then pi
 
 **Between sessions** the main thread reads the diff, runs the sub task's `## Verify` and unit tests, adds new decisions to the list for the next briefs, sets `status: done` in the plan source and rebuilds (`DS spec build`). A failure is fixed before the next sub task starts.
 
-## Rules (SPEC-001…SPEC-011)
+## Rules (SPEC-001…SPEC-012)
 
 - SPEC-001 one folder per task; `require.md` holds only the verbatim requirement and its source; no JSON next to the pages.
 - SPEC-002 the plan cites what it is based on: requirement lines, file paths and functions read; current flow from the code, never from memory.
@@ -83,6 +102,7 @@ Count the open sub tasks (status not `done`) and add up their estimates, then pi
 - SPEC-009 one fact per line, small items, child items for detail, check items (`- [ ]`) for things to do or verify; highlight what matters (**bold** values and decisions, a `> ` callout for a risk or open question); no long paragraphs or one-line walls of text.
 - SPEC-010 `plan.html` and `checklist.html` follow the document page layout: full width, desktop only (no mobile support or phone-width checks), a left menu whose groups fold, folding blocks, dropdown filters with a search box wherever items can be filtered, pages for long lists. The plan filters by section, item `tag`, question `status`, `owner` and sub task `status`: set them (plan-format.md). `DS spec build` produces it; never write or post-process these pages by hand (tools before tokens).
 - SPEC-011 implementing 4 or more open sub tasks (or more than 8 h) uses one fresh subagent per sub task in `depends_on` order; each runs on the model its risk needs, never above the session's own model, announced in the chat before launch; the main thread reviews the diff and runs Verify before the next one.
+- SPEC-012 every step of writing a plan or spec (reading, flows, sub tasks, checklist, translation) runs on the session's own model: in the main thread, or in a subagent launched without a `model` override; never haiku or sonnet.
 
 ## Common mistakes
 
@@ -98,3 +118,4 @@ Count the open sub tasks (status not `done`) and add up their estimates, then pi
 | 9 sub tasks implemented in one session until the context is full | One subagent per sub task, main thread reviews between them (SPEC-011) |
 | 2 small sub tasks each sent to a subagent | Under the SPEC-011 threshold: do them in the main thread |
 | The user cannot tell which model wrote a sub task | `▶ Session … · model …` before each launch (SPEC-011) |
+| Plan, sub task files or translation sent to a sonnet subagent "to save tokens" | Same model as the session: main thread, or a subagent without a `model` override (SPEC-012) |
