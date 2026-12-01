@@ -2,7 +2,7 @@
 name: e2e-evidence
 description: "Use when executing or reporting checklist-based E2E or manual tests with per-step evidence and OK/NG results. Triggers (vi): chạy E2E, tạo checklist test, test theo checklist, chụp từng bước, báo cáo OK/NG."
 metadata:
-  version: "1.0.21"
+  version: "1.0.22"
   suite: devskills
 ---
 
@@ -56,7 +56,8 @@ The user sees how far the run has got while it runs, not only at the end.
 - **`DS evidence progress --task <task> [--wait 90]`** prints the snapshot from the folder: cases done per result, the case running with how many steps have screenshots, the last progress.md lines. `--wait` first blocks until the run adds or changes a file (at most the given seconds). It is not a verdict; `DS evidence report` is.
 - **Who tells the user:**
   - The main thread runs the cases → after each case, and at once on NG or a stop, it prints one progress line.
-  - The run went to a background subagent (DLG-001) → in the same message launch a **tracker**: a background subagent on the latest Sonnet (Claude Code: `model: "sonnet"`; `model: "haiku"` when the session itself runs on Sonnet or Haiku) with effort `low`, read-only, with the brief in [run-and-capture.md](references/run-and-capture.md#6-track-progress-with-a-small-model). It loops `progress --wait 90` and sends each line to the main conversation (Claude Code: `SendMessage` to `main`; the user already sees it, so the main thread does not repeat it).
+  - The background runner or host can deliver intermediate progress → have the runner or host send each case result, NG and stop directly.
+  - A background runner cannot relay progress, but another background agent can send updates → launch one read-only **Haiku tracker** at effort `low` with the [relay brief](references/run-and-capture.md#6-track-progress-with-a-small-model).
   - The host cannot send messages from a background subagent → the main thread runs `DS evidence progress --task <task>` at each notification and whenever the user asks.
 - **A progress line** is `E2E <task> · <done>/<total> done · OK n · NG n · now <case-id> step NN/MM`; an NG adds `NG <case-id> step NN: expected <value> / screen <value>`; a stop adds what is needed from the user.
 
@@ -72,8 +73,8 @@ Every judged screenshot stays in the runner's context (about 1,370 tokens each),
 - **Group** a batch by `screens` or by sub task `tags` (`ST02`), so one runner logs in and navigates once.
 - **Batches run one after another**: they share the app, its database, the logins and the test records. Two batches run at the same time only when each has its own stack, database and login and no record is shared.
 - **Each runner** writes only its own case folders and appends to the shared `progress.md` (E2E-011); it does not run the report.
-- **One tracker for the whole run**, launched with the first batch; the next batch starts as soon as the previous one returns.
-- **Model**, never above the session's own model: sonnet for a checklist run that judges screenshots; haiku for an automated suite that only reports pass/fail with counts; the main model (no `model` override) for cases on money, permissions or approved shared data.
+- **One tracker for the whole run** if the fallback in E2E-011 is needed. Start it with the first batch. Start the next batch when the previous one returns.
+- **Model**, never above the session's own model: Sonnet for a checklist that judges screenshots. Use the main model (no `model` override) for money, permissions or approved shared data. Use a background command for an automated suite that only reports pass/fail with counts.
 - **Announce each batch** in the chat before launching it, one line: `▶ Session E2E <task> batch 2/3 · TC06–TC10 · model sonnet · effort default`. A line `✔ Session E2E <task> batch 2/3 · sonnet · OK n · NG n` follows when it returns; the tracker is announced the same way.
 - **After the last batch** the main thread opens the `ai/` image of every NG and PARTIAL step itself (DLG-005), then runs `DS evidence report` once over all case folders (E2E-007) and lists each session with its model in the message to the user.
 
@@ -129,7 +130,10 @@ Do not open images to re-encode them, do not hand-write HTML, and do not read a 
 - E2E-008 a failed case gets a reproduction (steps, data, expected vs observed) before any fix. In a test-only run the fix is a separate task with its own checklist run. When the run belongs to the task that implements the change, fix a confirmed in-scope regression as verify-ui FE-010 says, then rerun the case as a new run and keep the NG observation in its summary's Notes.
 - E2E-009 deviations from the checklist (another record used, a step skipped, different data) are written in the summary and lower the result to PARTIAL unless the purpose is still fully proven.
 - E2E-010 do not change application code, tests or the checklist's expected results to make a case pass.
-- E2E-011 progress is reported during the run: the runner appends each step, case result and stop to `progress.md` as it happens; the user gets a line after each case and at once on NG or a stop; tracking a background run uses the latest Sonnet at effort low, which only relays what `DS evidence progress` shows — it does not open screenshots, judge, edit, or announce the final verdict (that comes from `DS evidence report`).
+- E2E-011: Append each step, case result and stop to `progress.md` as it happens.
+  - Give the user a line after each case and at once on NG or a stop.
+  - Use the runner or host to deliver updates directly when supported. The fallback Haiku tracker only relays `DS evidence progress`.
+  - Use `DS evidence report` for the final verdict.
 - E2E-012 every case has `screens` (and `screen` per step), `kind`, and `tags` where they help, and every screen a Vietnamese name in `screen_names`; checklist and report filter by them and by result.
 - E2E-013 written text is lists, one fact per line, with the important values highlighted; no one-line walls of text.
 - E2E-014 pages are full width, desktop only (no mobile support or checks), with a folding left menu, folding blocks, dropdown filters with search, and pages; the report embeds its resized screenshots.
@@ -158,8 +162,8 @@ Learned from a real run (folder names, screenshot names, summary wording): [work
 | vi/en texts that translate the product's terms (`giá cả ngày`, `all-day price`) | Keep the original term: vi `終日料金 (giá cả ngày)` at its first use, en `終日料金` (E2E-013) |
 | A Playwright script written to frame each developer screenshot | `DS evidence frame --image … --output stepNN_….png --targets targets.json` (E2E-015) |
 | A tester's `Screenshot ….png` renamed or framed by the agent | Leave the tester's files as they are; the summary's `Image` column names them (E2E-004) |
-| 40-minute background run, the user hears nothing until it ends | Runner appends to `progress.md`; a Sonnet low-effort tracker relays each case (E2E-011) |
-| Tracking with the main model, or the tracker re-judging screenshots | Tracker on the latest Sonnet, effort low, relays `DS evidence progress` only |
+| 40-minute background run, the user hears nothing until it ends | Runner appends to `progress.md` and sends updates directly when supported (E2E-011) |
+| Runner cannot deliver updates directly | Use one Haiku tracker at low effort to relay `DS evidence progress` only when background messages are supported |
 | 25 cases in one runner until its context is full of screenshots | Batches of 5–8 cases, one runner each, one after another (E2E-016) |
 | Two batches at once against the same app and database | One after another; parallel only with an isolated stack per batch (E2E-016) |
 | The user cannot tell which model judged a batch | `▶ Session E2E … · model …` before each launch (E2E-016) |

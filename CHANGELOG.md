@@ -2,6 +2,20 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.22 (2026-12-02)
+
+- Automatic cleanup (measured: `~/.devskills/backups` had grown to 938 MB, 94 snapshots of about 23 MB each):
+  - `install`, `update`, `rollback` and `uninstall` keep the newest 3 skill backups per target; `rollback` still restores the newest.
+  - Agent-rules backups keep the newest 3 per rules file.
+  - `run start` keeps the newest 3 generated runs in `<repo>/.devskills/runs/`; hand-picked run ids stay.
+  - `run-tests` without `--run` keeps the newest 3 log folders per check id in `<repo>/.devskills/logs/`.
+  - `DEVSKILLS_BACKUP_KEEP` and `DEVSKILLS_STATE_KEEP` change the counts; entries not named like a timestamp are never removed.
+- Delegation (DLG-001..004), in delegate-subagent, dev-orchestrate, agent rules and the skill gate:
+  - Deterministic work (literal search, build, lint, test pass/fail) runs as a script or a background command with filtered output, not in a subagent.
+  - Subagents are for large new reads and independent work that needs judgment, grouped by material, at most 3 in parallel.
+  - Start fresh for self-contained work, resume the same agent for follow-up, fork only when most of the conversation is needed.
+- E2E-011: the runner or host reports each case, NG and stop directly when it can; otherwise one Haiku tracker at low effort relays `DS evidence progress`.
+
 ## 1.0.21 (2026-12-01)
 
 - Agent rules: long command output is filtered (`tail -n 40`, `grep`, counts) or run in a subagent; Bash output was 12% of re-sent context.

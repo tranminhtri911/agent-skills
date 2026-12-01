@@ -4,7 +4,7 @@ Use for Strict mode; Lightweight and Standard follow MODE-001 in the entrypoint.
 
 ## Workflow
 
-1. **G0 Scope.** Restate goal and acceptance criteria; write them as `acceptance.json` ([template](../assets/acceptance.json)). Apply the skill routing table and state `Skills: …`. `DS run start --risk R?` creates the evidence folder (`.devskills/runs/<id>/`, git-ignored). Ask only questions that change behavior or permissions.
+1. **G0 Scope.** Restate goal and acceptance criteria; write them as `acceptance.json` ([template](../assets/acceptance.json)). Apply the skill routing table and state `Skills: …`. `DS run start --risk R?` creates the evidence folder (`.devskills/runs/<id>/`, git-ignored; only the newest 3 generated runs are kept, `DEVSKILLS_STATE_KEEP` raises it when a baseline run must survive). Ask only questions that change behavior or permissions.
 2. **G1 Context.** discover-codebase → `DS inspect --feature <words> --run <id>`; then read the files it lists, starting with the project's bases and the reference module ("Project conventions"). Re-apply the routing table to what the map found (tables written, routes, screens, external calls) and load any newly matching skill.
 3. **G2 Design.** design-change for R2+. Fix the expected checks before running any: `DS roster init --run <id> --risk R?`, add checks with `DS roster add <check-id> --run <id> --reason "..."`.
    Apply TEST-013 to the traced flow and record applicable scenarios, expected outcomes and planned evidence in the existing acceptance criteria or test plan. Reconcile this list against the completed checks at G4, including missing evidence and material exclusions.

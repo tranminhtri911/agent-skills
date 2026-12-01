@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import time
@@ -405,3 +406,46 @@ def validate_run_id(run_id: str) -> str:
 
 def run_dir_for(root: Path, run_id: str) -> Path:
     return ensure_state_dir(root) / "runs" / validate_run_id(run_id)
+
+
+def keep_count_from_env(variable: str, default: int) -> int:
+    """Retention count from the environment; a missing, non-numeric or zero value gives `default`."""
+    raw_value = os.environ.get(variable, "").strip()
+    if not raw_value.isdigit() or int(raw_value) < 1:
+        return default
+    return int(raw_value)
+
+
+def prune_oldest_entries(directory: Path, name_pattern: re.Pattern[str], keep: int,
+                         protected: Path | None = None) -> list[Path]:
+    """Delete all but the `keep` newest entries of each group in `directory`; return what was removed.
+
+    Only entries whose whole name matches `name_pattern` are candidates, so hand-made files stay.
+    The pattern's `stamp` group orders entries (it must sort chronologically as text); its optional
+    `group` group splits them into sets pruned independently. Symlinks and `protected` are never
+    removed. Cleanup is best effort: an entry that cannot be deleted is left for the next run.
+    """
+    if keep < 1 or not directory.is_dir():
+        return []
+    groups: dict[str, list[tuple[str, Path]]] = {}
+    for entry in directory.iterdir():
+        match = name_pattern.fullmatch(entry.name)
+        if match is None or entry.is_symlink():
+            continue
+        group_key = match.groupdict().get("group") or ""
+        groups.setdefault(group_key, []).append((match.group("stamp"), entry))
+    removed: list[Path] = []
+    for entries in groups.values():
+        entries.sort()
+        for _, entry in entries[:-keep]:
+            if entry == protected:
+                continue
+            try:
+                if entry.is_dir():
+                    shutil.rmtree(entry)
+                else:
+                    entry.unlink()
+            except OSError:
+                continue
+            removed.append(entry)
+    return removed

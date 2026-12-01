@@ -230,6 +230,16 @@ python3 agent-skills.py rollback
 python3 agent-skills.py rollback --backup 20261028T101500123456Z
 ```
 
+Old backups are removed automatically:
+
+- `install`, `update`, `rollback` and `uninstall` keep the newest **3** backups per target under `~/.devskills/backups/`.
+- Agent-rules backups keep the newest **3** per rules file (`CLAUDE.md`, `AGENTS.md`).
+- `DEVSKILLS_BACKUP_KEEP=5` keeps more; folders not named like a backup timestamp are never touched.
+- In each project, `DS run start` keeps the newest **3** generated runs in `.devskills/runs/`.
+- `DS run-tests` without `--run` keeps the newest **3** log folders per check id in `.devskills/logs/`.
+- `DEVSKILLS_STATE_KEEP=5` keeps more, for example when a preservation baseline run must outlive several later runs.
+- Runs started with a hand-picked id are never removed.
+
 ### Sharing a release ZIP
 
 Do not zip the working folder by hand (Finder/Explorer adds `__MACOSX/` and includes `.git/`, `.devskills/`, caches and logs). Build from the source allowlist, then check it:

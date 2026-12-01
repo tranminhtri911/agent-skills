@@ -16,7 +16,8 @@
 
 Every installed skill is self-contained: SKILL.md + references/assets + scripts/ds.py
 + a vendored copy of the runtime in scripts/_runtime (with a hash manifest).
-Replaced or removed skills are backed up under ~/.devskills/backups/ first.
+Replaced or removed skills are backed up under ~/.devskills/backups/ first; only the
+newest 3 backups per target are kept (DEVSKILLS_BACKUP_KEEP changes the count).
 
 Skills load only when the agent decides a description matches, so install/update
 also write a short always-loaded rule (tools/agent-rules.md) into the target's
@@ -67,6 +68,11 @@ SKILL_GATE_INSTALLER = REPO / "tools" / "skill-gate" / "install.py"
 LOCK_FILE = REPO / "requirements-lock.txt"
 MARKER_NAME = ".devskills-install.json"
 BACKUP_ROOT = Path(os.environ.get("DEVSKILLS_BACKUP_DIR", Path.home() / ".devskills" / "backups"))
+# Each install copies the whole replaced skill set, so backups are pruned to the newest few.
+BACKUP_KEEP_ENV = "DEVSKILLS_BACKUP_KEEP"
+DEFAULT_BACKUP_KEEP = 3
+_BACKUP_STAMP = re.compile(r"\d{8}T\d{12}Z")  # now_stamp() format
+_AGENT_RULES_BACKUP = re.compile(r"(?P<stamp>\d{8}T\d{12}Z)-(?P<file>.+)")
 DEFAULT_VENV = Path(os.environ.get("DEVSKILLS_VENV", Path.home() / ".devskills" / "venv"))
 DEFAULT_EXTRAS = "ui,imaging,pdf"
 IGNORED_NAMES = {"__pycache__", ".DS_Store", ".pytest_cache"}
@@ -377,6 +383,60 @@ def remove_path(path: Path) -> None:
         rmtree_force(path)
 
 
+def backup_keep_count() -> int:
+    """Backups kept per target (and per rules file); a missing, non-numeric or zero value gives the default."""
+    raw_value = os.environ.get(BACKUP_KEEP_ENV, "").strip()
+    if not raw_value.isdigit() or int(raw_value) < 1:
+        return DEFAULT_BACKUP_KEEP
+    return int(raw_value)
+
+
+def remove_entries(paths: list[Path]) -> list[Path]:
+    """Best-effort delete: an entry that cannot be removed now is retried by the next prune."""
+    removed = []
+    for path in paths:
+        try:
+            remove_path(path)
+        except OSError:
+            continue
+        removed.append(path)
+    return removed
+
+
+def prune_skill_backups(target_root: Path, keep: int | None = None) -> list[Path]:
+    """Keep the newest `keep` timestamped backups of one target; folders with other names stay.
+
+    `rollback` restores the newest backup, which is always among those kept.
+    """
+    root = backup_dir_for(target_root)
+    if not root.is_dir():
+        return []
+    stamped = sorted(path for path in root.iterdir()
+                     if path.is_dir() and not path.is_symlink() and _BACKUP_STAMP.fullmatch(path.name))
+    return remove_entries(stamped[:-(keep or backup_keep_count())])
+
+
+def prune_agent_rules_backups(rules_dir: Path, keep: int | None = None) -> list[Path]:
+    """Keep the newest `keep` backups of each rules file (CLAUDE.md, AGENTS.md…) in `rules_dir`."""
+    if not rules_dir.is_dir():
+        return []
+    backups_by_file: dict[str, list[Path]] = {}
+    for path in rules_dir.iterdir():
+        match = _AGENT_RULES_BACKUP.fullmatch(path.name)
+        if match is not None and path.is_file() and not path.is_symlink():
+            backups_by_file.setdefault(match.group("file"), []).append(path)
+    removed = []
+    for backups in backups_by_file.values():
+        removed += remove_entries(sorted(backups)[:-(keep or backup_keep_count())])
+    return removed
+
+
+def report_pruned_backups(removed: list[Path]) -> None:
+    if removed:
+        print(f"  removed {len(removed)} old backup(s); keeping the newest {backup_keep_count()} "
+              f"(set {BACKUP_KEEP_ENV} to change)")
+
+
 def make_directory_link(destination: Path, source: Path) -> None:
     """Symlink a skill folder; Windows needs Developer Mode or an elevated shell for that."""
     try:
@@ -528,6 +588,7 @@ def write_agent_rules(path: Path, dry_run: bool, remove: bool = False) -> bool:
         backup.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, backup)
         print(f"    backup: {backup}")
+        report_pruned_backups(prune_agent_rules_backups(backup.parent))
     path.parent.mkdir(parents=True, exist_ok=True)
     temp_path = path.with_name(f".{path.name}.devskills-tmp")
     temp_path.write_text(updated, encoding="utf-8", newline=newline)
@@ -642,6 +703,7 @@ def install_or_update(args: argparse.Namespace, update_only: bool) -> int:
         installed.append(name)
     if installed and not args.dry_run:
         print(f"backups (if any): {backup_dir_for(target_root) / stamp}")
+        report_pruned_backups(prune_skill_backups(target_root))
         if not verify_installation(target_root, installed):
             return 1
         if args.target in CLAUDE_TARGETS and not args.target_dir:
@@ -813,6 +875,7 @@ def cmd_rollback(args: argparse.Namespace) -> int:
             make_directory_link(destination, Path(link_file.read_text(encoding="utf-8").strip()))
     if not args.dry_run:
         print(f"the replaced version is backed up as {stamp}")
+        report_pruned_backups(prune_skill_backups(target_root))
     return 0
 
 
@@ -832,6 +895,7 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
             remove_path(destination)
     if not args.dry_run:
         print(f"backup: {backup_dir_for(target_root) / stamp} (python3 agent-skills.py rollback restores it)")
+        report_pruned_backups(prune_skill_backups(target_root))
     if "dev-orchestrate" in selected_skills(args):
         apply_agent_rules(args, remove=True)
         apply_skill_gate(args, remove=True)

@@ -23,6 +23,8 @@ from devskills.fsutil import (
     atomic_write_json,
     current_repo_state,
     git_snapshot,
+    keep_count_from_env,
+    prune_oldest_entries,
     read_json,
     run_dir_for,
     utc_now_iso,
@@ -31,6 +33,14 @@ from devskills.models import CheckResult, UsageError
 
 RISK_LEVELS = ("R0", "R1", "R2", "R3")
 _CHECK_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+
+# Evidence folders under `.devskills/` would grow forever; only the newest few are kept.
+STATE_KEEP_ENV = "DEVSKILLS_STATE_KEEP"
+DEFAULT_STATE_KEEP = 3
+# Ids made by new_run_id(); runs started with a hand-picked id are never pruned.
+_GENERATED_RUN_DIR = re.compile(r"(?P<stamp>\d{8}-\d{6}-[0-9a-f]{4})")
+# `<check_id>-<YYYYmmdd-HHMMSS>` folders that run-tests writes to `.devskills/logs/` without a run.
+_CHECK_LOG_DIR = re.compile(r"(?P<group>[a-z0-9][a-z0-9._-]{0,63})-(?P<stamp>\d{8}-\d{6})")
 
 # Checks that protect against real-world damage; they can never be waived (plan §4.5).
 NON_WAIVABLE_CHECKS = frozenset({"security.secrets", "env.preflight"})
@@ -80,6 +90,7 @@ def start_run(repo_root: Path, risk: str | None, label: str | None) -> dict[str,
     run_dir = run_dir_for(repo_root, run_id)
     for sub_dir in ("checks", "artifacts", "logs"):
         (run_dir / sub_dir).mkdir(parents=True, exist_ok=True)
+    prune_oldest_entries(run_dir.parent, _GENERATED_RUN_DIR, state_keep_count(), protected=run_dir)
     snapshot = git_snapshot(repo_root)
     metadata = {
         "schema_version": SCHEMA_VERSION,
@@ -143,6 +154,16 @@ def logs_dir(repo_root: Path, run_id: str) -> Path:
     path = run_dir_checked(repo_root, run_id) / "logs"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def state_keep_count() -> int:
+    """How many run folders, and check logs per check id, stay under `.devskills/`."""
+    return keep_count_from_env(STATE_KEEP_ENV, DEFAULT_STATE_KEEP)
+
+
+def prune_check_logs(logs_root: Path, keep: int | None = None, protected: Path | None = None) -> list[Path]:
+    """Keep the newest `keep` log folders per check id in `.devskills/logs/`; return the removed ones."""
+    return prune_oldest_entries(logs_root, _CHECK_LOG_DIR, keep or state_keep_count(), protected=protected)
 
 
 def tag_changed_paths(paths: list[str]) -> set[str]:

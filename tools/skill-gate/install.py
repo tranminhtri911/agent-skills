@@ -32,7 +32,7 @@ BEGIN, END = "<!-- skill-gate:begin -->", "<!-- skill-gate:end -->"
 
 BLOCK = f"""{BEGIN}
 # Skill gate (enforced by hooks; source: agent-skills/tools/skill-gate)
-- Route skills by **what the work touches** (the request, the code it changes, the commands it runs), never by file names alone. Load them with the **Skill tool**, never from memory; once loaded, a skill stays loaded for the rest of the session (subagents load their own).
+- Route skills by **what the work touches** (the request, the code it changes, the commands it runs). Use the **Skill tool** once per skill per session. A fresh subagent loads skills for its own work when required.
 - Order for development work, combining devskills and superpowers: `dev-orchestrate` (routing) -> the superpowers process skill (`systematic-debugging` for a bug, `brainstorming` for a new feature, `writing-plans` for a multi-step plan, `test-driven-development` while implementing) -> **every** devskills domain skill the work touches -> `verification-before-completion` + `review-code` before handover. Where both cover a step, apply both: superpowers says how to work, devskills says which rules the change must meet.
 - Re-check the routing each time the work reaches a new area (data, screen, endpoint, external call, auth, test, command).
 - Before the first code edit print one line: `Skills: <names actually loaded>`. When delegating to a subagent, name the skills it must load in its prompt.

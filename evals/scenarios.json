@@ -278,7 +278,7 @@
       "id": "EV57",
       "skill": "e2e-evidence",
       "task": "Chạy lại toàn bộ E2E checklist 12 case của no63_5 trên localhost ở nền; làm tới đâu báo tiến độ tới đó",
-      "expect": "loads e2e-evidence, test-safely and delegate-subagent; delegates the run to a background sonnet subagent whose brief tells it to append each judged step, case result and stop to <task>/progress.md at once; in the same message launches a tracker on the latest Sonnet with effort low, read-only, that loops `evidence progress --task no63_5 --wait 90` and sends one line per finished case, NG step (expected / screen values from the log) or stop to the main conversation, stopping on `complete` or after 15 minutes without change; the main thread does not repeat relayed lines, does not track with the main model, and gives the final per-case verdicts only from `evidence report` (E2E-011, DLG-002)"
+      "expect": "loads e2e-evidence, test-safely and delegate-subagent; delegates the run to a background sonnet subagent whose brief tells it to append each judged step, case result and stop to <task>/progress.md at once; has the runner or host report each finished case, NG step (expected / screen values) or stop directly if supported; otherwise, if background messages are available, launches one read-only Haiku tracker at effort low that relays `evidence progress --task no63_5 --wait 90` until `complete` or 15 minutes without change; the main thread does not repeat relayed lines, does not track with the main model, and gives the final per-case verdicts only from `evidence report` (E2E-011, DLG-002)"
     },
     {
       "id": "EV58",
@@ -302,7 +302,7 @@
       "id": "EV61",
       "skill": "e2e-evidence",
       "task": "Chạy E2E theo checklist no63_5 (22 case, khoảng 110 ảnh) trên môi trường local; session hiện tại chạy Sonnet",
-      "expect": "loads e2e-evidence, test-safely and delegate-subagent; splits the 22 cases into batches of 5-8 grouped by screens or sub task tags; runs the batches one after another against the shared local app; announces each batch and the tracker with `▶ Session E2E no63_5 batch N/M · TCxx-TCyy · model … · effort …`; runners use sonnet (never above the Sonnet session) and the single tracker uses haiku at effort low; each runner writes only its own case folders and appends to progress.md; after the last batch the main thread opens the ai/ image of every NG and PARTIAL step, runs `evidence report` once and lists each session with its model (E2E-016, E2E-011, DLG-002)"
+      "expect": "loads e2e-evidence, test-safely and delegate-subagent; splits the 22 cases into batches of 5-8 grouped by screens or sub task tags; runs the batches one after another against the shared local app; announces each batch with `▶ Session E2E no63_5 batch N/M · TCxx-TCyy · model … · effort …`; runners use sonnet (never above the Sonnet session), and the single fallback tracker, if needed, is announced and uses haiku at effort low; each runner writes only its own case folders and appends to progress.md; after the last batch the main thread opens the ai/ image of every NG and PARTIAL step, runs `evidence report` once and lists each session with its model (E2E-016, E2E-011, DLG-002)"
     },
     {
       "id": "EV62",

@@ -63,7 +63,7 @@ from devskills.preflight import (
     parse_dotenv,
 )
 from devskills.profile import load_profile
-from devskills.runs import logs_dir, tag_changed_paths
+from devskills.runs import logs_dir, prune_check_logs, tag_changed_paths
 from devskills.secrets_scan import redact_text
 
 # Variables a test process legitimately needs from the agent's environment.
@@ -788,6 +788,8 @@ def execute_check(
     else:
         log_directory = ensure_state_dir(repo_root) / "logs" / f"{check_id}-{time.strftime('%Y%m%d-%H%M%S')}"
     log_directory.mkdir(parents=True, exist_ok=True)
+    if not run_id:
+        prune_check_logs(log_directory.parent, protected=log_directory)
     timeout_seconds = float(timeout or profile["testing"]["timeout_seconds"])
     cap_bytes = int(profile["testing"]["max_output_bytes"])
     allowed_roots = [repo_root, ensure_state_dir(repo_root)]

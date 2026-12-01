@@ -2,7 +2,7 @@
 name: dev-orchestrate
 description: "Use when a repository task needs routing, from a question about its code to a ticket, fix, test, review or commit. Start here, then apply the skills for the requested work. Triggers (vi): làm task, sửa lỗi, tính năng, test, review, commit. General programming questions can be answered directly."
 metadata:
-  version: "1.0.21"
+  version: "1.0.22"
   suite: devskills
 ---
 
@@ -25,7 +25,7 @@ Identify the requested action (inspect, plan, change, test, review), the affecte
 - Automated tests → test-safely; E2E/manual cases with per-step evidence → e2e-evidence too.
 - Infrastructure → design-infrastructure; source edits → write-maintainable-code and code-style; load code-documentation for new code that needs documentation and for explicit comment/docstring requests.
 - Project documents → index-project-knowledge; diff review → review-code.
-- New large document/source tree, or independent long work (build, suite, E2E) → delegate-subagent when the host has subagents (DLG-001). Decisions, edits and approvals stay in the main thread.
+- New large document/source tree or independent work that needs judgment → delegate-subagent when the host has subagents (DLG-001). Use a background command for deterministic runs that only need a short result. Decisions, edits and approvals stay in the main thread.
 
 **Order with superpowers, one plan per task (ROUTE-002).** This router first, then the superpowers process skill (debugging, brainstorming or planning), then the domain owners of the phase; test-driven-development while implementing; verification-before-completion and review-code before handover. For a ticket spec, task-spec owns `specs/<task>/plan.html` and replaces brainstorming and writing-plans; other written plans go where design-change says. Design and plan live in that one document even when superpowers suggests `docs/superpowers/`.
 

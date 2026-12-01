@@ -50,16 +50,18 @@ class DelegateSubagentSkillTest(unittest.TestCase):
         new_material = next(line for key, line in rows.items() if key.startswith("A new document"))
         self.assertTrue(new_material.rstrip(" |").endswith("sonnet"))
         mechanical = next(line for key, line in rows.items() if key.startswith("Mechanical search"))
+        self.assertIn("`rg`, a parser or a script first", mechanical)
         self.assertIn("haiku, effort high", mechanical)
-        independent = next(line for key, line in rows.items() if key.startswith("Independent long-running"))
-        self.assertIn("background subagent", independent)
+        independent = next(line for key, line in rows.items() if key.startswith("Independent long run"))
+        self.assertIn("Background command for build, lint or test pass/fail", independent)
+        self.assertIn("Background subagent for a run that needs interpretation or visual judgment", independent)
         self.assertIn("Escalate once, do not loop", rule_text("DLG-002"))
 
     def test_brief_has_goal_inputs_scope_safety_and_return_contract(self):
         brief = rule_text("DLG-003")
         for part in ("**Goal**", "**Inputs**", "**Scope**", "**Safety**", "**Return contract**"):
             self.assertIn(part, brief)
-        self.assertIn("do not inherit loaded skills", brief)
+        self.assertIn("Fresh subagents start without the parent's loaded skill content", brief)
         self.assertIn("do not hand over your hypothesis", brief)
 
     def test_every_template_has_a_return_contract(self):
@@ -73,7 +75,7 @@ class DelegateSubagentSkillTest(unittest.TestCase):
 
     def test_results_are_verified_and_never_invented(self):
         self.assertIn("never state a result that has not arrived", rule_text("DLG-004"))
-        self.assertIn("never one subagent per item", rule_text("DLG-004"))
+        self.assertIn("group related items into at most 3 concurrent batches", rule_text("DLG-004"))
         taking_back = rule_text("DLG-005")
         self.assertIn("open the cited source", taking_back)
         self.assertIn("name what was delegated", taking_back)
@@ -133,6 +135,9 @@ class DelegateSubagentRoutingTest(unittest.TestCase):
         self.assertNotIn("whatever the size", rule)
         self.assertIn("never one per item", gate.DELEGATION_HINT)
         self.assertIn("stay in the main thread", gate.DELEGATION_HINT)
+        self.assertIn("Use scripts or background commands for deterministic work", gate.DELEGATION_HINT)
+        self.assertIn("resume the same agent for follow-up", gate.DELEGATION_HINT)
+        self.assertIn("fork only when most of the parent conversation is needed", gate.DELEGATION_HINT)
         self.assertNotIn("whatever their size", gate.DELEGATION_HINT)
 
     def test_an_eval_scenario_covers_the_skill(self):

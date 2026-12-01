@@ -190,9 +190,11 @@ class ModelCapTest(unittest.TestCase):
         brief = read(SKILLS / "e2e-evidence" / "references" / "run-and-capture.md").split("## 6.", 1)[1]
         self.assertNotIn("never matches or exceeds", brief)
 
-    def test_the_tracker_stays_below_the_main_model(self):
+    def test_the_tracker_is_a_haiku_fallback_for_direct_updates(self):
         brief = read(SKILLS / "e2e-evidence" / "references" / "run-and-capture.md").split("## 6.", 1)[1]
-        self.assertIn('model: "haiku"', brief, "a Sonnet or Haiku session tracks with Haiku")
+        self.assertIn("If the runner cannot relay updates", brief)
+        self.assertIn('model: "haiku"', brief)
+        self.assertNotIn('model: "sonnet"', brief)
 
 
 class SessionSplitEvalTest(unittest.TestCase):

@@ -31,7 +31,9 @@ Return (max 300 words):
 - open questions. No pasted functions longer than 10 lines.
 ```
 
-## 3. Mechanical search or extraction (haiku, effort high)
+## 3. Mechanical search or extraction (haiku, effort high when interpretation is needed)
+
+Use `rg` or a script for literal matches and extraction from known formats. Use this brief when the search also needs to follow references or reconcile results.
 
 ```
 Goal: list every <definition / use / file / endpoint / value> of <X> in <folders>.
@@ -41,7 +43,9 @@ Return: a table <path:line | match | one-line context>, then the total count.
 If there are more than 50 matches, return the first 50 and the count.
 ```
 
-## 4. Independent run in the background (sonnet to explain failures; haiku for pass/fail with counts only)
+## 4. Independent run in the background (sonnet for interpretation)
+
+When the result is an exit status, counts and error lines, run a background command with filtered output and use the host's completion notification.
 
 ```
 Goal: run <build / test suite / lint / E2E checklist for task X> and report the outcome.
@@ -56,7 +60,7 @@ Return (max 20 lines):
 - paths of reports and screenshots. No full logs.
 ```
 
-An E2E run also appends each judged step, case result and stop to `<task>/progress.md`, and a tracker on the latest Sonnet at effort low relays it while the run goes: brief in e2e-evidence `references/run-and-capture.md` section 6.
+An E2E runner appends each judged step, case result and stop to `<task>/progress.md`. Follow E2E-011 for live progress. The fallback relay brief is in e2e-evidence `references/run-and-capture.md` section 6.
 
 ## How to start a subagent
 
@@ -64,14 +68,16 @@ An E2E run also appends each judged step, case result and stop to `<task>/progre
 
 | Field | Value |
 | --- | --- |
-| `subagent_type` | `Explore` for read-only search; `general-purpose` for reading plus running commands |
+| `subagent_type` | `Explore` for read-only search. Use `general-purpose` for work that needs commands or follow-up |
 | `model` | `haiku` or `sonnet` (DLG-002); omit to use the session's model |
-| `effort` | `high` with haiku for mechanical work; `low` with sonnet for a progress tracker |
-| `run_in_background` | for runs of more than a minute (DLG-004) |
+| `effort` | `high` with Haiku for searches that need interpretation. Use `low` for a Haiku progress relay |
+| `run_in_background` | for independent work while the main thread can continue (DLG-004) |
 | `isolation` | `worktree` when parallel subagents edit files |
 | `description` | 3-5 words: what it does |
 | `prompt` | the brief |
 
-Several independent subagents: put all their Agent calls in one message. A follow-up for the same material: SendMessage to that agent instead of a new Agent call.
+- Put independent Agent calls in one message.
+- Resume a follow-up with `SendMessage` to the existing agent ID when available.
+- Choose `fork` only when the task needs most of the parent's history and its model.
 
 **Codex and other hosts** — use the host's subagent or task tool when it has one, with the same brief and return contract. Without one, do the work inline and keep the main context lean: read in sections, write short notes, never re-read what you summarized.

@@ -110,7 +110,7 @@ The skill gate is installed by default (`--without-skill-gate` opts out): enforc
 | `index-project-knowledge` | Create/check `.knowledge/INDEX.md` for md/docx/xlsx/pptx/pdf/html/csv |
 | `task-spec` | Turn a requirement into `specs/<task>/`: verbatim `require.md`, `plan.html` (overview, current/target flow diagrams, changes, impact, sub tasks, verify, tests, risks, questions, estimate, deploy; one block per page), `sub_tasks/taskNN_*.md` and a vi/en/ja `checklist.html` |
 | `e2e-evidence` | Run or verify a task's E2E/manual test cases by checklist (vi/en/ja `checklist.html`), a screenshot per step, OK/NG summary per case and one `report.html` per task (overview of every case, then each step with its screenshots) under a gitignored evidence root |
-| `delegate-subagent` | Keep the main context small: new documents or source beyond the session's material go to a subagent that returns a sourced summary (sonnet; haiku for mechanical search), and independent long runs (build, test suite, E2E) run in the background; briefs, return contracts and verification of what comes back |
+| `delegate-subagent` | Run deterministic work with scripts or background commands. Delegate large reads and work that needs judgment, with brief sourced results. Start fresh, resume or fork based on the context needed |
 
 ## `ds.py` runtime
 

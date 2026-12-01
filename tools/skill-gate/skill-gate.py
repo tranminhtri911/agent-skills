@@ -341,13 +341,10 @@ DELEGATION_RE = re.compile(
     r"|\bsub\s*-?\s*agents?\b|\btach\s+agent\b|\bdelegate\b"
 )
 DELEGATION_HINT = (
-    "\nThis request reads new material or runs work beside the main thread: load delegate-subagent (if available) "
-    "before reading or running anything. Two or more independent tasks: small lookups with a known target stay in the "
-    "main thread; group the rest by related material into at most 3 subagents launched in one message, never one per "
-    "item. A single task: material not already in this session and larger "
-    "than a small lookup goes to "
-    "a subagent (sonnet; haiku with effort high for mechanical search) that returns a short sourced result; "
-    "independent long runs go to a background subagent (DLG-001, DLG-002)."
+    "\nFor large reads or independent runs, load delegate-subagent (if available). Small lookups stay in the main thread. "
+    "Use scripts or background commands for deterministic work. Group work that needs a subagent by related material "
+    "(at most 3 in parallel, never one per item). Start fresh for self-contained work, resume the same agent for "
+    "follow-up, and fork only when most of the parent conversation is needed (DLG-001..004)."
 )
 
 
@@ -622,7 +619,7 @@ RULE = (
     "Print `Skills: ...` before the first edit and list only loaded skills under `Skills applied`. "
     "Load code-documentation for new code that needs documentation or when the user explicitly asks to add comments or docstrings, "
     "if the skill is available. Keep the comments in scope. For routine maintenance, follow write-maintainable-code. "
-    "Delegate reading a new large document or source tree, and independent long runs, to a subagent per "
+    "Use scripts for deterministic work. Delegate large new reads and independent work that needs judgment per "
     "delegate-subagent when available. Code edits and test/DB/commit commands are blocked until their skills are loaded."
 )
 
@@ -815,7 +812,7 @@ def cmd_gate(p):
 
 def cmd_subagent(p):
     emit({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": (
-        "SKILL GATE: subagents do not inherit loaded skills. A read-only task (read, search, summarize) that "
+        "SKILL GATE: fresh subagents do not inherit loaded skill content. A read-only task (read, search, summarize) that "
         "edits nothing and runs no test, database or commit command needs none: keep your context for the task. "
         "Otherwise decide what it touches (data, screens, endpoints, external calls, auth, tests...) and load "
         "dev-orchestrate plus those domain skills with the Skill tool before working. Code edits and "
