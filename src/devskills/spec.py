@@ -248,6 +248,49 @@ def _validate_subtasks(subtasks: Any, problems: list[str]) -> None:
             problems.append(f"{where}.status: todo or done")
 
 
+# Vietnamese letters with diacritics: a plain string holding them is Vietnamese-only text, so the English and
+# Japanese pages would show Vietnamese. Code, paths, numbers and on-screen Japanese terms stay plain strings.
+VIETNAMESE_LETTER = re.compile(r"[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]", re.IGNORECASE)
+
+
+def _untranslated(value: Any) -> bool:
+    """A plain string of natural Vietnamese (or a list holding one) where {vi, en, ja} is expected."""
+    values = value if isinstance(value, list) else [value]
+    return any(isinstance(item, str) and VIETNAMESE_LETTER.search(item) for item in values)
+
+
+def language_findings(plan: dict[str, Any]) -> list[Finding]:
+    """SPEC-005/SPEC-010: plan.html switches between vi, en and ja, so every text is written in all three."""
+    places: list[str] = []
+    if _untranslated(plan.get("title")) or _untranslated(plan.get("summary")):
+        places.append("plan title/summary")
+
+    def diagram_untranslated(diagram: Any) -> bool:
+        if not isinstance(diagram, dict):
+            return False
+        labels = [node.get("label") for node in diagram.get("nodes") or []]
+        labels += [edge.get("label") for edge in diagram.get("edges") or [] if edge.get("label")]
+        return any(_untranslated(label) for label in labels)
+
+    def walk(items: list[dict[str, Any]], prefix: str) -> None:
+        for number, item in enumerate(items, start=1):
+            location = f"{prefix}.{number}"
+            if _untranslated(item.get("title")) or _untranslated(item.get("body")) or diagram_untranslated(item.get("diagram")):
+                places.append(location)
+            walk(item.get("items") or [], location)
+
+    for block in plan["blocks"]:
+        if _untranslated(block.get("title")) or _untranslated(block.get("not_applicable")):
+            places.append(f"plan {block['id']}")
+        walk(block.get("items") or [], f"plan {block['id']}")
+    places += [f"subtask {subtask['id']}" for subtask in plan["subtasks"] if _untranslated(subtask.get("title"))]
+    if not places:
+        return []
+    listed = ", ".join(places[:6]) + (f" and {len(places) - 6} more" if len(places) > 6 else "")
+    return [Finding("SPEC-LANG", "medium", f"{len(places)} place(s) written in Vietnamese only ({listed}); write each "
+                    "text as {vi, en, ja} so the English and Japanese pages are translated", path="plan")]
+
+
 def validate_plan(data: Any, task: str) -> list[str]:
     """Every problem in a plan (empty list = valid)."""
     if not isinstance(data, dict):
@@ -361,6 +404,7 @@ def collect_findings(task_dir: Path, plan: dict[str, Any], checklist: dict[str, 
         findings.append(Finding("SPEC-REQUIRE-EMPTY", "high",
                                 f"{REQUIRE_MD} has no requirement yet: paste the original request first", path=REQUIRE_MD))
     findings += _plan_readability(plan)
+    findings += language_findings(plan)
     for subtask in plan["subtasks"]:
         relative = f"{SUB_TASKS_DIR}/{subtask_file_name(subtask)}"
         findings += check_subtask_file(task_dir / relative, relative)

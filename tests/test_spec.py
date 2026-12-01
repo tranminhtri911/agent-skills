@@ -87,6 +87,20 @@ class FlowDiagramTest(unittest.TestCase):
         self.assertIn(f"url(#{marker})", svg)
         self.assertIn("<li><b>Start</b>", svg, "the flow is also given as text")
 
+    def test_labels_in_three_languages_draw_one_text_per_language(self):
+        diagram = {"nodes": [{"id": "a", "label": {"vi": "Mở 編集", "en": "Open 編集", "ja": "編集を開く"}, "kind": "start"},
+                             {"id": "b", "label": "buildMemo()"}],
+                   "edges": [{"from": "a", "to": "b", "label": {"vi": "đổi giờ", "en": "time changed", "ja": "時間変更"}}]}
+        self.assertEqual(flow_diagram.validate_diagram(diagram, "d"), [])
+        svg = flow_diagram.render_diagram(diagram, "t")
+        self.assertIn('<text class="label vi"', svg)
+        self.assertIn('<text class="label ja"', svg)
+        self.assertIn('<g class="edge-text en">', svg)
+        self.assertIn("buildMemo()", svg)
+        self.assertIn('<span class="ja">編集を開く</span>', svg, "the text version follows the language too")
+        diagram["nodes"][0]["label"] = {"vi": "Mở"}
+        self.assertIn("d.nodes[0].label: text or {vi, en, ja}", flow_diagram.validate_diagram(diagram, "d"))
+
     def test_wrap_counts_wide_characters(self):
         expected = ["案件登録案件登録", "案件登録案件登録", "案件登録"]
         self.assertEqual(flow_diagram.wrap_label("案件登録" * 5, 16), expected)
@@ -174,6 +188,25 @@ class SpecCommandTest(unittest.TestCase):
         data = json.loads(re.search(r'id="checklist-data">(.*?)</script>', page, flags=re.DOTALL).group(1))
         changes = next(case for case in data["cases"] if case["id"] == "changes")
         self.assertEqual((changes["block"], sorted(changes["tag"])), (["changes"], ["api", "frontend"]))
+
+    def test_the_plan_offers_vi_en_ja_like_the_checklist(self):
+        self.prepare()
+        self.build("--plan", str(self.plan_file), "--checklist", str(self.checklist_file))
+        page = (self.task_dir / "plan.html").read_text(encoding="utf-8")
+        for code in ("vi", "en", "ja"):
+            self.assertIn(f'data-set-lang="{code}"', page)
+
+    def test_texts_without_translations_are_reported(self):
+        plan = copy.deepcopy(PLAN)
+        plan["blocks"][0]["items"][0]["title"] = "Mục tiêu"
+        plan["blocks"][0]["items"][0]["body"] = "- Dòng ◆備品 ghi giá cả ngày"
+        findings = [finding for finding in spec.language_findings(plan) if finding.rule_id == "SPEC-LANG"]
+        self.assertEqual(len(findings), 1)
+        self.assertIn("plan overview.1", findings[0].message)
+        self.assertNotIn("buildMemo.ts", findings[0].message, "a file path needs no translation")
+
+    def test_the_example_plan_is_translated(self):
+        self.assertEqual([finding.message for finding in spec.language_findings(PLAN)], [])
 
     def test_the_example_plan_is_written_as_lists(self):
         prose = [finding.message for finding in spec._plan_readability(PLAN) if finding.rule_id == "SPEC-PROSE"]

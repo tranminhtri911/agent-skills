@@ -52,10 +52,11 @@ Before every step screenshot, draw red frames so the image says what it proves; 
 | `value` (default) | thick frame, light fill, numbered tag | each value the expected result names: one line of a memo, an amount, a status |
 
 - Take the targets from the step's expected result: every value it names gets a `value` frame, with its title. The tag `label` is the title and the expected value, short enough to read.
-- Every step image has one `area` frame **with a caption** (`label`) saying what the step checks: `Bước 3 · Tổng tiền trên PDF (見積書PDF)`. The caption has no number; the value tags are numbered.
-- Captions and tags are written in the language of the person who asked for the run (Vietnamese prompt → Vietnamese), with the on-screen term in brackets so the reader finds it on the screen:
-  - area: `Bước 1 · Dòng thiết bị trong ghi chú lịch (カレンダーメモ)`
-  - value: `Tổng tiền (合計) = 3,300円`, `Thiết bị (備品) = (1,100円)×1`
+- Every step image has one `area` frame **with a caption** (`label`) saying what the step checks. The caption has no number; the value tags are numbered.
+- Captions and tags are written in the system's language (checklist `system_language`: the language of the product's screens), so they read like the screen they mark:
+  - screenshots of an automated run: the system's language only — area `手順3 · 見積書PDFの合計`, value `合計 = 3,300円`;
+  - a developer's screenshots (`DS evidence frame`): the Vietnamese follows in brackets — `手順3 · 見積書PDFの合計 (Bước 3 · Tổng tiền trên PDF)`, `合計 = 3,300円 (Tổng tiền)`;
+  - an English system: the same with English in place of Japanese.
 - A memo or other multi-line field: `line:` frames just the line of its value that contains the text, not the whole field.
 - `e2eHighlight` returns `found: false` with a reason for a target it could not place. Fix the selector or text and draw again; never capture with a missing frame.
 - Frames sit outside the element with a light fill; if one still hides a value, use `kind: 'title'` for that target or take a `stepNNb` without it.
@@ -70,14 +71,16 @@ Load it from this skill's folder (`<skill dir>/assets/highlight.js`); a browser 
 
 ```json
 [
-  {"kind": "area", "rect": [24, 80, 600, 130], "label": "Bước 3 · Tổng tiền trên PDF (見積書PDF)"},
-  {"kind": "value", "rect": [1124, 222, 130, 30], "label": "Tổng tiền (合計) = 31,460円"}
+  {"kind": "area", "rect": [24, 80, 600, 130], "label": {"ja": "手順3 · 見積書PDFの合計", "vi": "Bước 3 · Tổng tiền trên PDF"}},
+  {"kind": "value", "rect": [1124, 222, 130, 30], "label": {"ja": "合計 = 31,460円", "vi": "Tổng tiền"}}
 ]
 ```
 
 - [ ] Run `DS evidence frame --image "<case>/Screenshot … .png" --output <case>/step03_pdf-total.png --targets <scratch>/targets.json`:
   - the original moves to `<case>/raw/` (the report ignores sub folders);
   - the framed image gets the step name: no separate rename;
+  - each label is drawn as `<system language> (<Vietnamese>)`; the system's language comes from `system_language` in the task's checklist.json (or `--system-language`);
+  - `EVIDENCE-FRAME-NO-VI` means a label has no Vietnamese;
   - `EVIDENCE-FRAME-NO-CAPTION` means the area caption is missing; `EVIDENCE-FRAME-NOT-PLACED` means a rectangle is off the image.
 - [ ] Open the framed image and check the frames sit on the values (E2E-005), then write the summary and run `DS evidence report`.
 

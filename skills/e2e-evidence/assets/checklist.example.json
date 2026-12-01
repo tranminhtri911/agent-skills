@@ -2,8 +2,8 @@
   "schema": "devskills.e2e-checklist/1",
   "task": "demo42",
   "title": {
-    "vi": "Giá cả ngày cho thiết bị trong ghi chú lịch",
-    "en": "All-day equipment price in the calendar memo",
+    "vi": "終日料金 (giá cả ngày) cho 備品 (thiết bị) trong カレンダーメモ (ghi chú lịch)",
+    "en": "終日料金 for 備品 in カレンダーメモ",
     "ja": "カレンダーメモの備品に終日料金を反映"
   },
   "summary": [
@@ -13,13 +13,13 @@
       "ja": "サンプル（架空データ）"
     },
     {
-      "vi": "Phòng cả ngày: cái đầu theo giá cả ngày, từ cái thứ hai theo giá thường",
-      "en": "All-day room: 1st unit at the all-day price, the rest at the normal price",
+      "vi": "Phòng 終日 (cả ngày): cái đầu theo 終日料金 (giá cả ngày), từ cái thứ hai theo 通常料金 (giá thường)",
+      "en": "終日 room: 1st unit at 終日料金, the rest at 通常料金",
       "ja": "終日: 1個目は終日料金、2個目以降は通常料金"
     },
     {
-      "vi": "Memo, chi tiết booking và PDF cùng số tiền",
-      "en": "Memo, booking detail and PDF show the same amount",
+      "vi": "Memo, 案件詳細 (chi tiết booking) và PDF cùng số tiền",
+      "en": "Memo, 案件詳細 and PDF show the same amount",
       "ja": "メモ・案件詳細・PDFが同じ金額"
     }
   ],
@@ -27,7 +27,9 @@
     "branch": "fix/demo42",
     "base": "main",
     "ticket": "DEMO-42",
-    "docs": ["docs/specs/demo42.md"]
+    "docs": [
+      "docs/specs/demo42.md"
+    ]
   },
   "environment": {
     "vi": "Local: http://127.0.0.1:8000 (DB test tạo riêng cho lần chạy)",
@@ -35,42 +37,52 @@
     "ja": "ローカル: http://127.0.0.1:8000（実行用に作成したテストDB）"
   },
   "page_size": 10,
+  "system_language": "ja",
   "screen_names": {
-    "案件登録": {"vi": "Đăng ký đặt phòng", "en": "Booking form"},
-    "案件詳細": {"vi": "Chi tiết đặt phòng", "en": "Booking detail"},
-    "見積書PDF": {"vi": "PDF báo giá", "en": "Quote PDF"}
+    "案件登録": {
+      "vi": "Đăng ký đặt phòng",
+      "en": "Booking form"
+    },
+    "案件詳細": {
+      "vi": "Chi tiết đặt phòng",
+      "en": "Booking detail"
+    },
+    "見積書PDF": {
+      "vi": "PDF báo giá",
+      "en": "Quote PDF"
+    }
   },
   "preparation": [
     {
-      "vi": "DEMO Projector: 500 / cái, cả ngày 1,000, bật 「áp dụng giá cả ngày」, thuế 10%",
-      "en": "DEMO Projector: 500 per unit, all-day 1,000, all-day option on, tax 10%",
+      "vi": "DEMO Projector: 単価 (đơn giá) 500, 終日 (cả ngày) 1,000, bật 「終日料金を適用」 (áp dụng giá cả ngày), thuế 10%",
+      "en": "DEMO Projector: 単価 500 per unit, 終日 1,000, 終日料金を適用 option on, tax 10%",
       "ja": "DEMO Projector: 単価500円、終日1,000円、終日料金を適用、税率10%"
     },
     {
-      "vi": "DEMO Room A, 8:00 - 20:00: vượt giới hạn → áp dụng cả ngày",
-      "en": "DEMO Room A, 8:00 - 20:00: over the cap → all-day",
+      "vi": "DEMO Room A, 8:00 - 20:00: vượt giới hạn → áp dụng 終日 (cả ngày)",
+      "en": "DEMO Room A, 8:00 - 20:00: over the cap → 終日",
       "ja": "DEMO Room A 8:00 - 20:00: 上限超過 → 終日"
     },
     {
-      "vi": "DEMO Room A, 10:00 - 12:00: không áp dụng cả ngày",
-      "en": "DEMO Room A, 10:00 - 12:00: not all-day",
+      "vi": "DEMO Room A, 10:00 - 12:00: không áp dụng 終日 (cả ngày)",
+      "en": "DEMO Room A, 10:00 - 12:00: not 終日",
       "ja": "DEMO Room A 10:00 - 12:00: 終日にならない"
     }
   ],
   "rules": [
     {
-      "vi": "Cái đầu tiên = giá cả ngày",
-      "en": "1st unit = all-day price",
+      "vi": "Cái đầu tiên = 終日料金 (giá cả ngày)",
+      "en": "1st unit = 終日料金",
       "ja": "1個目＝終日料金"
     },
     {
-      "vi": "Từ cái thứ hai = giá thường",
-      "en": "2nd unit onward = normal price",
+      "vi": "Từ cái thứ hai = 通常料金 (giá thường)",
+      "en": "2nd unit onward = 通常料金",
       "ja": "2個目以降＝通常料金"
     },
     {
-      "vi": "Memo, chi tiết booking và PDF cùng số tiền",
-      "en": "Memo, booking detail and PDF agree",
+      "vi": "Memo, 案件詳細 (chi tiết booking) và PDF cùng số tiền",
+      "en": "Memo, 案件詳細 and PDF agree",
       "ja": "メモ・案件詳細・PDFで同じ金額"
     }
   ],
@@ -79,59 +91,158 @@
       "id": "demo42-TC01",
       "slug": "create-allday-qty3",
       "kind": "main",
-      "screens": ["案件登録", "案件詳細", "見積書PDF"],
-      "tags": ["ST01", "memo"],
-      "title": {"vi": "Tạo booking cả ngày, thiết bị × 3", "en": "Create an all-day booking, equipment × 3", "ja": "終日の案件を登録、備品 × 3"},
-      "purpose": {"vi": "Memo, chi tiết và PDF cùng cách tính giá cả ngày.", "en": "Memo, detail and PDF use the same all-day calculation.", "ja": "メモ・詳細・PDFが同じ終日計算になること。"},
+      "screens": [
+        "案件登録",
+        "案件詳細",
+        "見積書PDF"
+      ],
+      "tags": [
+        "ST01",
+        "memo"
+      ],
+      "title": {
+        "vi": "Tạo 案件 (booking) 終日 (cả ngày), 備品 (thiết bị) × 3",
+        "en": "Create a 終日 案件, 備品 × 3",
+        "ja": "終日の案件を登録、備品 × 3"
+      },
+      "purpose": {
+        "vi": "Memo, chi tiết và PDF cùng cách tính 終日 (cả ngày).",
+        "en": "Memo, detail and PDF use the same 終日 calculation.",
+        "ja": "メモ・詳細・PDFが同じ終日計算になること。"
+      },
       "preconditions": [
-        {"vi": "Đăng nhập bằng tài khoản test demo-admin.", "en": "Log in as the test account demo-admin.", "ja": "テスト用アカウント demo-admin でログインする。"}
+        {
+          "vi": "Đăng nhập bằng tài khoản test demo-admin.",
+          "en": "Log in as the test account demo-admin.",
+          "ja": "テスト用アカウント demo-admin でログインする。"
+        }
       ],
       "data": [
-        {"label": {"vi": "Tên khách", "en": "Customer", "ja": "請求先名"}, "value": "DEMO42 Booking 001"},
-        {"label": {"vi": "Thời gian", "en": "Time", "ja": "時間"}, "value": "08:00 - 20:00"},
-        {"label": {"vi": "Thiết bị", "en": "Equipment", "ja": "備品"}, "value": "DEMO Projector × 3"}
+        {
+          "label": {
+            "vi": "請求先名 (tên khách)",
+            "en": "請求先名",
+            "ja": "請求先名"
+          },
+          "value": "DEMO42 Booking 001"
+        },
+        {
+          "label": {
+            "vi": "Thời gian",
+            "en": "Time",
+            "ja": "時間"
+          },
+          "value": "08:00 - 20:00"
+        },
+        {
+          "label": {
+            "vi": "備品 (thiết bị)",
+            "en": "備品",
+            "ja": "備品"
+          },
+          "value": "DEMO Projector × 3"
+        }
       ],
       "steps": [
         {
-          "action": {"vi": "Mở màn hình tạo booking, chọn DEMO Room A, 08:00 - 20:00.", "en": "Open the booking form, choose DEMO Room A, 08:00 - 20:00.", "ja": "案件登録を開き、DEMO Room A・08:00 - 20:00を指定する。"},
+          "action": {
+            "vi": "Mở 案件登録 (màn hình tạo booking), chọn DEMO Room A, 08:00 - 20:00.",
+            "en": "Open 案件登録, choose DEMO Room A, 08:00 - 20:00.",
+            "ja": "案件登録を開き、DEMO Room A・08:00 - 20:00を指定する。"
+          },
           "screen": "案件登録",
           "data": "DEMO Room A, 08:00 - 20:00",
-          "expected": {"vi": "Phần dự toán hiện nhãn 「áp dụng cả ngày」.", "en": "The estimate shows the all-day label.", "ja": "見積に終日上限適用と表示される。"}
+          "expected": {
+            "vi": "Phần 見積 (dự toán) hiện nhãn 「終日上限適用」 (áp dụng trần cả ngày).",
+            "en": "The 見積 shows the 終日上限適用 label.",
+            "ja": "見積に終日上限適用と表示される。"
+          }
         },
         {
-          "action": {"vi": "Thêm DEMO Projector, số lượng 3.", "en": "Add DEMO Projector, quantity 3.", "ja": "DEMO Projectorを数量3で追加する。"},
+          "action": {
+            "vi": "Thêm DEMO Projector, số lượng 3.",
+            "en": "Add DEMO Projector, quantity 3.",
+            "ja": "DEMO Projectorを数量3で追加する。"
+          },
           "screen": "案件登録",
           "data": "DEMO Projector × 3",
-          "expected": {"vi": "Memo có đúng 2 dòng:", "en": "The memo shows exactly 2 lines:", "ja": "メモに次の2行が表示される:"},
+          "expected": {
+            "vi": "Memo có đúng 2 dòng:",
+            "en": "The memo shows exactly 2 lines:",
+            "ja": "メモに次の2行が表示される:"
+          },
           "expected_block": "・DEMO Projector(1,100円)×1\n・DEMO Projector(550円)×2"
         },
         {
           "screen": "案件詳細",
-          "action": {"vi": "Bấm Lưu, mở chi tiết booking và PDF.", "en": "Save, then open the booking detail and the PDF.", "ja": "登録し、案件詳細とPDFを開く。"},
-          "expected": {"vi": "Thiết bị chưa thuế 2,000 (1,000 + 500 × 2), đã gồm thuế 2,200 ở cả chi tiết và PDF.", "en": "Equipment 2,000 excl. tax (1,000 + 500 × 2), 2,200 incl. tax on both detail and PDF.", "ja": "備品は税抜2,000円（1,000 + 500 × 2）、税込2,200円で詳細・PDFとも一致する。"}
+          "action": {
+            "vi": "Bấm 登録する (nút đăng ký), mở 案件詳細 (chi tiết booking) và PDF.",
+            "en": "Click 登録する, then open 案件詳細 and the PDF.",
+            "ja": "登録し、案件詳細とPDFを開く。"
+          },
+          "expected": {
+            "vi": "備品 (thiết bị) chưa thuế 2,000 (1,000 + 500 × 2), đã gồm thuế 2,200 ở cả chi tiết và PDF.",
+            "en": "備品 2,000 excl. tax (1,000 + 500 × 2), 2,200 incl. tax on both detail and PDF.",
+            "ja": "備品は税抜2,000円（1,000 + 500 × 2）、税込2,200円で詳細・PDFとも一致する。"
+          }
         }
       ],
       "notes": [
-        {"vi": "Synthetic example.", "en": "Synthetic example.", "ja": "架空データの例。"},
-        {"vi": "Dùng lại booking này cho TC02.", "en": "TC02 reuses this booking form.", "ja": "TC02でこのフォームを使う。"}
+        {
+          "vi": "Synthetic example.",
+          "en": "Synthetic example.",
+          "ja": "架空データの例。"
+        },
+        {
+          "vi": "Dùng lại booking này cho TC02.",
+          "en": "TC02 reuses this booking form.",
+          "ja": "TC02でこのフォームを使う。"
+        }
       ]
     },
     {
       "id": "demo42-TC02",
       "slug": "short-time-no-allday",
       "kind": "branch",
-      "screens": ["案件登録"],
-      "tags": ["ST01"],
-      "title": {"vi": "Thời gian ngắn: không áp dụng cả ngày", "en": "Short time: no all-day price", "ja": "短時間: 終日にならない"},
-      "purpose": {"vi": "Không áp dụng cả ngày thì mọi cái tính giá thường.", "en": "Without all-day every unit uses the normal price.", "ja": "終日でない場合は全て通常料金。"},
+      "screens": [
+        "案件登録"
+      ],
+      "tags": [
+        "ST01"
+      ],
+      "title": {
+        "vi": "Thời gian ngắn: không áp dụng 終日 (cả ngày)",
+        "en": "Short time: not 終日",
+        "ja": "短時間: 終日にならない"
+      },
+      "purpose": {
+        "vi": "Không phải 終日 (cả ngày) thì mọi cái tính 通常料金 (giá thường).",
+        "en": "Without 終日 every unit uses 通常料金.",
+        "ja": "終日でない場合は全て通常料金。"
+      },
       "data": [
-        {"label": {"vi": "Thời gian", "en": "Time", "ja": "時間"}, "value": "10:00 - 12:00"}
+        {
+          "label": {
+            "vi": "Thời gian",
+            "en": "Time",
+            "ja": "時間"
+          },
+          "value": "10:00 - 12:00"
+        }
       ],
       "steps": [
         {
           "screen": "案件登録",
-          "action": {"vi": "Ở form của TC01 (chưa lưu), đổi thời gian thành 10:00 - 12:00.", "en": "On the TC01 form (not saved), change the time to 10:00 - 12:00.", "ja": "TC01のフォーム（未保存）で時間を10:00 - 12:00に変更する。"},
-          "expected": {"vi": "Memo chỉ còn 1 dòng:", "en": "The memo shows one line:", "ja": "メモは1行になる:"},
+          "action": {
+            "vi": "Ở form của TC01 (chưa lưu), đổi thời gian thành 10:00 - 12:00.",
+            "en": "On the TC01 form (not saved), change the time to 10:00 - 12:00.",
+            "ja": "TC01のフォーム（未保存）で時間を10:00 - 12:00に変更する。"
+          },
+          "expected": {
+            "vi": "Memo chỉ còn 1 dòng:",
+            "en": "The memo shows one line:",
+            "ja": "メモは1行になる:"
+          },
           "expected_block": "・DEMO Projector(550円)×3"
         }
       ]

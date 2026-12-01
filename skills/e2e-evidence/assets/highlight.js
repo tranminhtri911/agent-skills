@@ -25,8 +25,9 @@
  *         'value' (default) thick frame with a light fill around the value being checked
  *   label: 'caption'         on a value or title: numbered tag next to the frame with the title and the expected
  *                            value; on an area: an unnumbered caption on its top-left corner saying what the step
- *                            checks. Write both in the language of the person who asked for the run, keeping the
- *                            on-screen term in brackets: 'Tổng tiền (合計) = 3,300円', 'Bước 3 · Tổng tiền trên PDF'.
+ *                            checks. Write both in the system's language (the language of the product's screens):
+ *                            '合計 = 3,300円', '手順3 · 見積書PDFの合計'. `evidence frame` adds the Vietnamese in
+ *                            brackets on a developer's screenshots: '合計 = 3,300円 (Tổng tiền)'.
  *
  * The frames sit outside the element and leave the text readable; nothing in the page is changed except an
  * overlay layer (and the scroll position of a field whose line is out of view). Returns one entry per

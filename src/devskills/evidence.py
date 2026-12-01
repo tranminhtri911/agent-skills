@@ -205,7 +205,10 @@ def _label_list(values: Any, path: str, problems: list[str]) -> None:
             problems.append(f"{path}[{index}]: at most {LABEL_MAX_LENGTH} characters")
 
 
-TRANSLATED_LANGUAGES = ("vi", "en")  # screen names stay in the product's language; these get a translation beside it
+# Screen names stay in the product's language. `screen_names` may hold vi and en names; only the Vietnamese
+# page shows one beside the original (the user's own language), the other pages show the name alone.
+SCREEN_NAME_LANGUAGES = ("vi", "en")
+TRANSLATED_LANGUAGES = ("vi",)
 
 
 def _validate_screen_names(names: Any, problems: list[str]) -> None:
@@ -218,7 +221,7 @@ def _validate_screen_names(names: Any, problems: list[str]) -> None:
     for name, translations in names.items():
         if not isinstance(translations, dict) or not all(
                 isinstance(translations.get(language), str) and translations[language].strip()
-                for language in TRANSLATED_LANGUAGES if language in translations):
+                for language in SCREEN_NAME_LANGUAGES if language in translations):
             problems.append(f"screen_names.{name}: must be {{vi, en}} with non-empty texts")
 
 
@@ -238,6 +241,8 @@ def validate_checklist(data: Any) -> list[str]:
     _text_list(data.get("preparation"), "preparation", problems)
     _text_or_list(data.get("rules"), "rules", problems)
     _validate_screen_names(data.get("screen_names"), problems)
+    if data.get("system_language") is not None and data["system_language"] not in LANGUAGES:
+        problems.append(f"system_language: one of {', '.join(LANGUAGES)} (the language the product's screens use)")
     page_size = data.get("page_size", DEFAULT_PAGE_SIZE)
     if not isinstance(page_size, int) or isinstance(page_size, bool) or not 1 <= page_size <= 100:
         problems.append("page_size: integer 1-100")
@@ -441,14 +446,14 @@ NON_LATIN_NAME = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 
 
 def screen_html(name: str, names: dict[str, Any]) -> str:
-    """The screen name as on screen, then its translation in the page language (vi, en); none in Japanese."""
+    """The screen name as on screen, then its Vietnamese name on the Vietnamese page only."""
     translations = names.get(name) if isinstance(names.get(name), dict) else {}
     return esc(name) + "".join(f'<span class="{language} tr"> ({esc(translations[language])})</span>'
                                for language in TRANSLATED_LANGUAGES if translations.get(language))
 
 
 def screen_search_text(name: str, names: dict[str, Any]) -> str:
-    """What a filter's search box matches for a screen: the name and every translation."""
+    """What a filter's search box matches for a screen: the name and its Vietnamese name."""
     translations = names.get(name) if isinstance(names.get(name), dict) else {}
     return " ".join([name] + [translations[language] for language in TRANSLATED_LANGUAGES if translations.get(language)]).lower()
 
@@ -524,18 +529,18 @@ def label_html(key: str) -> str:
     return text_html(UI_LABELS[key])
 
 
-def page_shell(title: str, body: str, script: str, data_json: str = "", extra_style: str = "") -> str:
+def page_shell(title: str, body: str, script: str, data_json: str = "", extra_style: str = "", lang: str = "vi") -> str:
     """Complete self-contained HTML document: inline style, page body, optional embedded JSON data, inline script."""
     data_block = f'<script type="application/json" id="checklist-data">{data_json}</script>\n' if data_json else ""
     return f"""<!DOCTYPE html>
-<html lang="vi">
+<html lang="{lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{esc(title)}</title>
 <style>{PAGE_STYLE}{extra_style}</style>
 </head>
-<body data-lang="vi">
+<body data-lang="{lang}">
 {body}
 {data_block}<script>{script}</script>
 </body>
@@ -543,13 +548,15 @@ def page_shell(title: str, body: str, script: str, data_json: str = "", extra_st
 """
 
 
+LANGUAGE_BUTTONS = (("vi", "VN"), ("en", "EN"), ("ja", "日本語"))
+
+
 def toolbar_html(extra_buttons: str = "", with_cases: bool = True) -> str:
     """Language switch, progress and, on pages that list cases, the menu toggle and expand/collapse buttons."""
-    languages = "".join(f'<button type="button" data-set-lang="{code}">{name}</button>'
-                        for code, name in (("vi", "VN"), ("en", "EN"), ("ja", "日本語")))
+    switch = "".join(f'<button type="button" data-set-lang="{code}">{name}</button>' for code, name in LANGUAGE_BUTTONS)
     if not with_cases:
-        return f'<div class="toolbar">{languages}<span class="sep"></span></div>'
-    return (f'<div class="toolbar"><button type="button" class="menu-toggle" id="menuToggle">☰</button>{languages}'
+        return f'<div class="toolbar">{switch}<span class="sep"></span></div>'
+    return (f'<div class="toolbar"><button type="button" class="menu-toggle" id="menuToggle">☰</button>{switch}'
             f'<span class="sep"></span><span class="progress" id="progress"></span>'
             f'<button type="button" id="expandAll">{label_html("expand_all")}</button>'
             f'<button type="button" id="collapseAll">{label_html("collapse_all")}</button>{extra_buttons}</div>')

@@ -418,6 +418,8 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
     evidence_frame.add_argument("--output", required=True, help="framed step image, stepNN[a-z]_<what-is-shown>.png")
     evidence_frame.add_argument("--targets", required=True, metavar="FILE",
                                 help="JSON list of {kind: area|title|value, rect: [x, y, w, h] in image pixels, label}")
+    evidence_frame.add_argument("--system-language", choices=["vi", "en", "ja"],
+                                help="language of the product's screens (default: system_language in checklist.json)")
     evidence_frame.add_argument("--highlight-js", metavar="FILE", help="highlight.js to use (default: the skill's asset)")
     evidence_frame.set_defaults(handler="devskills.evidence_frame:cmd_frame")
     evidence_progress = evidence_actions.add_parser(

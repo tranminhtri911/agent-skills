@@ -41,7 +41,8 @@ A *text* is a string shown in every language, or `{"vi": "...", "en": "...", "ja
 | `summary` | | list of texts (or one short text): the request and what the run proves, one fact per item |
 | `source` | | `{branch, base, ticket, docs: [...]}` |
 | `environment` | | text: where the cases run (local URL, or the approved shared environment) |
-| `screen_names` | | `{"案件詳細": {"vi": "Chi tiết đặt phòng", "en": "Booking detail"}}`: the translation shown beside a screen name on the Vietnamese and English page (the Japanese page shows the name alone); every non-Latin screen name needs at least `vi` (`EVIDENCE-SCREEN-NO-VI`) |
+| `system_language` | | `ja`, `en` or `vi`: the language of the product's screens; frame captions and tags are written in it |
+| `screen_names` | | `{"案件詳細": {"vi": "Chi tiết đặt phòng"}}`: the Vietnamese name shown beside a screen name on the Vietnamese page only (the English and Japanese pages show the name alone); every non-Latin screen name needs `vi` (`EVIDENCE-SCREEN-NO-VI`) |
 | `page_size` | | cases per page in the HTML (default 10); every page shows its totals |
 | `preparation` | | list of texts: master data, accounts, dates to prepare |
 | `rules` | | text or list of texts: the rule under test, one fact per item |
@@ -64,4 +65,4 @@ Case fields:
 
 At least one step of every case has an expected result. A paragraph (a single text over 100 characters, or with two sentences or clauses) and a list item over 160 characters are reported (`EVIDENCE-TEXT-LONG`): split them into list items (E2E-013).
 
-Labels make the pages filterable (E2E-012): `checklist.html` and `report.html` have one dropdown each for result, screen, kind and tag (the checklist also for tick progress), each with a box to type in. Write the three languages yourself with the product's real screen labels (keep Japanese UI labels such as 登録する as they appear on screen in every language).
+Labels make the pages filterable (E2E-012): `checklist.html` and `report.html` have one dropdown each for result, screen, kind and tag (the checklist also for tick progress), each with a box to type in. Write the three languages yourself. The product's terms (screens, fields, buttons, messages, business concepts such as 終日料金, 備品, 案件詳細) stay in the system's language in every translation, so a reader can match them to the screen: the vi text adds the Vietnamese in brackets at the term's first use (`終日料金 (giá cả ngày)`), the en and ja texts keep the term alone.

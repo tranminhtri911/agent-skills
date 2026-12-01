@@ -1,8 +1,38 @@
 {
   "schema": "devskills.task-plan/1",
   "task": "demo42",
-  "title": "demo42 — Giá cả ngày cho thiết bị trong ghi chú lịch",
-  "summary": ["Synthetic example", "Phòng áp dụng giá cả ngày + thiết bị bật 「áp dụng giá cả ngày」", "Cái đầu tiên: giá cả ngày", "Từ cái thứ hai: giá thường", "Dòng thiết bị trong カレンダーメモ ghi đúng như vậy"],
+  "title": {
+    "vi": "demo42 — 終日料金 (giá cả ngày) cho 備品 (thiết bị) trong カレンダーメモ (ghi chú lịch)",
+    "en": "demo42 — 終日料金 for 備品 in the カレンダーメモ",
+    "ja": "demo42 — カレンダーメモの備品に終日料金を表示する"
+  },
+  "summary": [
+    {
+      "vi": "Synthetic example",
+      "en": "Synthetic example",
+      "ja": "Synthetic example (合成サンプル)"
+    },
+    {
+      "vi": "Phòng áp dụng 終日料金 (giá cả ngày) + 備品 (thiết bị) bật 「終日料金を適用」 (áp dụng giá cả ngày)",
+      "en": "Rooms using 終日料金 + 備品 with 「終日料金を適用」 turned on",
+      "ja": "終日料金を適用する部屋 + 「終日料金を適用」をオンにした備品"
+    },
+    {
+      "vi": "Cái đầu tiên: 終日料金 (giá cả ngày)",
+      "en": "The first item: 終日料金",
+      "ja": "1つ目: 終日料金"
+    },
+    {
+      "vi": "Từ cái thứ hai: 通常料金 (giá thường)",
+      "en": "From the second item on: 通常料金",
+      "ja": "2つ目以降: 通常料金"
+    },
+    {
+      "vi": "Dòng 備品 (thiết bị) trong カレンダーメモ (ghi chú lịch) ghi đúng như vậy",
+      "en": "The 備品 lines in カレンダーメモ are written exactly like this",
+      "ja": "カレンダーメモの備品行もこのとおりに記載する"
+    }
+  ],
   "source": {
     "branch": "fix/demo42",
     "base": "main",
@@ -13,16 +43,40 @@
       "id": "overview",
       "items": [
         {
-          "title": "Mục tiêu",
-          "body": "- Dòng ◆備品 của カレンダーメモ ghi **giá cả ngày** cho cái đầu tiên\n- Áp dụng khi booking dùng giá cả ngày\n- Cùng số tiền với chi tiết booking và PDF"
+          "title": {
+            "vi": "Mục tiêu",
+            "en": "Goal",
+            "ja": "目的"
+          },
+          "body": {
+            "vi": "- Dòng ◆備品 (thiết bị) của カレンダーメモ (ghi chú lịch):\n  - ghi **終日料金 (giá cả ngày)** cho cái đầu tiên\n- Áp dụng khi booking dùng 終日料金\n- Cùng số tiền với 案件詳細 (chi tiết booking) và PDF",
+            "en": "- The ◆備品 line of カレンダーメモ shows the **終日料金** for the first item\n- Applies when the booking uses 終日料金\n- Same amount as 案件詳細 and the PDF",
+            "ja": "- カレンダーメモの◆備品行は、1つ目に**終日料金**を記載する\n- 案件が終日料金を使う場合に適用する\n- 案件詳細およびPDFと同じ金額にする"
+          }
         },
         {
-          "title": "Đối chiếu với require.md",
-          "body": "| Yêu cầu (require.md) | Phần của plan |\n|---|---|\n| Memo phải có giá cả ngày | Cách sửa → BookingMemo |\n| PDF / chi tiết đã đúng, chỉ đối chiếu | Cách test → TC01 step 8-9 |"
+          "title": {
+            "vi": "Đối chiếu với require.md",
+            "en": "Mapping to require.md",
+            "ja": "require.md との対応"
+          },
+          "body": {
+            "vi": "| Yêu cầu (require.md) | Phần của plan |\n|---|---|\n| Memo phải có 終日料金 (giá cả ngày) | Cách sửa → BookingMemo |\n| PDF / chi tiết đã đúng, chỉ đối chiếu | Cách test → TC01 step 8-9 |",
+            "en": "| Requirement (require.md) | Part of the plan |\n|---|---|\n| The memo must show 終日料金 | Fix approach → BookingMemo |\n| PDF / details are already correct, compare only | Test approach → TC01 step 8-9 |",
+            "ja": "| 要件 (require.md) | プランの該当箇所 |\n|---|---|\n| メモに終日料金を記載すること | 修正方法 → BookingMemo |\n| PDF / 詳細は正しいため、照合のみ | テスト方法 → TC01 step 8-9 |"
+          }
         },
         {
-          "title": "Phạm vi",
-          "body": "- Trong phạm vi: màn hình tạo và sửa booking, memo gửi lên lịch.\n- Ngoài phạm vi: cách tính giá (đã có), PDF, booking đã lưu trước khi deploy (không tự đổi)."
+          "title": {
+            "vi": "Phạm vi",
+            "en": "Scope",
+            "ja": "対象範囲"
+          },
+          "body": {
+            "vi": "- Trong phạm vi: màn hình tạo và 編集 (sửa) booking, memo gửi lên lịch.\n- Ngoài phạm vi: cách tính giá (đã có), PDF, booking đã lưu trước khi deploy (không tự đổi).",
+            "en": "- In scope: the create and 編集 booking screens, the memo sent to the calendar.\n- Out of scope: price calculation (already exists), the PDF.\n- Out of scope: bookings saved before deploy (not changed automatically).",
+            "ja": "- 対象: 案件の作成・編集画面、カレンダーへ送るメモ。\n- 対象外: 料金計算 (実装済み)、PDF。\n- 対象外: デプロイ前に保存済みの案件 (自動では変更しない)。"
+          }
         }
       ]
     },
@@ -30,28 +84,52 @@
       "id": "current_flow",
       "items": [
         {
-          "title": "Tạo / sửa booking (main)",
-          "body": "- Memo ghi mỗi thiết bị một dòng giá thường.\n- `buildMemo()` không nhận kết quả estimate nên không biết giá cả ngày.",
+          "title": {
+            "vi": "Tạo / 編集 (sửa) booking (main)",
+            "en": "Create / 編集 booking (main)",
+            "ja": "案件の作成・編集 (main)"
+          },
+          "body": {
+            "vi": "- Memo ghi mỗi 備品 (thiết bị) một dòng 通常料金 (giá thường).\n- `buildMemo()` không nhận kết quả estimate nên không biết 終日料金 (giá cả ngày).",
+            "en": "- The memo writes one 通常料金 line per 備品 item.\n- `buildMemo()` does not receive the estimate result, so it does not know 終日料金.",
+            "ja": "- メモには備品ごとに通常料金を1行ずつ記載する。\n- `buildMemo()` は estimate の結果を受け取らないため、終日料金を把握できない。"
+          },
           "diagram": {
             "nodes": [
               {
                 "id": "form",
-                "label": "Form 案件登録 / 編集",
+                "label": {
+                  "vi": "Form 案件登録 (đăng ký booking) / 編集 (sửa)",
+                  "en": "Form 案件登録 / 編集",
+                  "ja": "案件登録 / 編集 フォーム"
+                },
                 "kind": "start"
               },
               {
                 "id": "estimate",
-                "label": "estimate()\ntính giá (đã có 終日)",
+                "label": {
+                  "vi": "estimate()\ntính giá, đã có 終日 (cả ngày)",
+                  "en": "estimate()\nprice calc (has 終日)",
+                  "ja": "estimate()\n料金計算 (終日対応済み)"
+                },
                 "kind": "step"
               },
               {
                 "id": "memo",
-                "label": "buildMemo()\n・Tên(giá thường)×n",
+                "label": {
+                  "vi": "buildMemo()\n・Tên(通常料金 (giá thường))×n",
+                  "en": "buildMemo()\n・Name(通常料金)×n",
+                  "ja": "buildMemo()\n・名前(通常料金)×n"
+                },
                 "kind": "step"
               },
               {
                 "id": "save",
-                "label": "Lưu booking",
+                "label": {
+                  "vi": "Lưu booking",
+                  "en": "Save booking",
+                  "ja": "案件を保存"
+                },
                 "kind": "data"
               },
               {
@@ -64,7 +142,11 @@
               {
                 "from": "form",
                 "to": "estimate",
-                "label": "đổi giờ / thiết bị"
+                "label": {
+                  "vi": "đổi giờ / 備品 (thiết bị)",
+                  "en": "time / 備品 changed",
+                  "ja": "時間 / 備品の変更"
+                }
               },
               {
                 "from": "estimate",
@@ -78,7 +160,11 @@
               {
                 "from": "save",
                 "to": "calendar",
-                "label": "job đồng bộ"
+                "label": {
+                  "vi": "job đồng bộ",
+                  "en": "sync job",
+                  "ja": "同期ジョブ"
+                }
               }
             ]
           }
@@ -89,18 +175,34 @@
       "id": "target_flow",
       "items": [
         {
-          "title": "Sau khi sửa",
-          "body": "- `buildMemo()` nhận `estimate.rows`.\n- Mở 編集 không build lại memo.",
+          "title": {
+            "vi": "Sau khi sửa",
+            "en": "After the fix",
+            "ja": "修正後"
+          },
+          "body": {
+            "vi": "- `buildMemo()` nhận `estimate.rows`.\n- Mở 編集 (sửa) không build lại memo.",
+            "en": "- `buildMemo()` receives `estimate.rows`.\n- Opening 編集 does not rebuild the memo.",
+            "ja": "- `buildMemo()` は `estimate.rows` を受け取る。\n- 編集を開いてもメモは再生成しない。"
+          },
           "diagram": {
             "nodes": [
               {
                 "id": "form",
-                "label": "Form 案件登録 / 編集",
+                "label": {
+                  "vi": "Form 案件登録 (đăng ký booking) / 編集 (sửa)",
+                  "en": "Form 案件登録 / 編集",
+                  "ja": "案件登録 / 編集 フォーム"
+                },
                 "kind": "start"
               },
               {
                 "id": "changed",
-                "label": "Giờ hoặc thiết bị đổi?",
+                "label": {
+                  "vi": "Giờ hoặc 備品 (thiết bị) đổi?",
+                  "en": "Time or 備品 changed?",
+                  "ja": "時間または備品が変わった?"
+                },
                 "kind": "decision",
                 "state": "new"
               },
@@ -111,19 +213,31 @@
               },
               {
                 "id": "memo",
-                "label": "buildMemo(estimateRows)\n終日 ×1 + giá thường ×(n-1)",
+                "label": {
+                  "vi": "buildMemo(estimateRows)\n終日 (cả ngày) ×1 + 通常料金 (giá thường) ×(n-1)",
+                  "en": "buildMemo(estimateRows)\n終日 ×1 + 通常料金 ×(n-1)",
+                  "ja": "buildMemo(estimateRows)\n終日 ×1 + 通常料金 ×(n-1)"
+                },
                 "kind": "step",
                 "state": "changed"
               },
               {
                 "id": "keep",
-                "label": "Giữ memo đã lưu",
+                "label": {
+                  "vi": "Giữ memo đã lưu",
+                  "en": "Keep saved memo",
+                  "ja": "保存済みメモを維持"
+                },
                 "kind": "step",
                 "state": "new"
               },
               {
                 "id": "save",
-                "label": "Lưu booking",
+                "label": {
+                  "vi": "Lưu booking",
+                  "en": "Save booking",
+                  "ja": "案件を保存"
+                },
                 "kind": "data"
               },
               {
@@ -140,12 +254,20 @@
               {
                 "from": "changed",
                 "to": "estimate",
-                "label": "có"
+                "label": {
+                  "vi": "có",
+                  "en": "yes",
+                  "ja": "はい"
+                }
               },
               {
                 "from": "changed",
                 "to": "keep",
-                "label": "không"
+                "label": {
+                  "vi": "không",
+                  "en": "no",
+                  "ja": "いいえ"
+                }
               },
               {
                 "from": "estimate",
@@ -162,7 +284,11 @@
               {
                 "from": "save",
                 "to": "calendar",
-                "label": "job đồng bộ"
+                "label": {
+                  "vi": "job đồng bộ",
+                  "en": "sync job",
+                  "ja": "同期ジョブ"
+                }
               }
             ]
           }
@@ -177,23 +303,51 @@
           "tag": "frontend",
           "items": [
             {
-              "title": "Tham số mới",
+              "title": {
+                "vi": "Tham số mới",
+                "en": "New parameter",
+                "ja": "新しい引数"
+              },
               "tag": "api",
-              "body": "- `estimateRows: EstimateRow[]` (type có sẵn trong `types/estimate.ts`)."
+              "body": {
+                "vi": "- `estimateRows: EstimateRow[]` (type có sẵn trong `types/estimate.ts`).",
+                "en": "- `estimateRows: EstimateRow[]` (type already in `types/estimate.ts`).",
+                "ja": "- `estimateRows: EstimateRow[]` (`types/estimate.ts` に既存の型)。"
+              }
             },
             {
-              "title": "Dòng thiết bị có giá cả ngày",
-              "body": "- Ghi `・Tên(giá cả ngày)×1`.\n- Rồi `・Tên(giá thường)×(n-1)` nếu n > 1."
+              "title": {
+                "vi": "Dòng 備品 (thiết bị) có 終日料金 (giá cả ngày)",
+                "en": "備品 line with 終日料金",
+                "ja": "終日料金の備品行"
+              },
+              "body": {
+                "vi": "- Ghi `・Tên(終日料金)×1`, tức 終日料金 (giá cả ngày).\n- Rồi `・Tên(通常料金)×(n-1)`, tức 通常料金 (giá thường), nếu n > 1.",
+                "en": "- Write `・Name(終日料金)×1`.\n- Then `・Name(通常料金)×(n-1)` if n > 1.",
+                "ja": "- `・名前(終日料金)×1` を記載する。\n- n > 1 の場合は続けて `・名前(通常料金)×(n-1)` を記載する。"
+              }
             },
             {
-              "title": "Giữ nguyên",
-              "body": "- Format các dòng khác.\n- Hàm `formatYen`."
+              "title": {
+                "vi": "Giữ nguyên",
+                "en": "Keep unchanged",
+                "ja": "変更しない箇所"
+              },
+              "body": {
+                "vi": "- Format các dòng khác.\n- Hàm `formatYen`.",
+                "en": "- The format of the other lines.\n- The `formatYen` function.",
+                "ja": "- 他の行のフォーマット。\n- `formatYen` 関数。"
+              }
             }
           ]
         },
         {
           "title": "BookingForm (Create / Edit)",
-          "body": "- Truyền `estimate.rows` vào `buildMemo()`.\n- Chỉ gọi lại khi giờ hoặc thiết bị đổi."
+          "body": {
+            "vi": "- Truyền `estimate.rows` vào `buildMemo()`.\n- Chỉ gọi lại khi giờ hoặc 備品 (thiết bị) đổi.",
+            "en": "- Pass `estimate.rows` to `buildMemo()`.\n- Call it again only when the time or 備品 changes.",
+            "ja": "- `estimate.rows` を `buildMemo()` に渡す。\n- 時間または備品が変わったときだけ再度呼び出す。"
+          }
         }
       ]
     },
@@ -201,16 +355,40 @@
       "id": "impact",
       "items": [
         {
-          "title": "Logic hiện tại",
-          "body": "- Chỉ đổi: nội dung memo\n- Không đổi: cách tính giá, PDF, chi tiết booking"
+          "title": {
+            "vi": "Logic hiện tại",
+            "en": "Current logic",
+            "ja": "現在のロジック"
+          },
+          "body": {
+            "vi": "- Chỉ đổi: nội dung memo\n- Không đổi: cách tính giá, PDF, 案件詳細 (chi tiết booking)",
+            "en": "- Changes only: the memo content\n- Does not change: price calculation, PDF, 案件詳細",
+            "ja": "- 変更するのは: メモの内容のみ\n- 変更しないのは: 料金計算、PDF、案件詳細"
+          }
         },
         {
-          "title": "Source / module khác dùng buildMemo",
-          "body": "- `grep buildMemo`: 2 nơi (Create, Edit)\n- Không có job hay API nào khác gọi"
+          "title": {
+            "vi": "Source / module khác dùng buildMemo",
+            "en": "Other source / modules that use buildMemo",
+            "ja": "buildMemo を使う他のソース / モジュール"
+          },
+          "body": {
+            "vi": "- `grep buildMemo`: 2 nơi (Create, Edit)\n- Không có job hay API nào khác gọi",
+            "en": "- `grep buildMemo`: 2 places (Create, Edit)\n- No other job or API calls it",
+            "ja": "- `grep buildMemo`: 2か所 (Create, Edit)\n- 他のジョブやAPIからの呼び出しはない"
+          }
         },
         {
-          "title": "Dữ liệu đã lưu",
-          "body": "- Không migration\n- Booking cũ giữ memo cũ cho tới khi người dùng sửa"
+          "title": {
+            "vi": "Dữ liệu đã lưu",
+            "en": "Stored data",
+            "ja": "保存済みデータ"
+          },
+          "body": {
+            "vi": "- Không migration\n- Booking cũ giữ memo cũ cho tới khi người dùng 編集 (sửa) chúng",
+            "en": "- No migration\n- Old bookings keep the old memo until the user uses 編集 on them",
+            "ja": "- マイグレーションなし\n- 既存の案件は、ユーザーが編集するまで古いメモのまま"
+          }
         }
       ]
     },
@@ -218,8 +396,16 @@
       "id": "verify",
       "items": [
         {
-          "title": "Verify trên local",
-          "body": "- [ ] Tạo booking 8:00-20:00, DEMO Projector × 3 → memo `(1,100円)×1` / `(550円)×2`\n- [ ] Đổi giờ 10:00-12:00 → memo `(550円)×3`\n- [ ] So với chi tiết booking và PDF: **cùng số tiền**"
+          "title": {
+            "vi": "Verify trên local",
+            "en": "Verify on local",
+            "ja": "ローカルでの確認"
+          },
+          "body": {
+            "vi": "- [ ] Tạo booking 8:00-20:00, DEMO Projector × 3 → memo `(1,100円)×1` / `(550円)×2`\n- [ ] Đổi giờ 10:00-12:00 → memo `(550円)×3`\n- [ ] So với 案件詳細 (chi tiết booking) và PDF: **cùng số tiền**",
+            "en": "- [ ] Create a booking 8:00-20:00, DEMO Projector × 3 → memo `(1,100円)×1` / `(550円)×2`\n- [ ] Change the time to 10:00-12:00 → memo `(550円)×3`\n- [ ] Compare with 案件詳細 and PDF: **same amount**",
+            "ja": "- [ ] 8:00-20:00 で案件を作成、DEMO Projector × 3 → メモ `(1,100円)×1` / `(550円)×2`\n- [ ] 時間を 10:00-12:00 に変更 → メモ `(550円)×3`\n- [ ] 案件詳細およびPDFと比較: **同じ金額**"
+          }
         }
       ]
     },
@@ -227,12 +413,28 @@
       "id": "test",
       "items": [
         {
-          "title": "Unit test",
-          "body": "- File: `buildMemo.test.ts`\n- Cả ngày × 1 và × 3\n- Không cả ngày\n- Thiết bị không bật cả ngày\n- Nhiều thiết bị"
+          "title": {
+            "vi": "Unit test",
+            "en": "Unit test",
+            "ja": "ユニットテスト"
+          },
+          "body": {
+            "vi": "- File: `buildMemo.test.ts`\n- 終日 (cả ngày) × 1 và × 3\n- Không phải 終日\n- 備品 (thiết bị) không bật 終日\n- Nhiều 備品",
+            "en": "- File: `buildMemo.test.ts`\n- 終日 × 1 and × 3\n- Not 終日\n- 備品 without the 終日 option\n- Multiple 備品 items",
+            "ja": "- ファイル: `buildMemo.test.ts`\n- 終日 × 1 と × 3\n- 終日ではない場合\n- 終日オプションがオフの備品\n- 複数の備品"
+          }
         },
         {
-          "title": "E2E / thủ công",
-          "body": "- Theo checklist.html: TC01, TC02\n- Chạy và lưu evidence bằng skill e2e-evidence"
+          "title": {
+            "vi": "E2E / thủ công",
+            "en": "E2E / manual",
+            "ja": "E2E / 手動"
+          },
+          "body": {
+            "vi": "- Theo checklist.html: TC01, TC02\n- Chạy và lưu evidence bằng skill e2e-evidence",
+            "en": "- Follow checklist.html: TC01, TC02\n- Run it and save evidence with the e2e-evidence skill",
+            "ja": "- checklist.html に従う: TC01, TC02\n- e2e-evidence スキルで実行し、エビデンスを保存する"
+          }
         }
       ]
     },
@@ -240,8 +442,16 @@
       "id": "risks",
       "items": [
         {
-          "title": "Memo của booking cũ bị đổi khi chỉ mở màn hình sửa",
-          "body": "- Chỉ build lại memo khi thiết bị hoặc giờ đổi\n- Test riêng: mở rồi lưu, không sửa gì"
+          "title": {
+            "vi": "Memo của booking cũ bị đổi khi chỉ mở màn hình 編集 (sửa)",
+            "en": "The memo of an old booking changes just by opening the 編集 screen",
+            "ja": "編集画面を開くだけで既存案件のメモが変わってしまう"
+          },
+          "body": {
+            "vi": "- Chỉ build lại memo khi 備品 (thiết bị) hoặc giờ đổi\n- Test riêng: mở rồi lưu, không 編集 (sửa) gì",
+            "en": "- Rebuild the memo only when the 備品 or time changes\n- Separate test: open and save without making any 編集",
+            "ja": "- 備品または時間が変わったときだけメモを再生成する\n- 個別テスト: 何も編集せずに開いて保存する"
+          }
         }
       ]
     },
@@ -249,14 +459,30 @@
       "id": "confirm",
       "items": [
         {
-          "title": "Có cần sửa memo của booking cũ hàng loạt không?",
-          "body": "- **Đề xuất: không**\n- Booking cũ đổi khi người dùng sửa",
+          "title": {
+            "vi": "Có cần sửa memo của booking cũ hàng loạt không?",
+            "en": "Do we need to bulk-fix the memos of old bookings?",
+            "ja": "既存案件のメモを一括で修正する必要はあるか?"
+          },
+          "body": {
+            "vi": "- **Đề xuất: không**\n- Booking cũ đổi khi người dùng 編集 (sửa) chúng",
+            "en": "- **Proposal: no**\n- Old bookings change when the user uses 編集 on them",
+            "ja": "- **提案: 不要**\n- 既存の案件はユーザーが編集したときに更新される"
+          },
           "status": "open",
           "owner": "PO"
         },
         {
-          "title": "Giá trong memo là giá đã gồm thuế?",
-          "body": "Đã xác nhận: gồm thuế, như các dòng hiện tại.",
+          "title": {
+            "vi": "Giá trong memo là giá đã gồm thuế?",
+            "en": "Is the price in the memo tax-inclusive?",
+            "ja": "メモの金額は税込か?"
+          },
+          "body": {
+            "vi": "Đã xác nhận: gồm thuế, như các dòng hiện tại.",
+            "en": "Confirmed: tax-inclusive, like the current lines.",
+            "ja": "確認済み: 現在の行と同じく税込。"
+          },
           "status": "answered"
         }
       ]
@@ -265,8 +491,16 @@
       "id": "estimate",
       "items": [
         {
-          "title": "Giả định",
-          "body": "1 developer, 8 giờ / ngày, đã có môi trường local."
+          "title": {
+            "vi": "Giả định",
+            "en": "Assumptions",
+            "ja": "前提"
+          },
+          "body": {
+            "vi": "1 developer, 8 giờ / ngày, đã có môi trường local.",
+            "en": "1 developer, 8 hours / day, local environment already set up.",
+            "ja": "開発者1名、1日8時間、ローカル環境は構築済み。"
+          }
         }
       ]
     },
@@ -274,8 +508,16 @@
       "id": "deploy",
       "items": [
         {
-          "title": "Các bước",
-          "body": "1. Merge PR, build frontend.\n2. Deploy như release thường, không migration.\n3. Kiểm tra 1 booking test trên STG theo TC01.\n4. Rollback: deploy lại bản trước (không có dữ liệu cần khôi phục)."
+          "title": {
+            "vi": "Các bước",
+            "en": "Steps",
+            "ja": "手順"
+          },
+          "body": {
+            "vi": "1. Merge PR, build frontend.\n2. Deploy như release thường, không migration.\n3. Kiểm tra 1 booking test trên STG theo TC01.\n4. Rollback: deploy lại bản trước (không có dữ liệu cần khôi phục).",
+            "en": "1. Merge the PR, build the frontend.\n2. Deploy like a normal release, no migration.\n3. Check 1 test booking on STG following TC01.\n4. Rollback: redeploy the previous version (no data to restore).",
+            "ja": "1. PRをマージし、フロントエンドをビルドする。\n2. 通常のリリースと同様にデプロイする (マイグレーションなし)。\n3. STGでTC01に従い、テスト案件を1件確認する。\n4. ロールバック: 前のバージョンを再デプロイする (復元すべきデータなし)。"
+          }
         }
       ]
     }
@@ -284,13 +526,21 @@
     {
       "id": "task01",
       "slug": "memo-allday-lines",
-      "title": "buildMemo ghi dòng giá cả ngày",
+      "title": {
+        "vi": "buildMemo ghi dòng 終日料金 (giá cả ngày)",
+        "en": "buildMemo writes the 終日料金 line",
+        "ja": "buildMemo が終日料金の行を記載する"
+      },
       "estimate_hours": 3
     },
     {
       "id": "task02",
       "slug": "form-pass-estimate",
-      "title": "Create / Edit truyền estimate vào buildMemo",
+      "title": {
+        "vi": "Create / Edit truyền estimate vào buildMemo",
+        "en": "Create / Edit pass the estimate to buildMemo",
+        "ja": "Create / Edit が estimate を buildMemo に渡す"
+      },
       "estimate_hours": 2,
       "depends_on": [
         "task01"
@@ -299,7 +549,11 @@
     {
       "id": "task03",
       "slug": "tests-and-evidence",
-      "title": "Unit test và chạy checklist E2E",
+      "title": {
+        "vi": "Unit test và chạy checklist E2E",
+        "en": "Unit tests and running the E2E checklist",
+        "ja": "ユニットテストとE2Eチェックリストの実行"
+      },
       "estimate_hours": 3,
       "depends_on": [
         "task01",

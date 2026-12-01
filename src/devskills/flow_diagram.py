@@ -1,8 +1,11 @@
 """Flow diagrams for plan.html: nodes and edges from plan.json drawn as inline SVG (no library, works offline).
 
-    {"nodes": [{"id": "open", "label": "Mở 編集", "kind": "start"},
+    {"nodes": [{"id": "open", "label": {"vi": "Mở 編集", "en": "Open 編集", "ja": "編集を開く"}, "kind": "start"},
                {"id": "memo", "label": "buildMemo()", "kind": "step", "state": "changed"}],
-     "edges": [{"from": "open", "to": "memo", "label": "estimate loaded"}]}
+     "edges": [{"from": "open", "to": "memo", "label": {"vi": "đã tính giá", "en": "estimate loaded", "ja": "見積計算後"}}]}
+
+A label is a plain text (code, a function, an on-screen term: the same in every language) or {vi, en, ja};
+each language is drawn as its own <text>, and the page shows the one of its current language.
 
 Kinds: start, end, step, decision, data, external. States: same (default), new, changed, removed.
 Layout: nodes are placed in layers top to bottom by their longest path from a start; edges are drawn as
@@ -28,6 +31,35 @@ COLUMN_GAP = 34
 MARGIN = 20
 LOOP_LANE = 26
 MAX_LABEL_UNITS = 30  # half-width characters per line; CJK counts double
+LABEL_LANGUAGES = ("vi", "en", "ja")
+
+
+def label_is_valid(label: Any) -> bool:
+    """A non-empty text, or {vi, en, ja} with every translation filled."""
+    if isinstance(label, str):
+        return bool(label.strip())
+    return isinstance(label, dict) and all(isinstance(label.get(language), str) and label[language].strip()
+                                           for language in LABEL_LANGUAGES)
+
+
+def label_versions(label: Any) -> dict[str, str]:
+    """{language: text} for a translated label, {"": text} for a text shown in every language."""
+    if isinstance(label, dict):
+        return {language: label[language] for language in LABEL_LANGUAGES}
+    return {"": label}
+
+
+def _language_class(base: str, language: str) -> str:
+    return f"{base} {language}" if language else base
+
+
+def _label_html(label: Any) -> str:
+    """A label inside HTML (the text version): one span per language, hidden by the page's language switch."""
+    versions = label_versions(label)
+    if "" in versions:
+        return html.escape(versions[""].replace("\n", " "))
+    return "".join(f'<span class="{language}">{html.escape(text.replace(chr(10), " "))}</span>'
+                   for language, text in versions.items())
 
 
 def validate_diagram(diagram: Any, where: str) -> list[str]:
@@ -47,8 +79,8 @@ def validate_diagram(diagram: Any, where: str) -> list[str]:
         if node["id"] in ids:
             problems.append(f"{node_where}.id: duplicated")
         ids.append(node["id"])
-        if not isinstance(node.get("label"), str) or not node["label"].strip():
-            problems.append(f"{node_where}.label: required")
+        if not label_is_valid(node.get("label")):
+            problems.append(f"{node_where}.label: text or {{vi, en, ja}}")
         if node.get("kind", "step") not in NODE_KINDS:
             problems.append(f"{node_where}.kind: one of {', '.join(NODE_KINDS)}")
         if node.get("state", "same") not in NODE_STATES:
@@ -60,6 +92,8 @@ def validate_diagram(diagram: Any, where: str) -> list[str]:
     for index, edge in enumerate(edges):
         if not isinstance(edge, dict) or edge.get("from") not in ids or edge.get("to") not in ids:
             problems.append(f"{where}.edges[{index}]: from/to must be node ids")
+        elif "label" in edge and not label_is_valid(edge["label"]):
+            problems.append(f"{where}.edges[{index}].label: text or {{vi, en, ja}}")
     return problems
 
 
@@ -185,8 +219,11 @@ def render_diagram(diagram: dict[str, Any], title: str = "") -> str:
     edges = diagram["edges"]
     layer, back_edges = _layers(order, edges)
     rows, chains = _arrange(order, edges, layer, back_edges)
-    lines = {node_id: wrap_label(nodes[node_id]["label"]) for node_id in order}
-    heights = {node_id: len(lines[node_id]) * LINE_HEIGHT + 2 * NODE_PADDING for node_id in order}
+    # {node: {language: wrapped lines}}; a node is as tall as its longest translation.
+    lines = {node_id: {language: wrap_label(text) for language, text in label_versions(nodes[node_id]["label"]).items()}
+             for node_id in order}
+    heights = {node_id: max(len(versions) for versions in lines[node_id].values()) * LINE_HEIGHT + 2 * NODE_PADDING
+               for node_id in order}
 
     def width_of(item: str) -> float:
         return DUMMY_WIDTH if item.startswith("~") else NODE_WIDTH
@@ -218,10 +255,12 @@ def render_diagram(diagram: dict[str, Any], title: str = "") -> str:
         x, y = positions[node_id]
         parts.append(_shape(nodes[node_id], x, y, heights[node_id]))
         text_x = x + NODE_WIDTH / 2
-        spans = "".join(f'<tspan x="{text_x}" dy="{LINE_HEIGHT if index else 0}">{html.escape(line)}</tspan>'
-                        for index, line in enumerate(lines[node_id]))
         css = "label s-removed" if nodes[node_id].get("state") == "removed" else "label"
-        parts.append(f'<text class="{css}" x="{text_x}" y="{y + NODE_PADDING + 12}" text-anchor="middle">{spans}</text>')
+        for language, label_lines in lines[node_id].items():
+            spans = "".join(f'<tspan x="{text_x}" dy="{LINE_HEIGHT if index else 0}">{html.escape(line)}</tspan>'
+                            for index, line in enumerate(label_lines))
+            parts.append(f'<text class="{_language_class(css, language)}" x="{text_x}" y="{y + NODE_PADDING + 12}" '
+                         f'text-anchor="middle">{spans}</text>')
     aria = html.escape(title or "flow")
     svg = (f'<svg class="flow" viewBox="0 0 {width:.0f} {height:.0f}" width="{width:.0f}" role="img" aria-label="{aria}" '
            f'xmlns="http://www.w3.org/2000/svg"><defs><marker id="{marker_id}" viewBox="0 0 10 10" refX="9" refY="5" '
@@ -259,12 +298,12 @@ def _edge_svg(edge: dict[str, Any], index: int, chain: list[str] | None, geometr
         css = "edge"
     path = " ".join(f"{'M' if position == 0 else 'L'}{x:.1f},{y:.1f}" for position, (x, y) in enumerate(points))
     label = ""
-    if edge.get("label"):
-        text = html.escape(edge["label"])
-        box_width = _text_units(edge["label"]) * 6.4 + 10
-        label = (f'<rect class="edge-label-bg" x="{label_at[0] - box_width / 2:.1f}" y="{label_at[1] - 12:.1f}" '
-                 f'width="{box_width:.1f}" height="17" rx="4"/><text class="edge-label" x="{label_at[0]:.1f}" '
-                 f'y="{label_at[1]:.1f}" text-anchor="middle">{text}</text>')
+    for language, text in (label_versions(edge["label"]).items() if edge.get("label") else []):
+        box_width = _text_units(text) * 6.4 + 10
+        label += (f'<g class="{_language_class("edge-text", language)}"><rect class="edge-label-bg" '
+                  f'x="{label_at[0] - box_width / 2:.1f}" y="{label_at[1] - 12:.1f}" width="{box_width:.1f}" height="17" '
+                  f'rx="4"/><text class="edge-label" x="{label_at[0]:.1f}" y="{label_at[1]:.1f}" text-anchor="middle">'
+                  f'{html.escape(text)}</text></g>')
     return f'<path class="{css}" d="{path}" marker-end="url(#{marker_id})"/>{label}'
 
 
@@ -279,13 +318,13 @@ def _legend(diagram: dict[str, Any]) -> str:
 
 def _text_version(diagram: dict[str, Any]) -> str:
     """The same flow as an ordered list, for screen readers, search and copy."""
-    labels = {node["id"]: node["label"].replace("\n", " ") for node in diagram["nodes"]}
+    labels = {node["id"]: _label_html(node["label"]) for node in diagram["nodes"]}
     items = []
     for node in diagram["nodes"]:
         targets = [edge for edge in diagram["edges"] if edge["from"] == node["id"]]
-        arrows = "; ".join(f"→ {html.escape(labels[edge['to']])}" + (f" ({html.escape(edge['label'])})" if edge.get("label") else "")
+        arrows = "; ".join(f"→ {labels[edge['to']]}" + (f" ({_label_html(edge['label'])})" if edge.get("label") else "")
                            for edge in targets)
         state = node.get("state", "same")
         badge = f' <span class="pill st-{state}" data-legend="state-{state}"></span>' if state != "same" else ""
-        items.append(f"<li><b>{html.escape(labels[node['id']])}</b>{badge}{' ' + arrows if arrows else ''}</li>")
+        items.append(f"<li><b>{labels[node['id']]}</b>{badge}{' ' + arrows if arrows else ''}</li>")
     return f'<details class="flow-text"><summary data-legend="as-text"></summary><ol>{"".join(items)}</ol></details>'

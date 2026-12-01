@@ -14,7 +14,7 @@ Write the plan as JSON in a scratch file (not in the task folder) and render it 
 | `blocks[]` | yes | `{id, title?, items[]}` or `{id, not_applicable: "<reason>"}`; standard ids below; extra blocks with their own id and `title` go after them |
 | `subtasks[]` | yes | `{id: "task01", slug, title, estimate_hours, depends_on?: [...], status?: "todo" \| "done"}`; file `sub_tasks/<id>_<slug>.md` |
 
-A *text* is a plain string or `{"vi", "en", "ja"}`. `TODO` anywhere fails validation.
+A *text* is `{"vi", "en", "ja"}`, or a plain string only for what reads the same in every language (code, a path, a number, an on-screen term such as 案件登録). Inside a translated text the product's terms (screens, fields, buttons, business concepts such as 終日料金, 備品, 案件詳細) stay in the system's language: vi adds the Vietnamese in brackets at the first use (`終日料金 (giá cả ngày)`), en and ja keep the term alone — the reader compares them with the screens. `plan.html` has a vi/en/ja switch, so a Vietnamese-only string shows Vietnamese on the English and Japanese pages: `DS spec build` lists them (`SPEC-LANG`). Diagram node and edge labels follow the same rule. `TODO` anywhere fails validation.
 
 **Item:** `{title, body?, diagram?, items?, status?, owner?, tag?}` — at least one of `body`, `diagram`, `items`.
 `body` is Markdown (lists, tables, code blocks, `inline code`, **bold**, links). `items` are child items (up to 3 levels), each collapsible on the page. `status` (`open`, `answered`, `n/a`) and `owner` are for `confirm` items; `tag` is a short label shown as a chip.

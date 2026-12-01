@@ -409,8 +409,10 @@ if (clearButton) { clearButton.addEventListener('click', function(){ filters = {
 
 _COMMON_START = r"""
 (function(){
+  // Only the languages the page offers; a page written in one language keeps the one it was built with.
+  var offered = Array.prototype.map.call(document.querySelectorAll('[data-set-lang]'), function(b){ return b.getAttribute('data-set-lang'); });
   var saved = store(LANG_KEY);
-  var initial = (saved === 'en' || saved === 'ja') ? saved : 'vi';
+  var initial = offered.indexOf(saved) >= 0 ? saved : (offered.indexOf('vi') >= 0 ? 'vi' : (offered[0] || document.body.getAttribute('data-lang') || 'vi'));
   document.body.setAttribute('data-lang', initial);
   setLang(initial);
   var hash = decodeURIComponent((location.hash || '').replace(/^#case-/, ''));

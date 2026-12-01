@@ -309,6 +309,12 @@ class LabelsAndFiltersTest(unittest.TestCase):
         self.assertIn("demo42-TC02.tags[0]: required", problems)
         self.assertIn("steps[0].screen: '案件一覧' is not in the case's screens", problems)
 
+    def test_system_language_is_validated(self):
+        self.assertEqual(EXAMPLE.get("system_language"), "ja")
+        data = copy.deepcopy(EXAMPLE)
+        data["system_language"] = "fr"
+        self.assertIn("system_language: one of vi, en, ja", "\n".join(evidence.validate_checklist(data)))
+
     def test_notes_and_rules_may_be_lists(self):
         data = copy.deepcopy(EXAMPLE)
         data["rules"] = ["1st unit = all-day price", "2nd unit onward = normal price"]
@@ -338,12 +344,12 @@ class LabelsAndFiltersTest(unittest.TestCase):
     def test_screen_names_show_their_translation_beside_the_original(self):
         self.render()
         page = (self.task_dir / "checklist.html").read_text(encoding="utf-8")
-        translated = ('案件詳細<span class="vi tr"> (Chi tiết đặt phòng)</span>'
-                      '<span class="en tr"> (Booking detail)</span>')
+        translated = '案件詳細<span class="vi tr"> (Chi tiết đặt phòng)</span>'
         self.assertIn(f'<span class="stag">{translated}</span>', page, "step label")
         self.assertIn(f'<span class="ftext">{translated}</span>', page, "filter option")
-        self.assertIn('data-option-text="案件詳細 chi tiết đặt phòng booking detail"', page, "the search box finds both")
+        self.assertIn('data-option-text="案件詳細 chi tiết đặt phòng"', page, "the search box finds both")
         self.assertNotIn('<span class="ja tr">', page, "the original language needs no translation")
+        self.assertNotIn('<span class="en tr">', page, "only the Vietnamese page shows a translation")
 
     def test_screen_without_vietnamese_name_is_a_warning(self):
         data = copy.deepcopy(EXAMPLE)
@@ -454,11 +460,11 @@ HAS_CHROMIUM = chromium_available()
 
 @unittest.skipUnless(HAS_CHROMIUM, "Playwright for Python with Chromium is not installed")
 class FrameScreenshotTest(unittest.TestCase):
-    """Screenshots a tester took are framed by `evidence frame`, with captions in the prompt's language (E2E-004)."""
+    """A developer's screenshots are framed by `evidence frame`: labels in the system's language, Vietnamese beside."""
 
     TARGETS = [
-        {"kind": "area", "rect": [10, 10, 300, 120], "label": "Bước 3 · Tổng tiền trên PDF (見積書PDF)"},
-        {"kind": "value", "rect": [40, 40, 120, 24], "label": "Tổng tiền (合計) = 3,300円"},
+        {"kind": "area", "rect": [10, 10, 300, 120], "label": {"ja": "手順3 · 見積書PDFの合計", "vi": "Bước 3 · Tổng tiền trên PDF"}},
+        {"kind": "value", "rect": [40, 40, 120, 24], "label": {"ja": "合計 = 3,300円", "vi": "Tổng tiền"}},
     ]
 
     def setUp(self):
@@ -473,7 +479,8 @@ class FrameScreenshotTest(unittest.TestCase):
         targets_file = self.repo / "targets.json"
         targets_file.write_text(json.dumps(targets, ensure_ascii=False), encoding="utf-8")
         return run_cli_json("evidence", "frame", "--image", str(self.case_dir / "Screenshot 2026-12-01 at 10.00.00.png"),
-                            "--output", str(self.case_dir / out), "--targets", str(targets_file), cwd=self.repo)
+                            "--output", str(self.case_dir / out), "--targets", str(targets_file),
+                            "--system-language", "ja", cwd=self.repo)
 
     def test_frames_the_image_and_keeps_the_original_in_raw(self):
         code, payload = self.frame(self.TARGETS)
@@ -484,11 +491,28 @@ class FrameScreenshotTest(unittest.TestCase):
         self.assertTrue((self.case_dir / "raw/Screenshot 2026-12-01 at 10.00.00.png").is_file())
         self.assertFalse((self.case_dir / "Screenshot 2026-12-01 at 10.00.00.png").exists())
         self.assertEqual(payload["details"]["drawn"], [
-            {"index": 0, "found": True, "kind": "area", "text": "Bước 3 · Tổng tiền trên PDF (見積書PDF)"},
-            {"index": 1, "found": True, "kind": "value", "text": "1  Tổng tiền (合計) = 3,300円"}])
+            {"index": 0, "found": True, "kind": "area", "text": "手順3 · 見積書PDFの合計 (Bước 3 · Tổng tiền trên PDF)"},
+            {"index": 1, "found": True, "kind": "value", "text": "1  合計 = 3,300円 (Tổng tiền)"}])
+
+    def test_a_label_without_vietnamese_is_a_warning_on_a_developer_screenshot(self):
+        code, payload = self.frame([self.TARGETS[0], {"kind": "value", "rect": [40, 40, 120, 24], "label": "合計 = 3,300円"}])
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["gate_result"], "warn")
+        self.assertIn("EVIDENCE-FRAME-NO-VI", {finding["rule_id"] for finding in payload["findings"]})
+
+    def test_the_system_language_comes_from_the_checklist(self):
+        write(self.repo, "evidence/demo42/checklist.json", json.dumps(EXAMPLE | {"system_language": "en"}, ensure_ascii=False))
+        targets_file = self.repo / "targets.json"
+        targets_file.write_text(json.dumps([{"kind": "area", "rect": [10, 10, 300, 120],
+                                             "label": {"en": "Step 3 · PDF total", "vi": "Bước 3 · Tổng PDF"}}]),
+                                encoding="utf-8")
+        _, payload = run_cli_json("evidence", "frame", "--image",
+                                  str(self.case_dir / "Screenshot 2026-12-01 at 10.00.00.png"), "--output",
+                                  str(self.case_dir / "step03_pdf-total.png"), "--targets", str(targets_file), cwd=self.repo)
+        self.assertEqual(payload["details"]["drawn"][0]["text"], "Step 3 · PDF total (Bước 3 · Tổng PDF)")
 
     def test_a_frame_without_an_area_caption_is_a_warning(self):
-        code, payload = self.frame([{"kind": "value", "rect": [40, 40, 120, 24], "label": "合計 = 3,300円"}])
+        code, payload = self.frame([{"kind": "value", "rect": [40, 40, 120, 24], "label": {"ja": "合計 = 3,300円", "vi": "Tổng tiền"}}])
         self.assertEqual(code, 0)
         self.assertEqual(payload["gate_result"], "warn")
         self.assertIn("EVIDENCE-FRAME-NO-CAPTION", {finding["rule_id"] for finding in payload["findings"]})
@@ -497,7 +521,8 @@ class FrameScreenshotTest(unittest.TestCase):
         targets_file = self.repo / "targets.json"
         targets_file.write_text(json.dumps(self.TARGETS, ensure_ascii=False), encoding="utf-8")
         completed = run_cli("evidence", "frame", "--image", str(self.case_dir / "Screenshot 2026-12-01 at 10.00.00.png"),
-                            "--output", str(self.case_dir / "final.png"), "--targets", str(targets_file), cwd=self.repo)
+                            "--output", str(self.case_dir / "final.png"), "--targets", str(targets_file),
+                            "--system-language", "ja", cwd=self.repo)
         self.assertEqual(completed.returncode, 2)
         self.assertIn("name it by step", completed.stderr)
         self.assertTrue((self.case_dir / "Screenshot 2026-12-01 at 10.00.00.png").is_file(), "nothing moved on a usage error")

@@ -7,9 +7,12 @@ The agent only decides where the frames go and what they say (a small targets JS
 command does the drawing with the same highlight.js the live runs use, so a manual run costs no tokens on
 image handling. The original image is kept in `<case>/raw/`; the framed copy gets the step name.
 
-Targets: [{"kind": "area" | "title" | "value", "rect": [x, y, width, height], "label": "..."}]
-- area + label: the caption saying what the step checks, in the language of whoever asked for the run.
-- value + label: the numbered tag with the title and the expected value, e.g. "Tổng tiền (合計) = 3,300円".
+Targets: [{"kind": "area" | "title" | "value", "rect": [x, y, width, height], "label": ...}]
+- area + label: the caption saying what the step checks.
+- value + label: the numbered tag with the title and the expected value.
+Labels are written in the system's language (the language of the product's screens: `system_language` of the
+task's checklist.json, or --system-language) with Vietnamese beside it, because a developer's screenshots are
+read by the Vietnamese team: {"ja": "合計 = 3,300円", "vi": "Tổng tiền"} is drawn as "合計 = 3,300円 (Tổng tiền)".
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from devskills.evidence import IMAGE_NAME_PATTERN, IMAGE_SUFFIXES
+from devskills.evidence import CHECKLIST_JSON, IMAGE_NAME_PATTERN, IMAGE_SUFFIXES, LANGUAGES
 from devskills.fsutil import resolve_repo_root
 from devskills.models import (
     EXEC_COMPLETED,
@@ -52,6 +55,34 @@ def find_highlight_script() -> Path:
     raise UsageError("highlight.js of the e2e-evidence skill was not found; pass --highlight-js <path>")
 
 
+def system_language_for(image: Path, given: str | None) -> str:
+    """--system-language, else `system_language` of the checklist.json of the task the image belongs to."""
+    if given:
+        return given
+    for folder in image.parents[:4]:
+        checklist = folder / CHECKLIST_JSON
+        if checklist.is_file():
+            try:
+                language = json.loads(checklist.read_text(encoding="utf-8")).get("system_language")
+            except (OSError, json.JSONDecodeError):
+                language = None
+            if language in LANGUAGES:
+                return language
+    raise UsageError("the system's language is unknown: set `system_language` in the task's checklist.json "
+                     "or pass --system-language ja|en|vi")
+
+
+def compose_label(label: Any, system_language: str) -> tuple[str, bool]:
+    """(text to draw, has Vietnamese): the system-language text, then the Vietnamese in brackets."""
+    if isinstance(label, str):
+        return label, system_language == "vi"
+    original = label.get(system_language, "")
+    vietnamese = label.get("vi", "") if system_language != "vi" else ""
+    if original and vietnamese:
+        return f"{original} ({vietnamese})", True
+    return original or vietnamese, system_language == "vi" or bool(vietnamese)
+
+
 def load_targets(path: Path, width: int, height: int) -> list[dict[str, Any]]:
     """Read and check the targets: known kind, a rectangle inside the image, an optional text label."""
     try:
@@ -72,8 +103,10 @@ def load_targets(path: Path, width: int, height: int) -> list[dict[str, Any]]:
                 or rect[2] <= 0 or rect[3] <= 0 or rect[0] < 0 or rect[1] < 0
                 or rect[0] + rect[2] > width or rect[1] + rect[3] > height):
             problems.append(f"targets[{index}].rect: [x, y, width, height] inside the {width}x{height} image")
-        if "label" in target and not isinstance(target["label"], str):
-            problems.append(f"targets[{index}].label: text")
+        label = target.get("label")
+        if label is not None and not (isinstance(label, str) or (
+                isinstance(label, dict) and label and all(isinstance(text, str) and text.strip() for text in label.values()))):
+            problems.append(f"targets[{index}].label: text, or {{<system language>: text, vi: text}}")
     if problems:
         raise UsageError("\n  ".join(["targets are not valid:"] + problems))
     return targets
@@ -138,8 +171,19 @@ def cmd_frame(args: argparse.Namespace) -> int:
         raise UsageError(f"--output {output.name}: name it by step, stepNN[a-z]_<what-is-shown>.png")
     width, height = image_size(image)
     targets = load_targets(Path(args.targets), width, height)
+    system_language = system_language_for(image, args.system_language)
     highlight_js = Path(args.highlight_js) if args.highlight_js else find_highlight_script()
     findings = []
+    without_vietnamese = []
+    for index, target in enumerate(targets):
+        if "label" in target:
+            target["label"], has_vietnamese = compose_label(target["label"], system_language)
+            if not has_vietnamese:
+                without_vietnamese.append(str(index))
+    if without_vietnamese:
+        findings.append(Finding("EVIDENCE-FRAME-NO-VI", "low", f"{output.name}: label(s) {', '.join(without_vietnamese)} "
+                                f"have no Vietnamese; a developer's screenshot shows {{'{system_language}': ..., 'vi': ...}}",
+                                path=output.name))
     if not any(target.get("kind") == "area" and target.get("label") for target in targets):
         findings.append(Finding("EVIDENCE-FRAME-NO-CAPTION", "low", f"{output.name}: no area caption; add an area "
                                 "target with a label saying what the step checks, in the prompt's language",

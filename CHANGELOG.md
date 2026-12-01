@@ -2,6 +2,14 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.13 (2026-12-01)
+
+- Screen names: only the Vietnamese page shows a translation beside the original (`案件詳細 (Chi tiết đặt phòng)`); the English and Japanese pages show the name alone, and the filter search matches the original and the Vietnamese name.
+- Plans are written in vi/en/ja like the checklist, so `plan.html`'s language switch shows translated content: `spec build` reports Vietnamese-only texts (`SPEC-LANG`, warn) in titles, bodies, the summary, sub task titles and diagram labels; flow diagram node and edge labels accept `{vi, en, ja}` (one SVG text per language, the text version follows the language). The example plan is translated. A saved page language the page does not offer falls back to the page's own.
+
+- Terms keep their original form: in every translation the product's terms (screens, fields, buttons, business concepts) stay in the system's language for comparison with the screens; Vietnamese text adds the Vietnamese in brackets at the first use (`終日料金 (giá cả ngày)`), English and Japanese keep the term alone (E2E-013, plan-format, agent rules). The example plan and checklist are rewritten this way.
+- Frame labels use the system's language: new checklist field `system_language` (ja/en/vi). Screenshots of an automated run are labelled in it only; `evidence frame` (a developer's screenshots) takes `{<system language>: text, vi: text}` labels and draws `合計 = 3,300円 (Tổng tiền)`, warning on a label without Vietnamese (`EVIDENCE-FRAME-NO-VI`); `--system-language` overrides the checklist.
+
 ## 1.0.12 (2026-12-01)
 
 - e2e-evidence labels (E2E-012): cases carry `screens` (and `screen` per step), `kind` (main, branch, switch, create_edit, unaffected, existing, output, error) and `tags`; `notes` and `rules` may be lists. `evidence checklist` validates them and warns on cases without screens (`EVIDENCE-CASE-NO-SCREEN`) and on free text over 200 characters (`EVIDENCE-TEXT-LONG`).
