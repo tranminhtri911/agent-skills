@@ -2,7 +2,7 @@
 name: implement-frontend
 description: "Use when specifying, building or fixing web or mobile UI, including forms, state, navigation, layout and themes. Triggers (vi): làm giao diện, sửa màn hình, form, nút, widget, dark mode, sửa vỡ layout. Rendered review is handled by verify-ui."
 metadata:
-  version: "1.0.15"
+  version: "1.0.16"
   suite: devskills
 ---
 
@@ -18,7 +18,7 @@ One folder per feature/screen, components split by responsibility, every UI stat
 
 **Component base selection (CTX-009).** Reuse the existing project kit first. For a new React web project with no established kit or user-selected alternative, default to [shadcn/ui](https://ui.shadcn.com/) components (Radix primitives + Tailwind, added with `npx shadcn@latest add <component>` into `components/ui`, then owned by the project) and its CSS-variable theme. Projects that already use shadcn/ui extend it: reuse `components/ui`, compose new components from it, add missing ones with the CLI rather than writing look-alikes. Projects with another component kit keep it (CTX-009: never a second kit, no migration unasked). Other stacks use the shadcn port when the project has no kit: Vue `shadcn-vue`, Svelte `shadcn-svelte`, Angular `spartan/ui`, React Native `react-native-reusables`, Flutter `shadcn_ui`. Setup, theming and rules: [shadcn-ui.md](references/shadcn-ui.md).
 
-**Target devices (from the prompt).** Build for the devices the task names. Unspecified: a web screen supports **mobile and laptop**; tablet and large desktop are added when the prompt or the product asks (POS, dashboards, iPad use). Mobile-first layout with the project's (or Tailwind's) breakpoints, nothing overflowing horizontally at 360 px, touch targets ≥ 44 px, no hover-only actions. A **mobile app** (React Native/Expo, Flutter, native) supports **iOS and Android** phones by default, tablets when asked: safe areas and notches, platform conventions (Android back, iOS swipe-back), keyboard avoidance, font scaling, both orientations if enabled. Details: [responsive-and-devices.md](references/responsive-and-devices.md).
+**Target devices (from the prompt).** Build for the devices the task names. Documents the agent produces (docs, specs, plans, rules, checklists, reports) are read on a laptop or desktop: no mobile support or checks for them. Unspecified for a product screen: a web screen supports **mobile and laptop**; tablet and large desktop are added when the prompt or the product asks (POS, dashboards, iPad use). Mobile-first layout with the project's (or Tailwind's) breakpoints, nothing overflowing horizontally at 360 px, touch targets ≥ 44 px, no hover-only actions. A **mobile app** (React Native/Expo, Flutter, native) supports **iOS and Android** phones by default, tablets when asked: safe areas and notches, platform conventions (Android back, iOS swipe-back), keyboard avoidance, font scaling, both orientations if enabled. Details: [responsive-and-devices.md](references/responsive-and-devices.md).
 
 **Themes: light, dark, system (when needed).** If the project already has themes, every new or changed screen works in all of them. A new app, or a user asking for dark mode, gets three choices: Light, Dark and System (default; follows `prefers-color-scheme`, live). An existing project without themes does not get them unasked; propose it instead. How: [frontend-patterns.md → Themes](references/frontend-patterns.md#themes-light-dark-system).
 

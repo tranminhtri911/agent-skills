@@ -72,6 +72,9 @@ SLUG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
 # step01_..., step01a_..., step02-03_..., step02-03b_..., extra_... (one screenshot may prove several steps).
 IMAGE_NAME_PATTERN = re.compile(r"^(?:step\d{2}(?:-\d{2})?[a-z]?|extra)_[a-z0-9][a-z0-9._-]*\.(?:png|jpe?g|webp)$")
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
+RAW_DIR = "raw"  # <case>/raw/<step image name>: the unframed original of each framed step image
+FRAME_KINDS = ("area", "title", "value")  # the red frames highlight.js draws, explained in the report's legend
+STEP_IMAGE_PATTERN = re.compile(r"^step\d{2}")
 PLACEHOLDER_PATTERN = re.compile(r"\bTODO\b")
 # Coverage kinds of checklist-format.md; a case's `kind` is one of them so checklist and report can filter by it.
 CASE_KINDS = ("main", "branch", "switch", "create_edit", "unaffected", "existing", "output", "error")
@@ -849,6 +852,12 @@ def _read_summary_sections(body: str, entry: dict[str, Any]) -> None:
             entry["sections"].append((title, text))
 
 
+def _has_raw_original(folder: Path, step_image: str) -> bool:
+    """True when raw/ holds the unframed original of this step image (same name, any image suffix)."""
+    stem = Path(step_image).stem
+    return any((folder / RAW_DIR / f"{stem}{suffix}").is_file() for suffix in IMAGE_SUFFIXES)
+
+
 def collect_case(task_dir: Path, folder: Path, case: dict[str, Any] | None, findings: list[Finding]) -> dict[str, Any]:
     """Result, steps, images and summary sections of one case folder; problems are appended to `findings`."""
     case_id = case["id"] if case else _case_id_of_unlisted_folder(folder)
@@ -859,6 +868,11 @@ def collect_case(task_dir: Path, folder: Path, case: dict[str, Any] | None, find
         if not IMAGE_NAME_PATTERN.match(name):
             findings.append(Finding("EVIDENCE-IMAGE-NAME", "low",
                                     f"{name}: rename to stepNN[a-z]_<what-is-shown>.png after checking which step it proves",
+                                    path=f"{relative_folder}/{name}"))
+        elif STEP_IMAGE_PATTERN.match(name) and not _has_raw_original(folder, name):
+            findings.append(Finding("EVIDENCE-RAW-MISSING", "low",
+                                    f"{name}: no unframed original {RAW_DIR}/{name}; capture the screen into {RAW_DIR}/ "
+                                    "before drawing the frames, or frame a given screenshot with `evidence frame`",
                                     path=f"{relative_folder}/{name}"))
     entry: dict[str, Any] = {"id": case_id, "folder": relative_folder, "images": images, "result": RESULT_NOT_RUN,
                              "summary_file": None, "fields": {}, "case": case, "steps": {}, "sections": [],
@@ -1282,8 +1296,17 @@ def _case_values_html(entry: dict[str, Any], step_numbers: Iterable[int]) -> str
     head = (f'<tr class="head"><th>Step</th><th>{label_html("frame")}</th><th>{label_html("on_screen")}</th>'
             f'<th>{label_html("verdict")}</th></tr>')
     return (f'<h4 class="rp-h">{label_html("values_to_check")}</h4>'
-            f'<table class="grid-table rp-values">{head}{"".join(rows)}</table>'
-            f'<p class="frame-legend">{label_html("frame_legend")}</p>')
+            f'<table class="grid-table rp-values">{head}{"".join(rows)}</table>')
+
+
+def _frame_legend_html() -> str:
+    """How to read the red frames on the screenshots: one row per frame kind, with a sample drawn like the frame."""
+    rows = "".join(
+        f'<tr><td><span class="fswatch {kind}">{"<b>1</b>" if kind == "value" else ""}</span></td>'
+        f'<td><b>{label_html(f"frame_{kind}")}</b></td><td>{label_html(f"frame_{kind}_meaning")}</td></tr>'
+        for kind in FRAME_KINDS)
+    return (f'<h4 class="rp-h">{label_html("frame_legend_title")}</h4>'
+            f'<table class="grid-table frame-legend">{rows}</table><p class="zoom-hint">{label_html("zoom_hint")}</p>')
 
 
 def _case_panels_html(case: dict[str, Any]) -> str:
@@ -1416,6 +1439,7 @@ def render_task_report(task_dir: Path, checklist: dict[str, Any] | None, entries
   {filters_html(all_labels, [(result, result.replace("_", " ")) for result in RESULT_ORDER], names)}
   {_overview_html(entries)}
   <h2 class="rp-section">{label_html("case_details")}</h2>
+  {_frame_legend_html() if any(entry["images"] for entry in entries) else ""}
   <div class="page-totals" id="pageTotals"></div>
   {pager_html()}
   {"".join(blocks)}

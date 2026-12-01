@@ -220,8 +220,25 @@ class EvidenceCommandTest(unittest.TestCase):
         self.assertIn('<span class="ftag">2</span>', rows[2])
         self.assertIn("<b>3,300円</b>", rows[2])
         self.assertIn('class="pill r-ng"', rows[2])
-        self.assertIn('class="frame-legend"', case)
         self.assertLess(case.index("rp-values"), case.index('class="rp-steps"'), "shown before the step cards")
+
+    def test_the_red_frames_are_explained_once_before_the_cases(self):
+        self.init_and_render()
+        task_dir = self.repo / "evidence/demo42"
+        write(task_dir, "demo42-TC01_create-allday-qty3/step01_room-a.png", PNG_1PX)
+        write(task_dir, "demo42-TC02_short-time-no-allday/step01_room-b.png", PNG_1PX)
+        run_cli_json("evidence", "report", "--task", "demo42", cwd=self.repo)
+        report = (task_dir / "report.html").read_text(encoding="utf-8")
+        self.assertEqual(report.count('<table class="grid-table frame-legend">'), 1, "the same for every case: shown once")
+        legend = report.split('<table class="grid-table frame-legend">', 1)[1].split("</table>", 1)[0]
+        self.assertEqual(re.findall(r'<span class="fswatch (\w+)"', legend), ["area", "title", "value"])
+        self.assertLess(report.index("frame-legend"), report.index('id="case-demo42-TC01"'), "before the case details")
+
+    def test_a_report_without_screenshots_has_no_frame_legend(self):
+        self.init_and_render()
+        run_cli_json("evidence", "report", "--task", "demo42", cwd=self.repo)
+        report = (self.repo / "evidence/demo42/report.html").read_text(encoding="utf-8")
+        self.assertNotIn('class="grid-table frame-legend"', report)
 
     def test_moved_task_folder_keeps_matching_cases_by_id(self):
         self.init_and_render()
@@ -462,6 +479,8 @@ class ReportImagesTest(unittest.TestCase):
         self.assertIn("max-width:100%", thumbnail_rule, "never wider than its own pixels or the card")
         grid_rule = re.search(r"\.shots\{([^}]*)\}", REPORT_STYLE).group(1)
         self.assertIn("grid-template-columns:1fr", grid_rule, "one screenshot per row, wide enough to read its text")
+        self.assertNotIn("transition", thumbnail_rule, "no motion on screenshots")
+        self.assertNotRegex(REPORT_STYLE, r"\.shot[^{]*:hover img\{[^}]*transform", "no zoom on hover")
 
     def test_without_pillow_the_original_bytes_are_embedded(self):
         path = self.task_dir / "wide.png"
@@ -488,12 +507,15 @@ class ReportImagesTest(unittest.TestCase):
             self.assertEqual(shown.convert("RGB").tobytes(), capture.tobytes(), "lossless: every pixel kept")
 
     @unittest.skipUnless(HAS_PILLOW, "Pillow not installed")
-    def test_a_capture_wider_than_the_default_maximum_is_scaled_to_1920(self):
-        path = self.task_dir / "retina.png"
-        path.write_bytes(wide_png(width=2880))
-        embedded = evidence_images.embed_image(path)
-        self.assertTrue(embedded.resized)
-        self.assertEqual(evidence_images.DEFAULT_MAX_WIDTH, 1920)
+    def test_a_retina_capture_keeps_its_size_and_a_wider_one_is_scaled_to_2880(self):
+        """1440 px at device scale 2 is 2880 px: kept, so it stays sharp on a Retina screen."""
+        retina = self.task_dir / "retina.png"
+        retina.write_bytes(wide_png(width=2880))
+        self.assertFalse(evidence_images.embed_image(retina).resized)
+        wider = self.task_dir / "wider.png"
+        wider.write_bytes(wide_png(width=3840))
+        self.assertTrue(evidence_images.embed_image(wider).resized)
+        self.assertEqual(evidence_images.DEFAULT_MAX_WIDTH, 2880)
 
     @unittest.skipUnless(HAS_PILLOW, "Pillow not installed")
     def test_with_pillow_wide_images_are_shrunk_to_the_maximum_width(self):
@@ -551,11 +573,37 @@ class FrameScreenshotTest(unittest.TestCase):
         framed = self.case_dir / "step03_pdf-total.png"
         self.assertTrue(framed.is_file())
         self.assertEqual(png_size(framed.read_bytes()), (400, 200), "the framed image keeps the original size")
-        self.assertTrue((self.case_dir / "raw/Screenshot 2026-12-01 at 10.00.00.png").is_file())
+        self.assertTrue((self.case_dir / "raw/step03_pdf-total.png").is_file(), "the unframed original, by step name")
         self.assertFalse((self.case_dir / "Screenshot 2026-12-01 at 10.00.00.png").exists())
         self.assertEqual(payload["details"]["drawn"], [
             {"index": 0, "found": True, "kind": "area", "text": "手順3 · 見積書PDFの合計 (Bước 3 · Tổng tiền trên PDF)"},
             {"index": 1, "found": True, "kind": "value", "text": "1  合計 = 3,300円 (Tổng tiền)"}])
+
+    def test_a_label_not_in_the_systems_language_is_a_medium_finding(self):
+        code, payload = self.frame([
+            {"kind": "area", "rect": [10, 10, 300, 120], "label": {"vi": "Bước 3 · Tổng tiền trên PDF"}},
+            {"kind": "value", "rect": [40, 40, 120, 24], "label": "Tổng tiền = 3,300円"},
+            {"kind": "value", "rect": [40, 80, 120, 24], "label": {"ja": "合計 = 3,300円", "vi": "Tổng tiền"}}])
+        findings = [finding for finding in payload["findings"] if finding["rule_id"] == "EVIDENCE-FRAME-WRONG-LANGUAGE"]
+        self.assertEqual([finding["severity"] for finding in findings], ["medium"])
+        self.assertIn("label(s) 0, 1", findings[0]["message"])
+
+    def test_language_check_of_the_system_language_part(self):
+        from devskills.evidence_frame import language_problem
+        self.assertIsNone(language_problem("合計 = 3,300円", "ja"))
+        self.assertIsNotNone(language_problem("Tổng tiền = 3,300円", "ja"))
+        self.assertIsNotNone(language_problem("Total = 3,300", "ja"), "no Japanese at all")
+        self.assertIsNone(language_problem("Total = 3,300", "en"))
+        self.assertIsNotNone(language_problem("Tổng tiền", "en"))
+        self.assertIsNone(language_problem("Tổng tiền", "vi"))
+
+    def test_a_retake_replaces_the_original_of_the_step(self):
+        self.frame(self.TARGETS)
+        retake = encode_png(RgbaImage(400, 200, bytearray([0, 0, 0, 255] * 400 * 200)))
+        write(self.case_dir, "Screenshot 2026-12-01 at 10.00.00.png", retake)
+        code, payload = self.frame(self.TARGETS)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual((self.case_dir / "raw/step03_pdf-total.png").read_bytes(), retake)
 
     def test_a_label_without_vietnamese_is_a_warning_on_a_developer_screenshot(self):
         code, payload = self.frame([self.TARGETS[0], {"kind": "value", "rect": [40, 40, 120, 24], "label": "合計 = 3,300円"}])
@@ -637,6 +685,36 @@ class SummaryWritingTest(unittest.TestCase):
         self.assertIn("Conclusion", prose[0]["message"])
 
 
+class RawOriginalTest(unittest.TestCase):
+    """Every framed step image keeps its unframed original in <case>/raw/ under the same name."""
+
+    def setUp(self):
+        self.repo = make_temp_dir(self)
+        init_git_repo(self.repo)
+        write(self.repo, "README.md", "demo\n")
+        commit_all(self.repo)
+        run_cli("evidence", "init", "--task", "demo42", cwd=self.repo)
+        write(self.repo, "evidence/demo42/checklist.json", json.dumps(EXAMPLE, ensure_ascii=False))
+        run_cli("evidence", "checklist", "--task", "demo42", cwd=self.repo)
+        self.case_dir = self.repo / "evidence/demo42/demo42-TC01_create-allday-qty3"
+
+    def raw_findings(self) -> list[dict]:
+        _, payload = run_cli_json("evidence", "report", "--task", "demo42", cwd=self.repo)
+        return [finding for finding in payload["findings"] if finding["rule_id"] == "EVIDENCE-RAW-MISSING"]
+
+    def test_a_step_image_without_its_original_is_reported(self):
+        write(self.case_dir, "step01_room-a.png", PNG_1PX)
+        findings = self.raw_findings()
+        self.assertEqual([finding["severity"] for finding in findings], ["low"])
+        self.assertIn("raw/step01_room-a.png", findings[0]["message"])
+
+    def test_a_step_image_with_its_original_and_a_testers_screenshot_are_not_reported(self):
+        write(self.case_dir, "step01_room-a.png", PNG_1PX)
+        write(self.case_dir, "raw/step01_room-a.png", PNG_1PX)
+        write(self.case_dir, "Screenshot 2026-12-01 at 10.00.00.png", PNG_1PX)
+        self.assertEqual(self.raw_findings(), [])
+
+
 class CaseValuesTest(unittest.TestCase):
     """The "Values to check" table of a case, from the summary's "What the image shows" cells."""
 
@@ -678,6 +756,23 @@ class HighlightAssetTest(unittest.TestCase):
         capture = (REPO_ROOT / "skills/e2e-evidence/references/run-and-capture.md").read_text(encoding="utf-8")
         self.assertIn("e2eHighlight", capture)
         self.assertIn("raw/", capture, "a given screenshot keeps its original next to the framed copy")
+
+    @unittest.skipUnless(HAS_CHROMIUM, "Playwright for Python with Chromium is not installed")
+    def test_a_label_not_in_the_systems_language_gets_a_warning(self):
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            page = browser.new_page()
+            page.set_content('<div id="total" style="margin:40px">合計 3,300円</div>')
+            page.add_script_tag(path=str(self.ASSET))
+            results = page.evaluate("""() => window.e2eHighlight([
+                {kind: 'area', selector: '#total', label: 'Bước 3 · Tổng tiền'},
+                {kind: 'value', selector: '#total', label: 'Tổng tiền = 3,300円'},
+                {kind: 'value', selector: '#total', label: '合計 = 3,300円'}], {language: 'ja'})""")
+            browser.close()
+        self.assertTrue(results[0].get("languageWarning"), "a Vietnamese caption on a Japanese system")
+        self.assertTrue(results[1].get("languageWarning"), "円 alone does not make a Vietnamese label Japanese")
+        self.assertNotIn("languageWarning", results[2])
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_asset_is_valid_javascript(self):

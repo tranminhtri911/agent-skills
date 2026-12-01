@@ -2,14 +2,19 @@
  * e2e-evidence highlight (E2E-004): red frames drawn into the page just before a step screenshot, so whoever
  * opens the image sees at once which area, which title and which value the step checks.
  *
- * Load, draw, capture, clear (Playwright; any browser tool that evaluates JavaScript works the same way):
+ * Capture the original, load, draw, capture, clear (Playwright; any browser tool that evaluates JavaScript
+ * works the same way). Open the page at device scale 2 so the text stays sharp on Retina:
+ *   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+ * The first capture, without frames, is the raw original the report checks for:
+ *   await page.screenshot({ path: '<case dir>/raw/step02_memo-equipment-lines.png' });
  *   await page.addScriptTag({ path: '<skill dir>/assets/highlight.js' });
  *   const found = await page.evaluate((targets) => window.e2eHighlight(targets), [
  *     { kind: 'area',  selector: '#calendar-memo-section' },
  *     { kind: 'title', text: 'カレンダーメモ' },
  *     { kind: 'value', selector: 'textarea[name=memo]', line: '(1,100円)×1', label: '備品 = (1,100円)×1' },
  *   ]);
- *   // every entry of `found` must have found: true, otherwise fix the target and draw again
+ *   // pass { language: '<checklist system_language>' } as the second argument of e2eHighlight;
+ *   // every entry of `found` must have found: true and no languageWarning, otherwise fix it and draw again
  *   await page.screenshot({ path: '<case dir>/step02_memo-equipment-lines.png' });
  *   await page.evaluate(() => window.e2eClearHighlight());
  *
@@ -380,14 +385,37 @@
     }
   }
 
+  // Letters only Vietnamese uses; kept in step with VIETNAMESE_LETTERS in evidence_frame.py.
+  const VIETNAMESE_LETTERS = /[Ạ-ỹăâđêôơưĂÂĐÊÔƠƯ]/;
+  const JAPANESE_LETTERS = /[぀-ヿ㐀-鿿]/;
+
+  /**
+   * Why a caption or tag is not in the system's language, or '' when it is (or no language was given).
+   * Screenshots of an automated run carry the system's language only: no Vietnamese, and Japanese text
+   * (kana or kanji) on a Japanese system; `3,300円` inside a Vietnamese sentence is not enough.
+   */
+  function languageProblem(label, language) {
+    if (!label || !language || language === 'vi') {
+      return '';
+    }
+    if (VIETNAMESE_LETTERS.test(label)) {
+      return 'Vietnamese in a label of a ' + language + ' system: write it as on the screen';
+    }
+    if (language === 'ja' && !JAPANESE_LETTERS.test(label)) {
+      return 'no Japanese in a label of a ja system: write it as on the screen';
+    }
+    return '';
+  }
+
   /**
    * Draw the frames of one step. Clears earlier frames first.
    * @param {Array<object>} targets  see the header comment
-   * @param {{scroll?: boolean}} options  scroll (default true) centres the first target before drawing
-   * @returns {Array<{index:number, found:boolean, reason?:string}>}
+   * @param {{scroll?: boolean, language?: string}} options  scroll (default true) centres the first target
+   *   before drawing; language ('ja', 'en', 'vi': checklist `system_language`) checks every label against it
+   * @returns {Array<{index:number, found:boolean, reason?:string, languageWarning?:string}>}
    */
   function e2eHighlight(targets, options) {
-    const settings = Object.assign({ scroll: true }, options || {});
+    const settings = Object.assign({ scroll: true, language: '' }, options || {});
     e2eClearHighlight();
     if (settings.scroll) {
       scrollFirstTargetIntoView(targets);
@@ -406,6 +434,10 @@
       const frameBox = expand(located.box, target.line ? LINE_FRAME_GAP_PX : FRAME_GAP_PX);
       drawFrame(layer, frameBox, kind);
       const result = { index, found: true, kind, text: '' };
+      const problem = languageProblem(target.label, settings.language);
+      if (problem) {
+        result.languageWarning = problem;
+      }
       drawn.push({ target, kind, frameBox, result });
       results.push(result);
     });

@@ -2,9 +2,10 @@
 
 With Pillow installed, a screenshot is re-encoded as lossless WebP (PNG when this Pillow build has no WebP):
 every pixel is kept, so small text and the red frames stay as sharp as in the capture, at about a third of the
-PNG size. Only a capture wider than the maximum width (a Retina or full-HD capture) is scaled down first; a
-1440 px desktop capture keeps its size, because each resize blurs small text and the page already scales the
-image once to fit. Without Pillow the original bytes are embedded unchanged: the project has no required
+PNG size. Only a capture wider than the maximum width is scaled down first; a 1440 px viewport captured at
+device scale 2 (2880 px) keeps its size, because each resize blurs small text, the page already scales the
+image once to fit, and a Retina screen needs about twice the CSS width in pixels. Lossless WebP of an unscaled
+capture is also smaller than of a scaled one (scaling adds in-between colours around every glyph). Without Pillow the original bytes are embedded unchanged: the project has no required
 dependency, and a pure-Python resize of full screenshots is too slow and blurs small text.
 """
 
@@ -16,7 +17,7 @@ import io
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_MAX_WIDTH = 1920  # px: desktop captures (1440) keep their size; only Retina-sized captures shrink
+DEFAULT_MAX_WIDTH = 2880  # px: a 1440 px viewport captured at device scale 2; kept so it stays sharp on Retina
 MIME_BY_SUFFIX = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 
 

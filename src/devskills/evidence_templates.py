@@ -67,12 +67,19 @@ UI_LABELS: dict[str, dict[str, str]] = {
                         "ja": "確認する値（画像の赤枠）"},
     "frame": {"vi": "Khung", "en": "Frame", "ja": "枠"},
     "on_screen": {"vi": "Trên màn hình", "en": "On screen", "ja": "画面の表示"},
-    "frame_legend": {"vi": "Trên ảnh: khung nét đứt = vùng của step · khung mảnh = tiêu đề · khung đậm có số = giá trị cần "
-                           "kiểm tra (số trùng cột Khung). Bấm vào ảnh để xem cỡ gốc.",
-                     "en": "On the screenshots: dashed frame = the step's area · thin frame = title · thick numbered "
-                           "frame = value to check (same number as the Frame column). Click a screenshot for full size.",
-                     "ja": "画像の見方: 点線枠 = 手順の対象エリア · 細枠 = 見出し · 番号付きの太枠 = 確認する値"
-                           "（番号は「枠」列と同じ）。画像をクリックすると原寸で表示します。"},
+    "frame_legend_title": {"vi": "Chú thích khung đỏ trên ảnh", "en": "Red frames on the screenshots", "ja": "画像の赤枠の見方"},
+    "frame_area": {"vi": "Khung nét đứt", "en": "Dashed frame", "ja": "点線枠"},
+    "frame_area_meaning": {"vi": "Vùng của step, kèm nhãn ghi step kiểm tra gì", "en": "The step's area, with a caption "
+                           "saying what the step checks", "ja": "手順の対象エリア（何を確認するかのキャプション付き）"},
+    "frame_title": {"vi": "Khung mảnh", "en": "Thin frame", "ja": "細枠"},
+    "frame_title_meaning": {"vi": "Tiêu đề (label) của giá trị", "en": "The title (label) of the value",
+                            "ja": "値の見出し（ラベル）"},
+    "frame_value": {"vi": "Khung đậm, nền vàng, có số", "en": "Thick frame, yellow fill, numbered",
+                    "ja": "番号付きの太枠（黄色の背景）"},
+    "frame_value_meaning": {"vi": "Giá trị cần kiểm tra, số trùng cột Khung ở bảng giá trị", "en": "A value to check; "
+                            "its number matches the Frame column of the values table", "ja": "確認する値（番号は値の表の「枠」列と同じ）"},
+    "zoom_hint": {"vi": "Bấm vào ảnh để xem cỡ gốc.", "en": "Click a screenshot to see it at full size.",
+                  "ja": "画像をクリックすると原寸で表示します。"},
     "conclusion": {"vi": "Kết luận", "en": "Conclusion", "ja": "結論"},
     "other_images": {"vi": "Ảnh bổ sung (điều kiện trước, extra)", "en": "Other screenshots (preconditions, extra)",
                      "ja": "その他の画像（前提条件・追加）"},
@@ -817,7 +824,7 @@ li.check.done{color:var(--muted)}
 
 # Extra style of report.html (e2e-evidence) on top of PLAN_STYLE + CHECKLIST_STYLE: verdict, step cards, screenshots.
 REPORT_STYLE = r"""
-:root{--frame:#e11d48;--on-frame:#fff}
+:root{--frame:#e11d48;--on-frame:#fff;--frame-fill:rgba(250,204,21,.22)}
 .stats.stats-6{grid-template-columns:repeat(6,minmax(0,1fr))}
 .stat.r-ok .svalue{color:var(--new)} .stat.r-ng .svalue,.stat.r-blocked .svalue{color:var(--rm)}
 .stat.r-partial .svalue{color:var(--chg)} .stat.r-not_run .svalue{color:var(--muted)}
@@ -860,14 +867,21 @@ white-space:pre-wrap;color:var(--ink)}
 .shots{display:grid;grid-template-columns:1fr;gap:10px;margin-top:10px}
 .shots figure{margin:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg);padding:0;
 justify-self:start;max-width:100%}
-.shots img{display:block;width:auto;max-width:100%;height:auto;transition:transform .2s}
+.shots img{display:block;width:auto;max-width:100%;height:auto}
 .rp-values td{vertical-align:middle}
 .rp-values th:not(:nth-child(3)),.rp-values td:not(:nth-child(3)){width:1%;white-space:nowrap} .rp-values td.snum{font:700 12.5px ui-monospace,"SF Mono",Menlo,monospace;white-space:nowrap}
 .rp-values tr.s-ng td{background:color-mix(in srgb,var(--rm-bg) 60%,var(--card))}
 .ftag{display:inline-block;min-width:22px;padding:1px 6px;border-radius:6px;background:var(--frame);color:var(--on-frame);
 font-weight:700;text-align:center} .ftag-none{color:var(--muted)}
-.frame-legend{margin:4px 0 0;font-size:12px;color:var(--muted)}
-.shots .shot:hover img{transform:scale(1.02)} .shots figcaption{font-size:11.5px;color:var(--muted);padding:6px 8px;
+.frame-legend td{vertical-align:middle} .frame-legend td:first-child{width:1%;white-space:nowrap}
+.frame-legend td:nth-child(2){width:30%}
+.fswatch{position:relative;display:inline-block;width:56px;height:24px;box-sizing:border-box;vertical-align:middle}
+.fswatch.area{border:2px dashed var(--frame);border-radius:8px} .fswatch.title{border:2px solid var(--frame);border-radius:6px}
+.fswatch.value{border:3px solid var(--frame);border-radius:6px;background:var(--frame-fill)}
+.fswatch.value b{position:absolute;left:-3px;top:-12px;padding:0 5px;border-radius:4px;background:var(--frame);
+color:var(--on-frame);font:700 10px/14px system-ui,sans-serif}
+.zoom-hint{margin:4px 0 0;font-size:12px;color:var(--muted)}
+.shots figcaption{font-size:11.5px;color:var(--muted);padding:6px 8px;
 overflow-wrap:anywhere;border-top:1px solid var(--line)}
 @media (max-width:1024px){.stats.stats-6{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:800px){.stats.stats-6{grid-template-columns:repeat(2,minmax(0,1fr))} .kv-row{grid-template-columns:1fr;gap:2px}

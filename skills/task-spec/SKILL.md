@@ -2,7 +2,7 @@
 name: task-spec
 description: "Use when producing a written ticket spec or task plan with plan.html, subtasks and a test checklist. Triggers (vi): viết spec, lên plan cho ticket, chia task, estimate task, require.md, plan.html."
 metadata:
-  version: "1.0.15"
+  version: "1.0.16"
   suite: devskills
 ---
 
@@ -57,7 +57,7 @@ No JSON file stays in the folder. Write the plan and checklist JSON in a scratch
 - SPEC-007 unclear money, permission, deletion or data semantics become `confirm` items with an owner; the plan continues with the parts not blocked (DES-003).
 - SPEC-008 both flows have a diagram; the target diagram marks what is new, changed or removed.
 - SPEC-009 one fact per line, small items, child items for detail, check items (`- [ ]`) for things to do or verify; highlight what matters (**bold** values and decisions, a `> ` callout for a risk or open question); no long paragraphs or one-line walls of text.
-- SPEC-010 `plan.html` and `checklist.html` follow the document page layout: full width, a left menu whose groups fold, folding blocks, dropdown filters with a search box wherever items can be filtered, pages for long lists. The plan filters by section, item `tag`, question `status`, `owner` and sub task `status`: set them (plan-format.md). `DS spec build` produces it; never write or post-process these pages by hand (tools before tokens).
+- SPEC-010 `plan.html` and `checklist.html` follow the document page layout: full width, desktop only (no mobile support or phone-width checks), a left menu whose groups fold, folding blocks, dropdown filters with a search box wherever items can be filtered, pages for long lists. The plan filters by section, item `tag`, question `status`, `owner` and sub task `status`: set them (plan-format.md). `DS spec build` produces it; never write or post-process these pages by hand (tools before tokens).
 
 ## Common mistakes
 

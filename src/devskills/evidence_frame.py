@@ -20,11 +20,12 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
 
-from devskills.evidence import CHECKLIST_JSON, IMAGE_NAME_PATTERN, IMAGE_SUFFIXES, LANGUAGES
+from devskills.evidence import CHECKLIST_JSON, FRAME_KINDS, IMAGE_NAME_PATTERN, IMAGE_SUFFIXES, LANGUAGES, RAW_DIR
 from devskills.fsutil import resolve_repo_root
 from devskills.models import (
     EXEC_COMPLETED,
@@ -38,8 +39,7 @@ from devskills.models import (
 )
 from devskills.output import emit_result, format_findings
 
-TARGET_KINDS = ("area", "title", "value")
-RAW_DIR = "raw"
+TARGET_KINDS = FRAME_KINDS
 HIGHLIGHT_ASSET = Path("assets") / "highlight.js"
 
 
@@ -70,6 +70,29 @@ def system_language_for(image: Path, given: str | None) -> str:
                 return language
     raise UsageError("the system's language is unknown: set `system_language` in the task's checklist.json "
                      "or pass --system-language ja|en|vi")
+
+
+# Letters only Vietnamese uses (Latin Extended Additional tone marks, ă â đ ê ô ơ ư); kept in step with highlight.js.
+VIETNAMESE_LETTERS = re.compile(r"[Ạ-ỹăâđêôơưĂÂĐÊÔƠƯ]")
+JAPANESE_LETTERS = re.compile(r"[぀-ヿ㐀-鿿]")
+
+
+def language_problem(text: str, system_language: str) -> str | None:
+    """Why the system-language part of a frame label is not in the system's language, or None when it is.
+
+    A Japanese or English product is checked against its own screens, so its captions and tags are written in
+    that language; Vietnamese belongs only in the brackets of a developer's screenshot. A Japanese label needs
+    kana or kanji: `3,300円` inside a Vietnamese sentence is not enough.
+    """
+    if system_language == "vi":
+        return None
+    if not text.strip():
+        return f"no {system_language} text"
+    if VIETNAMESE_LETTERS.search(text):
+        return f"Vietnamese in the {system_language} part"
+    if system_language == "ja" and not JAPANESE_LETTERS.search(text):
+        return "no Japanese text"
+    return None
 
 
 def compose_label(label: Any, system_language: str) -> tuple[str, bool]:
@@ -112,16 +135,18 @@ def load_targets(path: Path, width: int, height: int) -> list[dict[str, Any]]:
     return targets
 
 
-def keep_original(image: Path) -> Path:
-    """Move the image into its folder's raw/ (the report ignores sub folders); reuse a copy already there."""
+def keep_original(image: Path, step_image: Path) -> Path:
+    """Move the given screenshot to `<case>/raw/<step name>`: the unframed original beside the framed step image.
+
+    The raw copy has the step image's name (and the screenshot's own suffix), so the report can tell which
+    original belongs to which step; the report ignores sub folders. A retake replaces the earlier original;
+    an image already in raw/ (framing again) is used as it is.
+    """
     if image.parent.name == RAW_DIR:
         return image
-    raw = image.parent / RAW_DIR / image.name
+    raw = step_image.parent / RAW_DIR / f"{step_image.stem}{image.suffix.lower()}"
     raw.parent.mkdir(exist_ok=True)
-    if raw.exists():
-        image.unlink()
-    else:
-        shutil.move(str(image), raw)
+    shutil.move(str(image), raw)
     return raw
 
 
@@ -175,20 +200,29 @@ def cmd_frame(args: argparse.Namespace) -> int:
     highlight_js = Path(args.highlight_js) if args.highlight_js else find_highlight_script()
     findings = []
     without_vietnamese = []
+    wrong_language = []
     for index, target in enumerate(targets):
         if "label" in target:
+            original = target["label"] if isinstance(target["label"], str) else target["label"].get(system_language, "")
+            if language_problem(original, system_language):
+                wrong_language.append(str(index))
             target["label"], has_vietnamese = compose_label(target["label"], system_language)
             if not has_vietnamese:
                 without_vietnamese.append(str(index))
+    if wrong_language:
+        findings.append(Finding("EVIDENCE-FRAME-WRONG-LANGUAGE", "medium",
+                                f"{output.name}: label(s) {', '.join(wrong_language)} are not in the system's language "
+                                f"({system_language}); write {{'{system_language}': <as on the screen>, 'vi': ...}}",
+                                path=output.name))
     if without_vietnamese:
         findings.append(Finding("EVIDENCE-FRAME-NO-VI", "low", f"{output.name}: label(s) {', '.join(without_vietnamese)} "
                                 f"have no Vietnamese; a developer's screenshot shows {{'{system_language}': ..., 'vi': ...}}",
                                 path=output.name))
     if not any(target.get("kind") == "area" and target.get("label") for target in targets):
         findings.append(Finding("EVIDENCE-FRAME-NO-CAPTION", "low", f"{output.name}: no area caption; add an area "
-                                "target with a label saying what the step checks, in the prompt's language",
+                                "target with a label saying what the step checks, in the system's language",
                                 path=output.name))
-    source = keep_original(image)
+    source = keep_original(image, output)
     try:
         drawn = draw_frames(source, output, targets, highlight_js, width, height)
     except ImportError:

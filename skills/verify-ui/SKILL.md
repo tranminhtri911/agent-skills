@@ -2,7 +2,7 @@
 name: verify-ui
 description: "Use when inspecting rendered web or mobile UI, diagnosing layout defects, capturing screenshots or running UI E2E. Triggers (vi): kiểm tra UI, review giao diện, kiểm tra responsive, vỡ layout, tràn chữ, chụp màn hình."
 metadata:
-  version: "1.0.15"
+  version: "1.0.16"
   suite: devskills
 ---
 
@@ -16,7 +16,7 @@ Visual evidence must be reproducible and honest: a pinned capture profile, synth
 
 **UI E2E (FE-010, FE-014).** Inspect the rendered screens and states exercised as part of the E2E run. When the E2E runner covers a single viewport, use the same fixture to check the other applicable widths. Reproduce confirmed in-scope regressions during implementation, fix them via `implement-frontend`, and rerun the affected layout and behavior checks. For test-only work, report the reproduction and evidence.
 
-**Viewport plan (FE-010).** Use the task and project's supported devices and breakpoints first. For new web UI, responsive fixes and layout audits without defined targets, check a narrow phone, tablet, laptop and desktop. Inspect both sides of affected breakpoints and any intermediate width where content starts to wrap. Use the [viewport selection checklist](references/visual-checklist.md#viewport-selection) for sizes and native app checks.
+**Viewport plan (FE-010).** Use the task and project's supported devices and breakpoints first. Documents (docs, specs, plans, rules, checklists, reports) are checked at laptop and desktop widths only, never at phone widths. For new web UI, responsive fixes and layout audits without defined targets, check a narrow phone, tablet, laptop and desktop. Inspect both sides of affected breakpoints and any intermediate width where content starts to wrap. Use the [viewport selection checklist](references/visual-checklist.md#viewport-selection) for sizes and native app checks.
 
 Themes: when the app supports light/dark, capture each changed screen with `--color-scheme light` and `--color-scheme dark` (System is the OS preference, which these two emulate) and check contrast, images and focus rings in both.
 

@@ -38,12 +38,20 @@ Do not install packages or browsers without the user's approval.
 - The value under test is inside the frame and marked with red frames (section 4). Long forms: scroll to the section, or capture the element, and add `step02b_...` for the next part.
 - Names: `stepNN[a-z]_<what-is-shown>.png`, lowercase, words joined by `-`: `step03b_booking-detail-amounts-qty3.png`. Preconditions `step00a_...`; extra proof `extra_...`; one image for two steps `step02-03_...`.
 - Viewport: desktop 1440×900 unless the case is about another device; use the same viewport for the whole task.
+- Device scale 2 (Playwright `deviceScaleFactor: 2`): the image is 2880×1800 and stays sharp on a Retina screen.
+  - At scale 1 the report has to enlarge the image about 1.4× on Retina: small text blurs.
+  - The report keeps captures up to 2880 px as they are, lossless.
 - Record the record ids/numbers the run creates (e.g. booking UK1004) — the summary lists them and the cleanup uses them.
 - Do not capture secrets (tokens, passwords, API keys); mask or retake if one appears.
 
 ## 4. Frame what the step checks
 
 Before every step screenshot, draw red frames so the image says what it proves; clear them before the next action.
+
+- [ ] **Raw original first.** Capture the screen without frames into `<case>/raw/<the step image's name>` (`raw/step02_memo-lines.png`), then draw the frames and capture the step image itself.
+  - The raw copy is the screen as the app showed it: proof that a frame hides nothing, and a base to frame again.
+  - Retake a step → retake both images.
+  - `DS evidence report` reports a step image without its raw copy (`EVIDENCE-RAW-MISSING`).
 
 | Kind | Drawn as | Put it on |
 | --- | --- | --- |
@@ -59,6 +67,10 @@ Before every step screenshot, draw red frames so the image says what it proves; 
   - an English system: the same with English in place of Japanese.
 - A memo or other multi-line field: `line:` frames just the line of its value that contains the text, not the whole field.
 - `e2eHighlight` returns `found: false` with a reason for a target it could not place. Fix the selector or text and draw again; never capture with a missing frame.
+- Call it with the checklist's language: `e2eHighlight(targets, { language: 'ja' })`.
+  - A label not in that language comes back with `languageWarning`: Vietnamese on a `ja`/`en` system, or no kana/kanji on a `ja` system.
+  - Rewrite the label as on the screen and draw again; never capture with a warning.
+  - `DS evidence frame` checks a developer's labels the same way (`EVIDENCE-FRAME-WRONG-LANGUAGE`).
 - Frames sit outside the element with a light fill; if one still hides a value, use `kind: 'title'` for that target or take a `stepNNb` without it.
 - The project's own E2E suite (Playwright Test, Cypress): inject the same file before its screenshot call (`page.addScriptTag`, `cy.window().then(...)`) when the suite allows a helper; otherwise frame the screenshots it produced as below.
 
@@ -77,7 +89,7 @@ Load it from this skill's folder (`<skill dir>/assets/highlight.js`); a browser 
 ```
 
 - [ ] Run `DS evidence frame --image "<case>/Screenshot … .png" --output <case>/step03_pdf-total.png --targets <scratch>/targets.json`:
-  - the original moves to `<case>/raw/` (the report ignores sub folders);
+  - the original moves to `<case>/raw/` under the step name (`raw/step03_pdf-total.png`; the report ignores sub folders); a retake replaces it;
   - the framed image gets the step name: no separate rename;
   - each label is drawn as `<system language> (<Vietnamese>)`; the system's language comes from `system_language` in the task's checklist.json (or `--system-language`);
   - `EVIDENCE-FRAME-NO-VI` means a label has no Vietnamese;

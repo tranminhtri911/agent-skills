@@ -2,6 +2,14 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.16 (2026-12-01)
+
+- E2E capture at device scale 2 (1440×900 → 2880 px); the report keeps captures up to 2880 px, lossless, so text stays sharp on Retina.
+- Raw originals: every framed step image keeps its unframed original in `<case>/raw/` under the same name; `evidence frame` stores it by step name and a retake replaces it; the report flags `EVIDENCE-RAW-MISSING`.
+- Frame labels in the system's language: `e2eHighlight(targets, { language })` returns `languageWarning`, `evidence frame` reports `EVIDENCE-FRAME-WRONG-LANGUAGE`.
+- Report: the red-frame legend is a table with frame samples, shown once before the case details; no zoom animation on screenshots.
+- Documents (docs, specs, plans, rules, checklists, reports) are desktop only: no mobile support or phone-width checks.
+
 ## 1.0.15 (2026-12-01)
 
 - E2E report: screenshots are embedded as lossless WebP (PNG without WebP support) at their own size; only captures wider than 1920 px are scaled down. Small text and red frames stay as sharp as the capture (a 1440 px capture grows about 15%).
