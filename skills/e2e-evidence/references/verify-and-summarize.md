@@ -4,7 +4,12 @@
 
 For every step of the case, in order:
 
-1. Open the screenshot(s) of the step and read what they show: URL, screen title, the fields and values under test, messages. Each value the step names carries a red frame with a numbered tag; a missing, misplaced or covering frame means a retake, not a pass. The frame shows where to look — read the value itself, never the tag.
+0. Run `DS evidence prepare --image <case>/stepNN_….png` for each step image, then open only what it prints:
+   - `ai/stepNN_….png`: the whole framed screen, never cut, at 1280 px (about 1,370 tokens, 13 px text stays readable);
+   - never open the full step image or `raw/`: the model would scale them itself, at more tokens;
+   - it also reports a step image without frames (`EVIDENCE-PREPARE-NO-FRAMES`) and stores `raw/` as lossless WebP;
+   - without Pillow it reports BLOCKED: open the step image itself.
+1. Open the review images of the step and read what they show: URL, screen title, the fields and values under test, messages. Each value the step names carries a red frame with a numbered tag; a missing, misplaced or covering frame means a retake, not a pass. The frame shows where to look — read the value itself, never the tag.
 2. Compare with the step's expected result word for word and number for number. Recompute every amount from the inputs (tax, rounding, tiers) instead of trusting either the screen or the checklist.
 3. Check the same value across every place it appears (form/memo, detail screen, PDF, calendar, CSV): they must agree.
 4. Decide the step: `PASS` (shown and matches), `NG` (shown and differs — write expected vs observed), `NO EVIDENCE` (no screenshot shows it), `NOT RUN`.

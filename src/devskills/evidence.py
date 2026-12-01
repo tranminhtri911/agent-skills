@@ -852,10 +852,11 @@ def _read_summary_sections(body: str, entry: dict[str, Any]) -> None:
             entry["sections"].append((title, text))
 
 
-def _has_raw_original(folder: Path, step_image: str) -> bool:
-    """True when raw/ holds the unframed original of this step image (same name, any image suffix)."""
+def raw_original_path(folder: Path, step_image: str) -> Path | None:
+    """The unframed original of this step image in raw/ (same name, any image suffix: PNG as captured, or the
+    lossless WebP `evidence prepare` stores it as), or None."""
     stem = Path(step_image).stem
-    return any((folder / RAW_DIR / f"{stem}{suffix}").is_file() for suffix in IMAGE_SUFFIXES)
+    return next((path for suffix in IMAGE_SUFFIXES if (path := folder / RAW_DIR / f"{stem}{suffix}").is_file()), None)
 
 
 def collect_case(task_dir: Path, folder: Path, case: dict[str, Any] | None, findings: list[Finding]) -> dict[str, Any]:
@@ -869,7 +870,7 @@ def collect_case(task_dir: Path, folder: Path, case: dict[str, Any] | None, find
             findings.append(Finding("EVIDENCE-IMAGE-NAME", "low",
                                     f"{name}: rename to stepNN[a-z]_<what-is-shown>.png after checking which step it proves",
                                     path=f"{relative_folder}/{name}"))
-        elif STEP_IMAGE_PATTERN.match(name) and not _has_raw_original(folder, name):
+        elif STEP_IMAGE_PATTERN.match(name) and raw_original_path(folder, name) is None:
             findings.append(Finding("EVIDENCE-RAW-MISSING", "low",
                                     f"{name}: no unframed original {RAW_DIR}/{name}; capture the screen into {RAW_DIR}/ "
                                     "before drawing the frames, or frame a given screenshot with `evidence frame`",

@@ -643,6 +643,87 @@ def png_size(data: bytes) -> tuple[int, int]:
     return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
 
 
+@unittest.skipUnless(HAS_PILLOW, "Pillow not installed")
+class PrepareForReviewTest(unittest.TestCase):
+    """`evidence prepare`: the images the model opens to judge a step, made locally in <case>/ai/."""
+
+    def setUp(self):
+        from PIL import Image, ImageDraw
+        self.Image, self.ImageDraw = Image, ImageDraw
+        self.repo = make_temp_dir(self)
+        init_git_repo(self.repo)
+        write(self.repo, "README.md", "demo\n")
+        commit_all(self.repo)
+        self.case_dir = self.repo / "evidence/demo42/demo42-TC01_create-allday-qty3"
+        (self.case_dir / "raw").mkdir(parents=True)
+
+    def capture(self, name: str, frame_box: tuple[int, int, int, int] | None, size=(2880, 1800)) -> Path:
+        """A 2x capture: the raw original in raw/, the same screen with a red frame as the step image."""
+        screen = self.Image.new("RGB", size, "white")
+        draw = self.ImageDraw.Draw(screen)
+        for row in range(0, size[1], 40):
+            draw.text((60, row), f"line {row}: 合計 3,300円", fill="black")
+        screen.save(self.case_dir / "raw" / name)
+        framed = screen.copy()
+        if frame_box:
+            self.ImageDraw.Draw(framed).rectangle(frame_box, outline=(225, 29, 72), width=6)
+        framed.save(self.case_dir / name)
+        return self.case_dir / name
+
+    def prepare(self, image: Path) -> tuple[int, dict]:
+        return run_cli_json("evidence", "prepare", "--image", str(image), cwd=self.repo)
+
+    def size_of(self, path: Path) -> tuple[int, int]:
+        with self.Image.open(path) as image:
+            return image.size
+
+    def test_the_whole_screen_at_1280_is_the_only_image_for_the_model(self):
+        image = self.capture("step02_memo-lines.png", (1000, 600, 1400, 700))
+        code, payload = self.prepare(image)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(self.size_of(self.case_dir / "ai/step02_memo-lines.png"), (1280, 800), "full screen, never cut")
+        self.assertEqual([path.name for path in (self.case_dir / "ai").iterdir()], ["step02_memo-lines.png"])
+        self.assertLess(payload["details"]["tokens"], payload["details"]["full_image_tokens"])
+        self.assertLessEqual(1280 * 800, 1_150_000, "under the model's own downscale: it sees exactly this image")
+
+    def test_the_raw_original_is_stored_as_lossless_webp_with_every_pixel(self):
+        image = self.capture("step02_memo-lines.png", (1000, 600, 1400, 700))
+        with self.Image.open(self.case_dir / "raw/step02_memo-lines.png") as raw:
+            original_pixels = raw.convert("RGB").tobytes()
+        self.prepare(image)
+        self.assertFalse((self.case_dir / "raw/step02_memo-lines.png").exists())
+        with self.Image.open(self.case_dir / "raw/step02_memo-lines.webp") as stored:
+            self.assertEqual(stored.convert("RGB").tobytes(), original_pixels, "lossless: the same image, smaller file")
+        code, payload = self.prepare(image)
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(payload["findings"], [], "a second run compares the frames with the WebP original")
+
+    def test_a_1x_capture_is_kept_at_its_size(self):
+        code, payload = self.prepare(self.capture("step03_detail.png", (100, 300, 900, 500), size=(1280, 800)))
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(self.size_of(self.case_dir / "ai/step03_detail.png"), (1280, 800))
+
+    def test_without_its_raw_original_the_image_is_still_made(self):
+        image = self.capture("step05_total.png", (1000, 600, 1400, 700))
+        (self.case_dir / "raw/step05_total.png").unlink()
+        code, payload = self.prepare(image)
+        self.assertIn("EVIDENCE-RAW-MISSING", {finding["rule_id"] for finding in payload["findings"]})
+        self.assertTrue((self.case_dir / "ai/step05_total.png").is_file())
+
+    def test_a_step_image_without_frames_is_reported(self):
+        code, payload = self.prepare(self.capture("step06_list.png", None))
+        self.assertIn("EVIDENCE-PREPARE-NO-FRAMES", {finding["rule_id"] for finding in payload["findings"]})
+
+    def test_the_report_ignores_the_ai_folder(self):
+        self.prepare(self.capture("step02_memo-lines.png", (1000, 600, 1400, 700)))
+        run_cli("evidence", "init", "--task", "demo42", cwd=self.repo)
+        write(self.repo, "evidence/demo42/checklist.json", json.dumps(EXAMPLE, ensure_ascii=False))
+        run_cli("evidence", "checklist", "--task", "demo42", cwd=self.repo)
+        run_cli_json("evidence", "report", "--task", "demo42", cwd=self.repo)
+        report = (self.repo / "evidence/demo42/report.html").read_text(encoding="utf-8")
+        self.assertNotIn("crop.png", report)
+
+
 class SummaryWritingTest(unittest.TestCase):
     """Summary sections are lists, one fact per line (E2E-013)."""
 

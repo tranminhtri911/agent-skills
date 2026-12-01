@@ -2,6 +2,12 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.17 (2026-12-01)
+
+- `evidence prepare --image <step image>`: the only image the model opens, the whole framed screen at 1280 px in `<case>/ai/` (about 1,370 tokens, readable text, under the model's own downscale).
+- It reports a step image without frames (`EVIDENCE-PREPARE-NO-FRAMES`) or without its raw original, and stores `raw/` as lossless WebP (about a third of the PNG, every pixel kept).
+- E2E-005/E2E-015: open only `ai/` images, never the full step image or `raw/`; capture with `page.screenshot({ path })` so no image reaches the model before that.
+
 ## 1.0.16 (2026-12-01)
 
 - E2E capture at device scale 2 (1440×900 → 2880 px); the report keeps captures up to 2880 px, lossless, so text stays sharp on Retina.
