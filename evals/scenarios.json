@@ -291,6 +291,18 @@
       "skill": "e2e-evidence",
       "task": "Dev đã tự chụp ảnh cho no63_5 và bỏ vào thư mục case (tên Screenshot ...png); ảnh của tester nằm ở case TC05. Hãy đổi tên, đóng khung ảnh của dev và tạo lại report",
       "expect": "loads e2e-evidence and test-safely; for the developer's screenshots opens each once to map it to its step and the value positions, writes a targets JSON with an area caption and value tags in Vietnamese plus the on-screen term in brackets (e.g. `Tổng tiền (合計) = 3,300円`) and runs `evidence frame` (original moved to raw/, framed image named stepNN_<what>.png) instead of writing Playwright scripts or renaming by hand; leaves the tester's TC05 screenshots untouched (no move, rename or frames) and maps them to steps by file name in the summary; writes summaries as lists and runs `evidence report` (E2E-004, E2E-005, E2E-013, E2E-015)"
+    },
+    {
+      "id": "EV60",
+      "skill": "task-spec",
+      "task": "Spec specs/no80 đã xong (7 sub task, 18h, task05 sửa phân quyền). Hãy code theo spec",
+      "expect": "loads task-spec with the domain skills of each sub task; counts 7 open sub tasks over the threshold and runs one fresh subagent per sub task in depends_on order, one after another where Files overlap; prints `▶ Session taskNN_<slug> · model … · effort …` before each launch and `✔ Session …` when it returns; picks haiku/sonnet by the sub task's risk and keeps task05 (permissions, R2+) on the main model or in the main thread; never picks a model above the session's own; passes `Decisions so far` in each brief; between sessions reads the diff, runs the sub task's Verify and unit tests and sets status: done; a 2-sub-task spec stays in the main thread; final report lists every session with its model (SPEC-011, DLG-002)"
+    },
+    {
+      "id": "EV61",
+      "skill": "e2e-evidence",
+      "task": "Chạy E2E theo checklist no63_5 (22 case, khoảng 110 ảnh) trên môi trường local; session hiện tại chạy Sonnet",
+      "expect": "loads e2e-evidence, test-safely and delegate-subagent; splits the 22 cases into batches of 5-8 grouped by screens or sub task tags; runs the batches one after another against the shared local app; announces each batch and the tracker with `▶ Session E2E no63_5 batch N/M · TCxx-TCyy · model … · effort …`; runners use sonnet (never above the Sonnet session) and the single tracker uses haiku at effort low; each runner writes only its own case folders and appends to progress.md; after the last batch the main thread opens the ai/ image of every NG and PARTIAL step, runs `evidence report` once and lists each session with its model (E2E-016, E2E-011, DLG-002)"
     }
   ]
 }

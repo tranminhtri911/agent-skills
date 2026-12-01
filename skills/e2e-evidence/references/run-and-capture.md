@@ -136,7 +136,7 @@ Selectors and URLs come from the real screens; read the page before writing the 
 
 The runner (main thread or a background subagent) appends to `<task>/progress.md` as each event happens (SKILL.md, E2E-011). A runner subagent gets this line in its brief: "After each judged step, each case summary and any stop, append one line to `<task>/progress.md` in the E2E-011 shape before doing anything else."
 
-When the run is in a background subagent, start the tracker in the same message as the runner. Claude Code: Agent tool with `subagent_type: "general-purpose"`, `model: "sonnet"` (the latest Sonnet), `effort: "low"`, `description: "Track E2E <task>"`, and this brief:
+When the run is in a background subagent, start the tracker in the same message as the runner. Claude Code: Agent tool with `subagent_type: "general-purpose"`, `model: "sonnet"` (the latest Sonnet; `model: "haiku"` when the session itself runs on Sonnet or Haiku, so the tracker never matches or exceeds the main model), `effort: "low"`, `description: "Track E2E <task>"`, and this brief. Announce it in the chat like a batch (E2E-016): `▶ Session E2E <task> tracker · model sonnet · effort low`. With batches (E2E-016) one tracker covers the whole run.
 
 ```
 Goal: tell the user how far the E2E run of task <task> has got, while it runs.

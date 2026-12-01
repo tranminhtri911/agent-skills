@@ -2,6 +2,16 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.18 (2026-12-01)
+
+- SPEC-011: implementing a spec with 4 or more open sub tasks (or more than 8 h) runs one fresh subagent per sub task in `depends_on` order; smaller specs stay in the main thread.
+  - Model per sub task by risk: haiku for R0, sonnet for R1, the main model or main thread for R2/R3.
+  - The brief carries `Decisions so far`; the main thread reads the diff, runs Verify and sets `status: done` between sessions.
+- E2E-016: a run of more than 8 cases or 40 step screenshots goes in batches of 5–8 cases, one runner per batch, one after another unless each batch has an isolated stack.
+  - One tracker for the whole run; the main thread reviews NG/PARTIAL steps and runs `evidence report` once.
+- DLG-002: a subagent's model is never above the session's own model; a Sonnet or Haiku session tracks with haiku.
+- Every subagent launch is announced in the chat: `▶ Session <what> · model <m> · effort <e>`, then `✔ Session … · <result>`.
+
 ## 1.0.17 (2026-12-01)
 
 - `evidence prepare --image <step image>`: the only image the model opens, the whole framed screen at 1280 px in `<case>/ai/` (about 1,370 tokens, readable text, under the model's own downscale).
