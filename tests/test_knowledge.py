@@ -26,7 +26,8 @@ A = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
 def fts5_available():
     import sqlite3
     try:
-        sqlite3.connect(":memory:").execute("CREATE VIRTUAL TABLE probe USING fts5(text)")
+        with contextlib.closing(sqlite3.connect(":memory:")) as connection:
+            connection.execute("CREATE VIRTUAL TABLE probe USING fts5(text)")
     except sqlite3.OperationalError:
         return False
     return True
@@ -231,6 +232,52 @@ class KnowledgeIndexTest(unittest.TestCase):
         for odd in ('"unbalanced', "a AND OR", "NEAR(", "*", "a -x", "dữ liệu"):
             completed = self.knowledge("search", odd)
             self.assertEqual(completed.returncode, 0, f"{odd!r}: {completed.stdout}{completed.stderr}")
+
+    def test_search_blocks_stale_hits_with_both_entry_points(self):
+        write(self.root, "docs/limit.md", "# Limits\n\nOld limit value is 10 seats.\n")
+        self.assertEqual(self.knowledge("init").returncode, 0)
+        script = self.root / ".knowledge" / "build.py"
+        self.assertIn("10 seats", self.knowledge("search", "limit").stdout)
+        write(self.root, "docs/limit.md", "# Limits\n\nNew limit value is 20 seats.\n")
+
+        direct = subprocess.run([sys.executable, str(script), "--search", "limit", "--no-fts"],
+                                capture_output=True, text=True, encoding="utf-8", check=False)
+        for result in (direct, self.knowledge("search", "limit")):
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn("STALE", result.stdout)
+            self.assertIn("source changed: docs/limit.md", result.stdout)
+            self.assertNotIn("10 seats", result.stdout)
+
+        self.assertEqual(self.knowledge("build").returncode, 0)
+        result = self.knowledge("search", "limit")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("20 seats", result.stdout)
+        self.assertNotIn("10 seats", result.stdout)
+        self.assertEqual(self.knowledge("search", "limit", "--skip-freshness-check").stdout, result.stdout)
+
+    def test_cli_checks_legacy_script_and_can_refresh_without_resetting_config(self):
+        self.assertEqual(self.knowledge("init", "--language", "vi", "--title", "Custom Index").returncode, 0)
+        knowledge = self.root / ".knowledge"
+        config = (knowledge / "config.json").read_bytes()
+        script = knowledge / "build.py"
+        old_script = script.read_text(encoding="utf-8").replace("if verify_freshness and check(quiet=True):", "if False:")
+        script.write_text(old_script, encoding="utf-8")
+        self.assertEqual(self.knowledge("build").returncode, 0)
+        index = knowledge / "INDEX.md"
+        text = index.read_text(encoding="utf-8")
+        index.write_text(text.replace("<!-- knowledge:manual:end -->", "\n- Keep this note.\n<!-- knowledge:manual:end -->"),
+                         encoding="utf-8")
+        write(self.root, "docs/spec.md", "# Current requirements\n")
+        stale = self.knowledge("search", "requirements")
+        self.assertEqual(stale.returncode, 1, stale.stdout)
+        self.assertIn("source changed: docs/spec.md", stale.stdout)
+
+        refreshed = self.knowledge("build", "--refresh-script")
+        self.assertEqual(refreshed.returncode, 0, refreshed.stdout)
+        self.assertEqual((knowledge / "config.json").read_bytes(), config)
+        self.assertIn("- Keep this note.", index.read_text(encoding="utf-8"))
+        self.assertIn("CURRENT", self.knowledge("check").stdout)
+        self.assertIn("docs/spec.md", self.knowledge("search", "Current requirements").stdout)
 
     def test_search_works_in_a_project_path_with_uri_characters(self):
         project = make_temp_dir(self) / "shop #2 100%"

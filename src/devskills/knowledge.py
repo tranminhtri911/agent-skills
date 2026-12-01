@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from devskills.fsutil import atomic_write_json, atomic_write_text, resolve_repo_root, utc_now_iso
+from devskills.fsutil import atomic_write_bytes, atomic_write_json, atomic_write_text, resolve_repo_root, utc_now_iso
 from devskills.models import EXEC_COMPLETED, EXEC_TOOL_ERROR, GATE_BLOCKED, GATE_PASS, GATE_WARN, CheckResult, UsageError
 from devskills.output import emit_result
 
@@ -66,7 +66,7 @@ def _run_script(root: Path, check_only: bool, script_args: tuple[str, ...] = ())
 
 def install_build_script(destination: Path) -> None:
     """Copy the build script with LF line endings, even from a CRLF checkout of this repository."""
-    destination.write_bytes(TEMPLATE_PATH.read_bytes().replace(b"\r\n", b"\n"))
+    atomic_write_bytes(destination, TEMPLATE_PATH.read_bytes().replace(b"\r\n", b"\n"))
 
 
 def print_output(text: str) -> None:
@@ -115,16 +115,36 @@ def cmd_init(args: argparse.Namespace, root: Path) -> int:
     return code
 
 
+def cmd_search(args: argparse.Namespace, root: Path) -> int:
+    """Check older project scripts via their existing freshness command before searching."""
+    script = root / ".knowledge" / "build.py"
+    flags = (f"--search={args.query}", "--top", str(args.top))
+    if script.is_file():
+        has_current_script = script.read_bytes().replace(b"\r\n", b"\n") == TEMPLATE_PATH.read_bytes().replace(b"\r\n", b"\n")
+        if has_current_script and args.skip_freshness_check:
+            flags += ("--skip-freshness-check",)
+        if not has_current_script and not args.skip_freshness_check:
+            code, output = _run_script(root, check_only=True)
+            if code:
+                print_output(output)
+                return code
+    code, output = _run_script(root, False, flags)
+    print_output(output)
+    return code
+
+
 def run(args: argparse.Namespace) -> int:
     """CLI handler for `knowledge init|build|check|search`; `check` records CURRENT as pass and STALE as warn."""
     root = resolve_repo_root(args.repo)
     if args.knowledge_action == "init":
         return cmd_init(args, root)
     if args.knowledge_action == "search":
-        code, output = _run_script(root, False, (f"--search={args.query}", "--top", str(args.top)))
-        print_output(output)
-        return code
+        return cmd_search(args, root)
     if args.knowledge_action == "build":
+        if args.refresh_script:
+            if not (root / ".knowledge" / "config.json").is_file():
+                raise UsageError("no .knowledge/config.json (run `knowledge init`)")
+            install_build_script(root / ".knowledge" / "build.py")
         code, output = _run_script(root, check_only=False)
         print_output(output)
         return code

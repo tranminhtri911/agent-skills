@@ -63,6 +63,16 @@ UI_LABELS: dict[str, dict[str, str]] = {
     "steps": {"vi": "Các step", "en": "Steps", "ja": "手順"},
     "observed": {"vi": "Thực tế (từ ảnh)", "en": "Observed (screenshot)", "ja": "実際の結果（画像）"},
     "no_record": {"vi": "chưa ghi nhận trong summary", "en": "not recorded in the summary", "ja": "サマリーに記録なし"},
+    "values_to_check": {"vi": "Giá trị cần chú ý (khung đỏ trên ảnh)", "en": "Values to check (red frames on the screenshots)",
+                        "ja": "確認する値（画像の赤枠）"},
+    "frame": {"vi": "Khung", "en": "Frame", "ja": "枠"},
+    "on_screen": {"vi": "Trên màn hình", "en": "On screen", "ja": "画面の表示"},
+    "frame_legend": {"vi": "Trên ảnh: khung nét đứt = vùng của step · khung mảnh = tiêu đề · khung đậm có số = giá trị cần "
+                           "kiểm tra (số trùng cột Khung). Bấm vào ảnh để xem cỡ gốc.",
+                     "en": "On the screenshots: dashed frame = the step's area · thin frame = title · thick numbered "
+                           "frame = value to check (same number as the Frame column). Click a screenshot for full size.",
+                     "ja": "画像の見方: 点線枠 = 手順の対象エリア · 細枠 = 見出し · 番号付きの太枠 = 確認する値"
+                           "（番号は「枠」列と同じ）。画像をクリックすると原寸で表示します。"},
     "conclusion": {"vi": "Kết luận", "en": "Conclusion", "ja": "結論"},
     "other_images": {"vi": "Ảnh bổ sung (điều kiện trước, extra)", "en": "Other screenshots (preconditions, extra)",
                      "ja": "その他の画像（前提条件・追加）"},
@@ -807,6 +817,7 @@ li.check.done{color:var(--muted)}
 
 # Extra style of report.html (e2e-evidence) on top of PLAN_STYLE + CHECKLIST_STYLE: verdict, step cards, screenshots.
 REPORT_STYLE = r"""
+:root{--frame:#e11d48;--on-frame:#fff}
 .stats.stats-6{grid-template-columns:repeat(6,minmax(0,1fr))}
 .stat.r-ok .svalue{color:var(--new)} .stat.r-ng .svalue,.stat.r-blocked .svalue{color:var(--rm)}
 .stat.r-partial .svalue{color:var(--chg)} .stat.r-not_run .svalue{color:var(--muted)}
@@ -846,9 +857,16 @@ background:var(--code);color:var(--ink)}
 .kv-row .v{overflow-wrap:anywhere} .kv-row.observed .v{font-weight:500}
 .kv-row pre{margin:6px 0 0;font-size:12.5px;padding:8px 10px;border-radius:8px;background:var(--code);border:1px solid var(--line);
 white-space:pre-wrap;color:var(--ink)}
-.shots{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:10px}
-.shots figure{margin:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg);padding:0}
-.shots img{display:block;width:100%;height:150px;object-fit:cover;object-position:top;transition:transform .2s}
+.shots{display:grid;grid-template-columns:1fr;gap:10px;margin-top:10px}
+.shots figure{margin:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg);padding:0;
+justify-self:start;max-width:100%}
+.shots img{display:block;width:auto;max-width:100%;height:auto;transition:transform .2s}
+.rp-values td{vertical-align:middle}
+.rp-values th:not(:nth-child(3)),.rp-values td:not(:nth-child(3)){width:1%;white-space:nowrap} .rp-values td.snum{font:700 12.5px ui-monospace,"SF Mono",Menlo,monospace;white-space:nowrap}
+.rp-values tr.s-ng td{background:color-mix(in srgb,var(--rm-bg) 60%,var(--card))}
+.ftag{display:inline-block;min-width:22px;padding:1px 6px;border-radius:6px;background:var(--frame);color:var(--on-frame);
+font-weight:700;text-align:center} .ftag-none{color:var(--muted)}
+.frame-legend{margin:4px 0 0;font-size:12px;color:var(--muted)}
 .shots .shot:hover img{transform:scale(1.02)} .shots figcaption{font-size:11.5px;color:var(--muted);padding:6px 8px;
 overflow-wrap:anywhere;border-top:1px solid var(--line)}
 @media (max-width:1024px){.stats.stats-6{grid-template-columns:repeat(3,minmax(0,1fr))}}

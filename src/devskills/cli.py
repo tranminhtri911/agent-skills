@@ -379,6 +379,7 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
     knowledge_init.set_defaults(handler="devskills.knowledge:run")
     knowledge_build = knowledge_actions.add_parser("build", help="rebuild mirrors and INDEX.md")
     _add_common(knowledge_build)
+    knowledge_build.add_argument("--refresh-script", action="store_true", help="update build.py before rebuilding, preserving config.json")
     knowledge_build.set_defaults(handler="devskills.knowledge:run")
     knowledge_check = knowledge_actions.add_parser("check", help="read-only freshness check (CURRENT/STALE)")
     _add_common(knowledge_check, record_check_id="docs.knowledge")
@@ -387,6 +388,7 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
     _add_common(knowledge_search)
     knowledge_search.add_argument("query", help="words to find; operators and quotes are ignored")
     knowledge_search.add_argument("--top", type=int, default=5, help="number of results (1-50)")
+    knowledge_search.add_argument("--skip-freshness-check", action="store_true", help="reuse a checked index when its sources have not changed")
     knowledge_search.set_defaults(handler="devskills.knowledge:run")
 
     evidence = commands.add_parser("evidence", help="E2E/manual test evidence by checklist: init, checklist, frame, progress, report")

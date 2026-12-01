@@ -400,6 +400,37 @@ def move_into_place(staging: Path, destination: Path, attempts: int = 5) -> None
             time.sleep(0.2 * (attempt + 1))
 
 
+def activate_staged_skill(staged: Path, destination: Path, stamp: str, reason: str) -> None:
+    """Keep the previous installation intact until the staged skill has been promoted."""
+    previous = staged.parent / "previous"
+    try:
+        if destination.exists() or destination.is_symlink():
+            backup_skill(destination, destination.parent, stamp, reason)
+            move_into_place(destination, previous)
+        move_into_place(staged, destination)
+    except (OSError, KeyboardInterrupt) as error:
+        if not previous.exists() and not previous.is_symlink():
+            raise InstallError(f"could not install {destination.name}: {error}") from error
+        try:
+            if destination.exists() or destination.is_symlink():
+                raise FileExistsError(f"{destination} reappeared during installation")
+            move_into_place(previous, destination)
+        except OSError as restore_error:
+            raise InstallError(
+                f"could not install {destination.name}: {error}. Restore failed: {restore_error}. "
+                f"The original remains at {previous}; backup: {backup_dir_for(destination.parent) / stamp}"
+            ) from restore_error
+        raise InstallError(f"could not install {destination.name}: {error}. The previous installation was restored.") from error
+    remove_path(previous)
+
+
+def clean_skill_staging(staging: Path) -> None:
+    """Retain the original skill for manual recovery if it could not be moved back."""
+    previous = staging / "previous"
+    if not previous.exists() and not previous.is_symlink():
+        remove_path(staging)
+
+
 def staged_marker(name: str, target_root: Path, keep_placeholders: bool, python_path: str) -> dict:
     """Marker the source would produce now (used for status/update comparisons)."""
     with tempfile.TemporaryDirectory(prefix="devskills-stage-") as temp:
@@ -562,12 +593,15 @@ def install_or_update(args: argparse.Namespace, update_only: bool) -> int:
                         print(f"  skip {name}: an existing skill with this name was not installed by devskills (use --force to back it up and replace)")
                         problems += 1
                         continue
-                if not args.dry_run:
-                    backup_skill(destination, target_root, stamp, "replaced by --link install")
-                    remove_path(destination)
             print(f"  link {name} -> {SKILLS_SOURCE / name}")
             if not args.dry_run:
-                make_directory_link(destination, SKILLS_SOURCE / name)
+                staging = Path(tempfile.mkdtemp(prefix=f".{name}.staging-", dir=target_root))
+                try:
+                    staged = staging / name
+                    make_directory_link(staged, SKILLS_SOURCE / name)
+                    activate_staged_skill(staged, destination, stamp, "replaced by --link install")
+                finally:
+                    clean_skill_staging(staging)
                 installed.append(name)
             continue
 
@@ -600,15 +634,11 @@ def install_or_update(args: argparse.Namespace, update_only: bool) -> int:
             continue
         staging = Path(tempfile.mkdtemp(prefix=f".{name}.staging-", dir=target_root))
         try:
-            shutil.rmtree(staging)
-            build_skill(name, staging, destination, keep_placeholders, runtime_python)
-            if exists:
-                backup_skill(destination, target_root, stamp, "replaced by install/update")
-                remove_path(destination)
-            move_into_place(staging, destination)
+            staged = staging / name
+            build_skill(name, staged, destination, keep_placeholders, runtime_python)
+            activate_staged_skill(staged, destination, stamp, "replaced by install/update")
         finally:
-            if staging.exists():
-                shutil.rmtree(staging)
+            clean_skill_staging(staging)
         installed.append(name)
     if installed and not args.dry_run:
         print(f"backups (if any): {backup_dir_for(target_root) / stamp}")

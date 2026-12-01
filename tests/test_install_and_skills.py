@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 import devskills
 from devskills.skillcheck import FrontmatterError, parse_frontmatter, validate_skill
@@ -67,6 +68,54 @@ class InstallerTest(unittest.TestCase):
         recorded = (self.target / "test-safely" / "scripts" / "_runtime" / "PYTHON").read_text(encoding="utf-8").strip()
         self.assertEqual(recorded, sys.executable, "without --with-venv the installing interpreter is used")
         self.assertFalse((self.backups / "no-venv-here").exists())
+
+    def test_update_restores_original_if_staged_skill_cannot_be_promoted(self):
+        name = "test-safely"
+        self.assertEqual(self.installer("install", "--skills", name).returncode, 0)
+        destination = self.target / name
+        previous_files = installer_module.tree_hashes(destination)
+        move_into_place = installer_module.move_into_place
+
+        def fail_promotion(source, target, *args):
+            if source.name != "previous" and target == destination:
+                raise PermissionError("simulated locked destination")
+            move_into_place(source, target, *args)
+
+        with patch.object(installer_module, "BACKUP_ROOT", self.backups), patch.object(
+            installer_module, "move_into_place", side_effect=fail_promotion
+        ), patch("sys.stderr") as stderr:
+            code = installer_module.main(["update", "--target-dir", str(self.target), "--skills", name, "--force"])
+
+        self.assertEqual(code, 2)
+        self.assertIn("previous installation was restored", str(stderr.write.call_args_list))
+        self.assertEqual(installer_module.tree_hashes(destination), previous_files)
+        self.assertEqual(list(self.target.glob(".*.staging-*")), [])
+        backup, = self.backups.rglob(f"{name}/SKILL.md")
+        self.assertEqual(backup.read_bytes(), (destination / "SKILL.md").read_bytes())
+
+    def test_update_keeps_original_and_backup_if_automatic_restore_also_fails(self):
+        name = "test-safely"
+        self.assertEqual(self.installer("install", "--skills", name).returncode, 0)
+        destination = self.target / name
+        previous_files = installer_module.tree_hashes(destination)
+        move_into_place = installer_module.move_into_place
+
+        def fail_writes_to_destination(source, target, *args):
+            if target == destination:
+                raise PermissionError("simulated locked destination")
+            move_into_place(source, target, *args)
+
+        with patch.object(installer_module, "BACKUP_ROOT", self.backups), patch.object(
+            installer_module, "move_into_place", side_effect=fail_writes_to_destination
+        ), patch("sys.stderr") as stderr:
+            code = installer_module.main(["update", "--target-dir", str(self.target), "--skills", name, "--force"])
+
+        self.assertEqual(code, 2)
+        self.assertIn("Restore failed", str(stderr.write.call_args_list))
+        original, = self.target.glob(".*.staging-*/previous")
+        self.assertEqual(installer_module.tree_hashes(original), previous_files)
+        self.assertEqual(self.installer("rollback").returncode, 0)
+        self.assertEqual(installer_module.tree_hashes(destination), previous_files)
 
     def test_shared_skill_name_warning_does_not_modify_previous_install(self):
         home = make_temp_dir(self)

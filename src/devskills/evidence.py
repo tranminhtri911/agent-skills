@@ -22,6 +22,7 @@ import html
 import json
 import re
 import time
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -1228,6 +1229,63 @@ def _step_block_html(number: int, step: dict[str, Any] | None, recorded: dict[st
             f'{_figures_html(folder, images)}</section>')
 
 
+FRAME_VALUE = re.compile(r"(\d{1,2})(?:: |：)\s*(.+)")
+
+
+def frame_values(observed: str) -> list[tuple[str, str]]:
+    """(frame number, screen value) per ` / ` item of a "What the image shows" cell; "" when an item has no number.
+
+    The summary lists the values in the order of the numbered red frames (`1: 合計 = 3,300円 / 2: …`). The number
+    needs a space or a full-width colon after it, so a time such as `08:00` stays a value.
+    """
+    values = []
+    for item in observed.split(" / "):
+        item = item.strip()
+        if not item:
+            continue
+        match = FRAME_VALUE.fullmatch(item)
+        values.append((match.group(1), match.group(2).strip()) if match else ("", item))
+    return values
+
+
+def _case_values_html(entry: dict[str, Any], step_numbers: Iterable[int]) -> str:
+    """Table of the values a reader checks in this case: one row per red frame named in the summary.
+
+    A summary row covering several steps (`2-3`) is recorded on each of them; it is listed once, as `02-03`.
+    The same text on steps that are not next to each other stays one row per step.
+    """
+    groups: list[dict[str, Any]] = []
+    last_group_by_text: dict[str, dict[str, Any]] = {}
+    for number in step_numbers:
+        recorded = entry["steps"].get(number)
+        if not recorded:
+            continue
+        for observed in recorded["observed"]:
+            group = last_group_by_text.get(observed)
+            if group is not None and group["steps"][-1] == number - 1:
+                group["steps"].append(number)
+                continue
+            group = {"observed": observed, "steps": [number], "status": recorded["status"]}
+            groups.append(group)
+            last_group_by_text[observed] = group
+    rows = []
+    for group in groups:
+        observed = group["observed"]
+        first_step, last_step = group["steps"][0], group["steps"][-1]
+        step_label = f"{first_step:02d}" if first_step == last_step else f"{first_step:02d}-{last_step:02d}"
+        for frame_number, value in frame_values(observed):
+            tag = f'<span class="ftag">{esc(frame_number)}</span>' if frame_number else '<span class="ftag-none">—</span>'
+            rows.append(f'<tr class="s-{group["status"].lower()}"><td class="snum">{step_label}</td><td>{tag}</td>'
+                        f'<td>{_inline_markdown(value)}</td><td>{_result_pill(group["status"])}</td></tr>')
+    if not rows:
+        return ""
+    head = (f'<tr class="head"><th>Step</th><th>{label_html("frame")}</th><th>{label_html("on_screen")}</th>'
+            f'<th>{label_html("verdict")}</th></tr>')
+    return (f'<h4 class="rp-h">{label_html("values_to_check")}</h4>'
+            f'<table class="grid-table rp-values">{head}{"".join(rows)}</table>'
+            f'<p class="frame-legend">{label_html("frame_legend")}</p>')
+
+
 def _case_panels_html(case: dict[str, Any]) -> str:
     """Preconditions and test data side by side, as on the checklist."""
     panels = []
@@ -1262,6 +1320,7 @@ def _report_case_html(entry: dict[str, Any], page: int, number: int, case_findin
         parts.append(_case_panels_html(case))
     shown: set[str] = set()
     step_numbers = range(1, len(case["steps"]) + 1) if case else sorted(entry["steps"])
+    parts.append(_case_values_html(entry, step_numbers))
     step_blocks = []
     for step_number in step_numbers:
         recorded = entry["steps"].get(step_number)

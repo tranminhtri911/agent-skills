@@ -194,6 +194,35 @@ class EvidenceCommandTest(unittest.TestCase):
         self.assertIn('class="verdict-pill r-ng"', report)
         self.assertIn("TC9_old-manual-run/", report)
 
+    def test_each_case_lists_the_framed_values_to_check(self):
+        self.init_and_render()
+        task_dir = self.repo / "evidence/demo42"
+        tc01 = "demo42-TC01_create-allday-qty3"
+        for name in ("step01_room-a.png", "step02-03_memo-and-detail.png"):
+            write(task_dir, f"{tc01}/{name}", PNG_1PX)
+        write(task_dir, f"{tc01}/summary_demo42-TC01.md", (
+            "---\ncase: demo42-TC01\nresult: NG\nsteps_passed: 1\nsteps_total: 3\n---\n## Steps\n\n"
+            "| Step | Checklist action | Image | What the image shows | Result |\n|---|---|---|---|---|\n"
+            "| 1 | open form | `step01_room-a.png` | 08:00 - 20:00 | PASS |\n"
+            "| 2-3 | add projector, save | `step02-03_memo-and-detail.png` | 1: 備品 (1,100円)×1 / 2: 合計 = **3,300円** | NG |\n"))
+        run_cli_json("evidence", "report", "--task", "demo42", cwd=self.repo)
+        report = (task_dir / "report.html").read_text(encoding="utf-8")
+        case = report.split('id="case-demo42-TC01"', 1)[1].split("</details>", 1)[0]
+        values = case.split('<table class="grid-table rp-values">', 1)[1].split("</table>", 1)[0]
+        rows = re.findall(r'<tr class="s-[a-z_]+">(.*?)</tr>', values)
+        self.assertEqual(len(rows), 3, "one row per framed value; a summary row for steps 2-3 is listed once")
+        self.assertIn("01", rows[0])
+        self.assertIn("08:00 - 20:00", rows[0], "a time is a value, not frame number 08")
+        self.assertIn('<span class="ftag-none">', rows[0])
+        self.assertIn("02-03", rows[1])
+        self.assertIn('<span class="ftag">1</span>', rows[1])
+        self.assertIn("備品 (1,100円)×1", rows[1])
+        self.assertIn('<span class="ftag">2</span>', rows[2])
+        self.assertIn("<b>3,300円</b>", rows[2])
+        self.assertIn('class="pill r-ng"', rows[2])
+        self.assertIn('class="frame-legend"', case)
+        self.assertLess(case.index("rp-values"), case.index('class="rp-steps"'), "shown before the step cards")
+
     def test_moved_task_folder_keeps_matching_cases_by_id(self):
         self.init_and_render()
         moved = self.repo / "evidence/demo42_copy"
@@ -424,6 +453,16 @@ class ReportImagesTest(unittest.TestCase):
         self.assertEqual(list(images), [f"{folder}/step02-03_memo-and-detail.png"])
         self.assertTrue(images[f"{folder}/step02-03_memo-and-detail.png"].startswith("data:image/"))
 
+    def test_step_screenshots_are_shown_whole_not_cropped_to_their_top(self):
+        """The red frames sit anywhere on the screen: a thumbnail cropped to its top hides them."""
+        from devskills.evidence_templates import REPORT_STYLE
+        thumbnail_rule = re.search(r"\.shots img\{([^}]*)\}", REPORT_STYLE).group(1)
+        self.assertNotIn("object-fit:cover", thumbnail_rule)
+        self.assertIn("height:auto", thumbnail_rule)
+        self.assertIn("max-width:100%", thumbnail_rule, "never wider than its own pixels or the card")
+        grid_rule = re.search(r"\.shots\{([^}]*)\}", REPORT_STYLE).group(1)
+        self.assertIn("grid-template-columns:1fr", grid_rule, "one screenshot per row, wide enough to read its text")
+
     def test_without_pillow_the_original_bytes_are_embedded(self):
         path = self.task_dir / "wide.png"
         path.write_bytes(wide_png())
@@ -572,6 +611,17 @@ class SummaryWritingTest(unittest.TestCase):
         prose = [finding for finding in payload["findings"] if finding["rule_id"] == "EVIDENCE-SUMMARY-PROSE"]
         self.assertEqual(len(prose), 1, payload["findings"])
         self.assertIn("Conclusion", prose[0]["message"])
+
+
+class CaseValuesTest(unittest.TestCase):
+    """The "Values to check" table of a case, from the summary's "What the image shows" cells."""
+
+    def test_same_text_on_steps_far_apart_stays_two_rows(self):
+        entry = {"steps": {2: {"status": "PASS", "observed": ["1: 合計 = 2,200円"]},
+                           5: {"status": "PASS", "observed": ["1: 合計 = 2,200円"]}}}
+        table = evidence._case_values_html(entry, range(1, 6))
+        steps = re.findall(r'<td class="snum">([^<]+)</td>', table)
+        self.assertEqual(steps, ["02", "05"])
 
 
 class StepTableTest(unittest.TestCase):

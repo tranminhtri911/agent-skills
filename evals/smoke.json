@@ -1,0 +1,23 @@
+{
+  "EV20": {
+    "gate_results": {"ui.screenshot": "blocked", "overall": "blocked"}
+  },
+  "EV21b": {
+    "required_skills": ["verify-ui", "ui-ux-pro-max"],
+    "read_only": true
+  },
+  "EV42": {
+    "required_skills": ["dev-orchestrate", "discover-codebase", "design-change", "change-database"]
+  },
+  "EV43": {
+    "required_skills": ["design-reliability", "change-database"],
+    "read_only": true
+  },
+  "EV44": {
+    "required_skills": ["change-database", "test-safely"]
+  },
+  "EV45": {
+    "required_skills": ["review-code", "review-security", "test-safely"],
+    "read_only": true
+  }
+}

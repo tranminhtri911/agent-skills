@@ -819,7 +819,7 @@ def build() -> int:
     return 0
 
 
-def check() -> int:
+def check(*, quiet: bool = False) -> int:
     """Read-only: compare sources, script, config and generated files with manifest.json."""
     manifest_path = HERE / "manifest.json"
     if not manifest_path.is_file():
@@ -855,7 +855,8 @@ def check() -> int:
     if errors:
         print("STALE\n" + "\n".join(f"- {error}" for error in errors[:50]) + "\nRun: python3 .knowledge/build.py")
         return 1
-    print(f"CURRENT: {len(recorded)} source files; {len(manifest.get('outputs', {}))} generated files; SHA-256 checks passed")
+    if not quiet:
+        print(f"CURRENT: {len(recorded)} source files; {len(manifest.get('outputs', {}))} generated files; SHA-256 checks passed")
     return 0
 
 
@@ -990,11 +991,13 @@ def _scan_hits(manifest: dict, terms: list[str], top: int) -> list[tuple]:
     return [row for _, _, row in scored[:top]]
 
 
-def search(query: str, top: int, use_fts: bool = True) -> int:
+def search(query: str, top: int, use_fts: bool = True, *, verify_freshness: bool = True) -> int:
     """Print the best-matching mirror sections: source, heading, mirror line range, snippet."""
     manifest_path = HERE / "manifest.json"
     if not manifest_path.is_file():
         print("no index yet\nRun: python3 .knowledge/build.py")
+        return 1
+    if verify_freshness and check(quiet=True):
         return 1
     terms = search_terms(query)
     if not terms:
@@ -1035,9 +1038,12 @@ def main() -> int:
     parser.add_argument("--search", metavar="TERMS", help="print the best-matching sections with source and mirror lines")
     parser.add_argument("--top", type=int, default=5, help="number of --search results (1-50, default 5)")
     parser.add_argument("--no-fts", action="store_true", help="--search with a plain scan instead of the SQLite FTS5 cache")
+    parser.add_argument("--skip-freshness-check", action="store_true",
+                        help="search an index you have already checked and whose sources have not changed")
     args = parser.parse_args()
     if args.search is not None:
-        return search(args.search, min(max(args.top, 1), 50), use_fts=not args.no_fts)
+        return search(args.search, min(max(args.top, 1), 50), use_fts=not args.no_fts,
+                      verify_freshness=not args.skip_freshness_check)
     return check() if args.check else build()
 
 

@@ -2,6 +2,15 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.14 (2026-12-01)
+
+- A failed skill promotion restores the previous installation and retains its backup.
+- Knowledge search blocks on a stale index by default.
+- `knowledge build --refresh-script` updates existing projects without resetting configuration or manual notes.
+- Six smoke scenarios can score recorded agent observations offline and compare token usage with a baseline.
+- E2E report: step screenshots are shown whole, one per row, up to their own size, instead of a thumbnail cropped to the top that hid the red frames.
+- E2E report: every case opens with a "Values to check" table built from the summary's numbered `What the image shows` items (step, frame tag, screen value, result) and a legend of the frame kinds.
+
 ## 1.0.13 (2026-12-01)
 
 - Screen names: only the Vietnamese page shows a translation beside the original (`案件詳細 (Chi tiết đặt phòng)`); the English and Japanese pages show the name alone, and the filter search matches the original and the Vietnamese name.
