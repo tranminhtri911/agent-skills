@@ -2,7 +2,7 @@
 name: delegate-subagent
 description: "Use when a task needs to read a new document, source tree or reference beyond what this session already holds, or has independent long-running work (build, test suite, E2E run, log analysis) that can run beside the main thread. Keeps the main context small by delegating to subagents with their own context. Triggers (vi): subagent, tách agent, chạy song song, chạy nền, đọc tài liệu khác, tóm tắt tài liệu, tiết kiệm context, tràn context."
 metadata:
-  version: "1.0.20"
+  version: "1.0.21"
   suite: devskills
 ---
 
@@ -12,7 +12,7 @@ The main context is the scarce resource of a session: every file, log and page r
 
 ## Where each piece of work runs (DLG-001)
 
-**First, count the independent tasks in the request.** Two or more reading, search or run tasks that do not depend on each other (a numbered list, "and also") → one subagent per task (or per batch, DLG-004), all launched in one message so they run in parallel, whatever the size of each; the main thread only merges the answers. This check comes before the table: the size rows below apply only to a request with a single task.
+**First, count the independent tasks in the request.** Two or more reading, search or run tasks that do not depend on each other (a numbered list, "and also"): small lookups with a known target (one file or section under about 300 lines, one grep) stay in the main thread, however many; group the rest by related material (same folder, module, document or kind of run) into at most 3 subagents, launched in one message so they run in parallel. One subagent per group, never one per item: each new agent re-reads its brief, skills and files. The rows below then decide where each group runs and on which model.
 
 | Work | Runs in | Model (DLG-002) |
 | --- | --- | --- |
@@ -73,7 +73,8 @@ Ask a question; do not hand over your hypothesis to be confirmed, or it comes ba
 | Mistake | Fix |
 | --- | --- |
 | Reading a 40-page spec into the main thread to answer one question | Sonnet subagent with the question and a return limit (DLG-001) |
-| "1. read the price master 2. read the evidence folder" done one after another in main because each file is small | Two tasks → two subagents in one message; size rows apply to single-task requests only (DLG-001) |
+| "1. read the price master 2. read the evidence folder" done one after another in main | The one small file in main while a subagent reads the evidence folder, launched together (DLG-001) |
+| Six independent questions → six subagents | Small lookups in main; the rest grouped by material into at most 3 subagents (DLG-001) |
 | A subagent to re-read the file the task started from | Reuse what the main thread already has |
 | Opus for "find every caller of X" | Haiku, effort high (DLG-002) |
 | "Look at the billing code" | Goal, paths, scope, return contract (DLG-003) |

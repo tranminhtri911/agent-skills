@@ -2,6 +2,17 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.21 (2026-12-01)
+
+- Agent rules: long command output is filtered (`tail -n 40`, `grep`, counts) or run in a subagent; Bash output was 12% of re-sent context.
+- DLG-001: independent tasks no longer get one subagent each whatever their size: small lookups stay in the main thread, the rest are grouped by related material into at most 3 subagents (also in the skill gate's delegation hint).
+- SPEC-012: several specs are grouped into at most 3 subagents, each writing its group one spec after another.
+- SPEC-004: a sub task is one behaviour across the layers it needs, about 2–6 h; split above 8 h or mixed risk, merge under 2 h. SPEC-011: R2/R3 or 4 h+ sub tasks run in their own session.
+- Skill gate, token cost (measured: calls above 400k tokens carried 58% of re-sent context over two weeks):
+  - The prompt hook asks Claude to offer `/compact` or `/clear` once each time the context passes another 600k tokens; `SKILL_GATE_COMPACT_AT` changes the step, `0` turns it off; compaction resets it.
+  - Missing skills are loaded all in one message: one Skill call per turn re-sent the whole context for each skill.
+  - A question phrase before a `?` anywhere keeps the prompt a question ("... là sao nhỉ? subagent" was routed as work and blocked at Stop).
+
 ## 1.0.20 (2026-12-01)
 
 - SPEC-011: a long spec runs one subagent per session group, not per sub task.

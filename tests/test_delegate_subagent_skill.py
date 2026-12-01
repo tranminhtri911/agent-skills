@@ -83,6 +83,12 @@ class DelegateSubagentRoutingTest(unittest.TestCase):
     def test_router_rules_and_gate_point_to_the_skill(self):
         self.assertIn("delegate-subagent", read(REPO_ROOT / "skills" / "dev-orchestrate" / "SKILL.md"))
         self.assertIn("delegate-subagent", read(REPO_ROOT / "tools" / "agent-rules.md"))
+
+    def test_long_command_output_is_filtered_before_it_reaches_the_context(self):
+        # Bash output stays in the main context for every later call: 12% of re-sent tokens over two weeks.
+        rules = read(REPO_ROOT / "tools" / "agent-rules.md")
+        self.assertIn("tail -n 40", rules)
+        self.assertIn("never print a whole log", rules)
         gate = load_gate()
         self.assertIn("delegate-subagent", gate.ALL_SKILLS)
         self.assertIn("delegate-subagent", gate.RULE)
@@ -122,8 +128,12 @@ class DelegateSubagentRoutingTest(unittest.TestCase):
         rule = rule_text("DLG-001")
         self.assertLess(rule.index("First, count the independent tasks"), rule.index("| Work |"),
                         "the multi-task check must come before the size rows")
-        self.assertIn("apply only to a request with a single task", rule)
-        self.assertIn("one subagent per task", gate.DELEGATION_HINT)
+        self.assertIn("at most 3 subagents", rule, "independent tasks are grouped, not one agent each")
+        self.assertIn("stay in the main thread", rule, "small lookups are cheaper in main than a new agent")
+        self.assertNotIn("whatever the size", rule)
+        self.assertIn("never one per item", gate.DELEGATION_HINT)
+        self.assertIn("stay in the main thread", gate.DELEGATION_HINT)
+        self.assertNotIn("whatever their size", gate.DELEGATION_HINT)
 
     def test_an_eval_scenario_covers_the_skill(self):
         scenarios = json.loads(read(REPO_ROOT / "evals" / "scenarios.json"))["scenarios"]

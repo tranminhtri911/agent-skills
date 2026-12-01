@@ -47,7 +47,7 @@ class SpecImplementationSessionsTest(unittest.TestCase):
         body = section("task-spec", "(SPEC-011)")
         self.assertIn("4–8 h", body, "a group is sized so session start-up does not outweigh the work")
         self.assertIn("share Files", body)
-        self.assertIn("R2/R3 or of 3 h or more runs in its own session", body)
+        self.assertIn("R2/R3 or of 4 h or more runs in its own session", body)
 
     def test_model_follows_risk_and_never_exceeds_the_main_model(self):
         body = section("task-spec", "(SPEC-011)")
@@ -99,6 +99,11 @@ class PlanOnSessionModelTest(unittest.TestCase):
         self.assertIn("without a `model` override", body)
         self.assertIn("never haiku or sonnet", body)
         self.assertIn("main thread", body, "design decisions stay in the main thread")
+
+    def test_several_specs_are_grouped_into_few_subagents(self):
+        body = section("task-spec", "(SPEC-012)")
+        self.assertIn("at most 3 subagents", body)
+        self.assertNotIn("a subagent may write one spec", body)
 
     def test_launches_are_announced_with_the_session_model(self):
         body = section("task-spec", "(SPEC-012)")

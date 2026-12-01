@@ -113,6 +113,12 @@ class PromptRoutingTest(unittest.TestCase):
             with self.subTest(prompt=prompt):
                 self.assertFalse(skill_gate.route_prompt(prompt)["work"])
 
+    def test_a_question_mark_mid_prompt_keeps_it_a_question(self):
+        # A word after the "?" (a topic tag such as "subagent") used to turn the question into work.
+        question = "hiện tại khi viết specs có vẻ giao cho model sonet viết là sao nhỉ? subagent"
+        self.assertFalse(skill_gate.route_prompt(question)["work"])
+        self.assertTrue(skill_gate.route_prompt("lỗi đăng nhập là sao? sửa giúp")["work"], "an imperative stays work")
+
 
 class EditAndCommandRoutingTest(unittest.TestCase):
     def test_a_code_edit_needs_the_base_skills_plus_what_the_request_touches(self):
@@ -279,6 +285,46 @@ class HookEndToEndTest(unittest.TestCase):
         expected = ["dev-orchestrate", SP + "systematic-debugging", "discover-codebase", "change-database",
                     SP + "test-driven-development"]
         self.assertEqual([name for name in order.split(". Then", 1)[0].split(", ") if name in expected], expected)
+
+    def test_missing_skills_are_loaded_in_one_message(self):
+        # One Skill call per model turn re-sends the whole context for each skill.
+        self.hook("prompt", prompt="Sửa lỗi truy vấn")
+        edit = {"file_path": "app/service.py", "new_string": "return []"}
+        reason = self.hook("gate", tool_name="Edit", tool_input=edit)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("all in one message", reason)
+        context = self.hook("prompt", prompt="thêm API xuất báo cáo doanh thu")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("in one message", context)
+
+    def call(self, context_tokens):
+        with self.transcript.open("a") as handle:
+            handle.write(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "ok"}],
+                                     "usage": {"input_tokens": 10, "cache_creation_input_tokens": 1000,
+                                               "cache_read_input_tokens": context_tokens - 1010}}}) + "\n")
+
+    def context_of(self, prompt):
+        output = self.hook("prompt", prompt=prompt)
+        return output["hookSpecificOutput"]["additionalContext"] if output else ""
+
+    def test_a_large_context_gets_one_compact_hint_per_step(self):
+        self.context_of("vì sao vậy")
+        self.call(450_000)
+        self.assertNotIn("/compact", self.context_of("còn gì nữa"), "no hint below 600k")
+        self.call(650_000)
+        hint = self.context_of("còn gì nữa")
+        self.assertIn("/compact", hint)
+        self.assertIn("/clear", hint)
+        self.assertIn("650k", hint)
+        self.call(700_000)
+        self.assertNotIn("/compact", self.context_of("tiếp"), "once per 600k step")
+        self.call(1_250_000)
+        self.assertIn("/compact", self.context_of("tiếp"))
+
+    def test_compaction_resets_the_compact_hint(self):
+        self.call(650_000)
+        self.assertIn("/compact", self.context_of("tiếp"))
+        self.hook("compact", source="compact")
+        self.call(620_000)
+        self.assertIn("/compact", self.context_of("tiếp"))
 
     def test_a_question_never_blocks(self):
         self.enable_superpowers(True)

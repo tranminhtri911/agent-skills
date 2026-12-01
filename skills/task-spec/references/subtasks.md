@@ -2,7 +2,7 @@
 
 ## How to split
 
-- One sub task = one reviewable change with its own test: about 0.5–4 hours. Bigger → split again.
+- One sub task = one behaviour with its own test, across the layers it needs: about 2–6 hours. Over 8 hours or mixed risk → split; under 2 hours → merge with its neighbour.
 - Split along the flow and the layers: data (migration, model, query) → domain logic (calculation, rule, state transition) → API/controller → screen → outputs (PDF, CSV, mail, calendar) → jobs → tests and evidence.
 - Keep shared groundwork first (types, constants, helpers), then each behaviour, then integration, then E2E and evidence.
 - Each sub task names what it depends on (`depends_on`); no cycles.

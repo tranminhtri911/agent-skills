@@ -16,6 +16,9 @@ Subcommands (hook payload JSON on stdin):
   stop      Stop              -> block finishing a request whose skills were never loaded, or a
                                  "Skills applied" list naming skills that were never loaded (once per stop)
 
+The prompt hook also asks Claude to offer /compact or /clear once each time the context passes another
+600k tokens; env SKILL_GATE_COMPACT_AT=<tokens> changes the step, 0 turns the hint off.
+
 Escape hatch: env SKILL_GATE=off, or `touch ~/.claude/state/skill-gate/disabled`.
 Every error path fails open (never blocks the user because the hook itself broke).
 """
@@ -269,10 +272,13 @@ def _words_re(words):
 
 # A request phrased as a confirmation question ("chỉ sửa UI ... đúng ko", "đã sửa xong?") asks about work,
 # it does not order it; an imperative marker ("... đi", "giúp", "hãy") turns it back into a request.
-QUESTION_TAIL_RE = re.compile(
+QUESTION_PHRASES = (
     r"(dung\s+(ko|khong)|phai\s+(ko|khong)|chua|xong|nghia\s+la\s+sao|la\s+sao|de\s+lam\s+gi|lam\s+gi|la\s+gi"
     r"|o\s+dau|the\s+nao|ra\s+sao|bao\s+nhieu|roi\s+chu|dung\s+chu)"
-    r"(\s+(vay|a|nhi|ha|the|day|z|ha|chu))*\W*$")
+    r"(\s+(vay|a|nhi|ha|the|day|z|ha|chu))*")
+QUESTION_TAIL_RE = re.compile(QUESTION_PHRASES + r"\W*$")
+# The same phrase right before a "?" anywhere: "... là sao nhỉ? subagent" is a question with a topic tag after it.
+QUESTION_MARK_RE = re.compile(r"(?<![a-z0-9])" + QUESTION_PHRASES + r"\s*\?")
 IMPERATIVE_RE = re.compile(r"(?<![a-z0-9])(di|giup|hay|vui\s+long|nhe|luon|please)(?![a-z0-9])")
 # Claude Code wraps pasted text as <pasted_content id="…">…</pasted_content id="…">. A pasted checklist, log or
 # document names many areas and imperatives that are not the user's request, so only the user's own words are
@@ -336,8 +342,9 @@ DELEGATION_RE = re.compile(
 )
 DELEGATION_HINT = (
     "\nThis request reads new material or runs work beside the main thread: load delegate-subagent (if available) "
-    "before reading or running anything. Two or more independent tasks in the request: one subagent per task, all "
-    "launched in one message, whatever their size. A single task: material not already in this session and larger "
+    "before reading or running anything. Two or more independent tasks: small lookups with a known target stay in the "
+    "main thread; group the rest by related material into at most 3 subagents launched in one message, never one per "
+    "item. A single task: material not already in this session and larger "
     "than a small lookup goes to "
     "a subagent (sonnet; haiku with effort high for mechanical search) that returns a short sourced result; "
     "independent long runs go to a background subagent (DLG-001, DLG-002)."
@@ -363,7 +370,7 @@ def route_prompt(prompt):
         text = ""  # Claude Code's own marker, not a request
     matched = IGNORED_PHRASES.sub(" ", text)
     bug = bool(BUG_RE.search(text))
-    asks_only = bool(QUESTION_TAIL_RE.search(text)) and not IMPERATIVE_RE.search(text)
+    asks_only = bool(QUESTION_TAIL_RE.search(text) or QUESTION_MARK_RE.search(text)) and not IMPERATIVE_RE.search(text)
     areas = [skill for skill, pattern in PROMPT_AREA_RES.items() if pattern.search(area_text(skill, matched))]
     plan_only = bool(PLAN_REQUEST_RE.search(text))
     writes_tests = bool(TEST_AUTHORING_RE.search(text))
@@ -651,7 +658,8 @@ def cmd_prompt(p):
         if areas:
             text += "\nThis request touches: %s." % ", ".join(areas)
         if todo:
-            text += (" %s each with the Skill tool before its phase: %s (plus any skill actual scope requires). "
+            text += (" %s with the Skill tool before their phase, the ones the next step needs in one message: %s "
+                     "(plus any skill actual scope requires). "
                      "If one clearly does not apply, say why in one line." % ("Load" if is_work else "Likely load",
                                                                                 ", ".join(todo)))
     if is_work and route["documentation"]:
@@ -659,6 +667,10 @@ def cmd_prompt(p):
     if route["delegation"] and not st.get("delegation_hint_sent"):
         text += DELEGATION_HINT
         st["delegation_hint_sent"] = True
+        save_state(sid, st)
+    hint = compact_hint(p.get("transcript_path"), st)
+    if hint:
+        text += hint
         save_state(sid, st)
     if text == RULE_REMINDER:
         return  # nothing new to say for this prompt
@@ -791,7 +803,7 @@ def cmd_gate(p):
     loaded = loaded_skills(p, st)
     missing = [s for s in req if norm(s) not in loaded]
     if missing:
-        deny("SKILL GATE: your request touches %s. Before %s, load with the Skill tool in this order: "
+        deny("SKILL GATE: your request touches %s. Before %s, load with the Skill tool, all in one message, in this order: "
              "%s. Then state `Skills: ...` and retry." % (
                  ", ".join(s for s in req if s not in BASE_EDIT) or "code", what, ", ".join(missing)))
     if p.get("tool_name") not in EDIT_TOOLS:
@@ -819,10 +831,55 @@ def cmd_compact(p):
     st = load_state(sid)
     st.pop("rule_sent", None)
     st.pop("delegation_hint_sent", None)
+    st.pop("compact_hint_step", None)
     save_state(sid, st)
     emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": (
         "SKILL GATE: context was compacted. Skills already loaded stay valid for the gate; if you no longer "
         "remember a skill's rules for the area you are working on, re-invoke it with the Skill tool.")}})
+
+
+# Every model call re-sends the whole conversation, so a long session costs more per call than the work it does:
+# measured over two weeks, calls above 400k tokens carried 58% of all re-sent context. The hint asks Claude to
+# offer /compact or /clear once per step; the hook cannot run them itself.
+COMPACT_HINT_STEP_TOKENS = 600_000
+TRANSCRIPT_TAIL_BYTES = 400_000
+
+
+def last_context_tokens(tp):
+    """Tokens sent with the latest model call (input + cache read + cache write); 0 when unknown."""
+    if not tp or not os.path.exists(tp):
+        return 0
+    with open(tp, "rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        fh.seek(max(0, fh.tell() - TRANSCRIPT_TAIL_BYTES))
+        lines = fh.read().splitlines()
+    for raw in reversed(lines):
+        if b'"usage"' not in raw:
+            continue
+        try:
+            usage = json.loads(raw).get("message", {}).get("usage") or {}
+        except Exception:
+            continue
+        tokens = (usage.get("input_tokens", 0) + usage.get("cache_read_input_tokens", 0)
+                  + usage.get("cache_creation_input_tokens", 0))
+        if tokens:
+            return tokens
+    return 0
+
+
+def compact_hint(tp, st):
+    """One line asking Claude to offer /compact or /clear, once per COMPACT_HINT_STEP_TOKENS step; updates st."""
+    try:
+        step_tokens = int(os.environ.get("SKILL_GATE_COMPACT_AT", COMPACT_HINT_STEP_TOKENS))
+    except ValueError:
+        step_tokens = COMPACT_HINT_STEP_TOKENS
+    tokens = last_context_tokens(tp)
+    step = tokens // step_tokens if step_tokens > 0 else 0
+    if step < 1 or step <= st.get("compact_hint_step", 0):
+        return ""
+    st["compact_hint_step"] = step
+    return ("\nCONTEXT: about %dk tokens are re-sent on every call. Tell the user in one line, at the start of "
+            "your reply: `/compact` to keep working on this task, `/clear` before a new one." % (tokens // 1000))
 
 
 def last_assistant_text(tp):
