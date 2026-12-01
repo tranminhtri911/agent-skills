@@ -472,6 +472,30 @@ class ReportImagesTest(unittest.TestCase):
         self.assertEqual(base64.b64decode(embedded.data_uri.split(",", 1)[1]), wide_png())
 
     @unittest.skipUnless(HAS_PILLOW, "Pillow not installed")
+    def test_a_desktop_capture_keeps_its_size_and_every_pixel(self):
+        """Small text must stay as sharp as in the screenshot: no resize at 1440 px, lossless encoding."""
+        from PIL import Image
+        import io
+        capture = Image.new("RGB", (1440, 900), "white")
+        for x in range(0, 1440, 3):
+            capture.putpixel((x, 450), (225, 29, 72))  # one-pixel red dots: lossy encoding smears them
+        path = self.task_dir / "step01_desktop.png"
+        capture.save(path)
+        embedded = evidence_images.embed_image(path)
+        self.assertFalse(embedded.resized)
+        with Image.open(io.BytesIO(base64.b64decode(embedded.data_uri.split(",", 1)[1]))) as shown:
+            self.assertEqual(shown.size, (1440, 900))
+            self.assertEqual(shown.convert("RGB").tobytes(), capture.tobytes(), "lossless: every pixel kept")
+
+    @unittest.skipUnless(HAS_PILLOW, "Pillow not installed")
+    def test_a_capture_wider_than_the_default_maximum_is_scaled_to_1920(self):
+        path = self.task_dir / "retina.png"
+        path.write_bytes(wide_png(width=2880))
+        embedded = evidence_images.embed_image(path)
+        self.assertTrue(embedded.resized)
+        self.assertEqual(evidence_images.DEFAULT_MAX_WIDTH, 1920)
+
+    @unittest.skipUnless(HAS_PILLOW, "Pillow not installed")
     def test_with_pillow_wide_images_are_shrunk_to_the_maximum_width(self):
         from PIL import Image
         import io

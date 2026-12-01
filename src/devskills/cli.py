@@ -411,8 +411,8 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
     evidence_checklist.add_argument("--task", required=True, help="task folder whose checklist.json is rendered")
     evidence_report.add_argument("--task", help="report one task (default: every task under the root)")
     evidence_report.add_argument("--image-max-width", type=int, metavar="PX",
-                                 help="screenshots are embedded in report.html; wider ones are scaled to PX with "
-                                      "Pillow (default 1280, 0 keeps the size)")
+                                 help="screenshots are embedded in report.html as lossless WebP; wider ones are "
+                                      "scaled to PX with Pillow (default 1920, 0 keeps the size)")
     evidence_frame = evidence_actions.add_parser(
         "frame", help="draw a step's red frames on a screenshot a developer took; the original goes to <case>/raw/")
     _add_common(evidence_frame)

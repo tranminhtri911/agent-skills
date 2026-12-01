@@ -1,9 +1,11 @@
 """Screenshots embedded in report.html as base64 data URIs, so the report is one file with no image references.
 
-With Pillow installed, a screenshot wider than the maximum width is scaled down and re-encoded as WebP
-(JPEG when this Pillow build has no WebP), which keeps text and the red frames readable at a fraction of the
-PNG size. Without Pillow the original bytes are embedded unchanged: the project has no required dependency,
-and a pure-Python resize of full screenshots is too slow and blurs small text.
+With Pillow installed, a screenshot is re-encoded as lossless WebP (PNG when this Pillow build has no WebP):
+every pixel is kept, so small text and the red frames stay as sharp as in the capture, at about a third of the
+PNG size. Only a capture wider than the maximum width (a Retina or full-HD capture) is scaled down first; a
+1440 px desktop capture keeps its size, because each resize blurs small text and the page already scales the
+image once to fit. Without Pillow the original bytes are embedded unchanged: the project has no required
+dependency, and a pure-Python resize of full screenshots is too slow and blurs small text.
 """
 
 from __future__ import annotations
@@ -14,8 +16,7 @@ import io
 from dataclasses import dataclass
 from pathlib import Path
 
-DEFAULT_MAX_WIDTH = 1280  # px: a 1440 px desktop capture stays readable, frames and tags included
-ENCODE_QUALITY = 82  # WebP/JPEG quality: lower values smear small Japanese text and amounts
+DEFAULT_MAX_WIDTH = 1920  # px: desktop captures (1440) keep their size; only Retina-sized captures shrink
 MIME_BY_SUFFIX = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 
 
@@ -50,11 +51,11 @@ def _shrink_with_pillow(original: bytes, max_width: int) -> tuple[str, bytes, bo
         image = image.resize((max_width, height), Image.Resampling.LANCZOS)
     buffer = io.BytesIO()
     if features.check("webp"):
-        image.save(buffer, format="WEBP", quality=ENCODE_QUALITY, method=6)
+        image.save(buffer, format="WEBP", lossless=True, method=6)
         mime = "image/webp"
     else:
-        image.save(buffer, format="JPEG", quality=ENCODE_QUALITY, optimize=True)
-        mime = "image/jpeg"
+        image.save(buffer, format="PNG", optimize=True)
+        mime = "image/png"
     return mime, buffer.getvalue(), resized
 
 

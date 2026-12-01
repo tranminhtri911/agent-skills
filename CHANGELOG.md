@@ -2,6 +2,10 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.15 (2026-12-01)
+
+- E2E report: screenshots are embedded as lossless WebP (PNG without WebP support) at their own size; only captures wider than 1920 px are scaled down. Small text and red frames stay as sharp as the capture (a 1440 px capture grows about 15%).
+
 ## 1.0.14 (2026-12-01)
 
 - A failed skill promotion restores the previous installation and retains its backup.

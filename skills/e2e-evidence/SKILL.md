@@ -2,7 +2,7 @@
 name: e2e-evidence
 description: "Use when executing or reporting checklist-based E2E or manual tests with per-step evidence and OK/NG results. Triggers (vi): chạy E2E, tạo checklist test, test theo checklist, chụp từng bước, báo cáo OK/NG."
 metadata:
-  version: "1.0.14"
+  version: "1.0.15"
   suite: devskills
 ---
 
@@ -129,7 +129,7 @@ Learned from a real run (folder names, screenshot names, summary wording): [work
 | Cases without screens: the report cannot be filtered by screen | `screens` per case, `screen` per step (E2E-012) |
 | `Notes: memo ok, detail ok, PDF shows 2,200 instead of 3,300 so NG; rerun later` | `- [x] memo` / `- [x] detail` / `> **NG** PDF: expected 3,300円 / screen 2,200円` (E2E-013) |
 | Report linking `step03.png`: broken when the folder is sent | `DS evidence report` embeds every screenshot (E2E-014) |
-| Opening screenshots to shrink or base64 them with the model | `DS evidence report --image-max-width 1280` does it (E2E-015) |
+| Opening screenshots to shrink or base64 them with the model | `DS evidence report` does it (lossless, wider than 1920 px scaled down) (E2E-015) |
 | Frames written in Vietnamese on a Japanese system (`Tổng tiền = 3,300円`) | The system's language: `合計 = 3,300円`; a developer's screenshot adds `(Tổng tiền)` (E2E-004) |
 | vi/en texts that translate the product's terms (`giá cả ngày`, `all-day price`) | Keep the original term: vi `終日料金 (giá cả ngày)` at its first use, en `終日料金` (E2E-013) |
 | A Playwright script written to frame each developer screenshot | `DS evidence frame --image … --output stepNN_….png --targets targets.json` (E2E-015) |
