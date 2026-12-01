@@ -2,7 +2,7 @@
 name: e2e-evidence
 description: "Use when executing or reporting checklist-based E2E or manual tests with per-step evidence and OK/NG results. Triggers (vi): chạy E2E, tạo checklist test, test theo checklist, chụp từng bước, báo cáo OK/NG."
 metadata:
-  version: "1.0.19"
+  version: "1.0.20"
   suite: devskills
 ---
 
@@ -73,7 +73,7 @@ Every judged screenshot stays in the runner's context (about 1,370 tokens each),
 - **Batches run one after another**: they share the app, its database, the logins and the test records. Two batches run at the same time only when each has its own stack, database and login and no record is shared.
 - **Each runner** writes only its own case folders and appends to the shared `progress.md` (E2E-011); it does not run the report.
 - **One tracker for the whole run**, launched with the first batch; the next batch starts as soon as the previous one returns.
-- **Model**, never above the session's own model: sonnet for a checklist run that judges screenshots; haiku for an automated suite that only reports pass/fail with counts; the main model for cases on money, permissions or approved shared data.
+- **Model**, never above the session's own model: sonnet for a checklist run that judges screenshots; haiku for an automated suite that only reports pass/fail with counts; the main model (no `model` override) for cases on money, permissions or approved shared data.
 - **Announce each batch** in the chat before launching it, one line: `▶ Session E2E <task> batch 2/3 · TC06–TC10 · model sonnet · effort default`. A line `✔ Session E2E <task> batch 2/3 · sonnet · OK n · NG n` follows when it returns; the tracker is announced the same way.
 - **After the last batch** the main thread opens the `ai/` image of every NG and PARTIAL step itself (DLG-005), then runs `DS evidence report` once over all case folders (E2E-007) and lists each session with its model in the message to the user.
 

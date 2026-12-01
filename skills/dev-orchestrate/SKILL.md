@@ -2,7 +2,7 @@
 name: dev-orchestrate
 description: "Use when a repository task needs routing, from a question about its code to a ticket, fix, test, review or commit. Start here, then apply the skills for the requested work. Triggers (vi): làm task, sửa lỗi, tính năng, test, review, commit. General programming questions can be answered directly."
 metadata:
-  version: "1.0.19"
+  version: "1.0.20"
   suite: devskills
 ---
 
@@ -21,7 +21,7 @@ Identify the requested action (inspect, plan, change, test, review), the affecte
 - UI build/maintenance → `implement-frontend`, starting from the project's comparable screens (CTX-009); `ui-ux-pro-max` only where no project pattern fits (FE-014).
 - Rendered UI verification, UX review, responsive defects, every UI E2E run → `verify-ui` + `ui-ux-pro-max`, review-only requests included (FE-010, FE-014). If `ui-ux-pro-max` is missing, say so and use the local visual checklist.
 - Remote calls/retries/jobs → design-reliability; concurrency/resources → review-performance; trust boundaries, secrets, permissions → review-security.
-- Ticket plan/spec from `specs/<task>/require.md` → task-spec (with design-change), written on the session's own model (SPEC-012); implementing its sub tasks → task-spec SPEC-011 (one session per sub task when the spec is long) plus the domain owners of each sub task.
+- Ticket plan/spec from `specs/<task>/require.md` → task-spec (with design-change), written on the session's own model (SPEC-012); implementing its sub tasks → task-spec SPEC-011 (one session per group of sub tasks when the spec is long) plus the domain owners of each sub task.
 - Automated tests → test-safely; E2E/manual cases with per-step evidence → e2e-evidence too.
 - Infrastructure → design-infrastructure; source edits → write-maintainable-code and code-style; load code-documentation for new code that needs documentation and for explicit comment/docstring requests.
 - Project documents → index-project-knowledge; diff review → review-code.

@@ -2,7 +2,7 @@
 name: delegate-subagent
 description: "Use when a task needs to read a new document, source tree or reference beyond what this session already holds, or has independent long-running work (build, test suite, E2E run, log analysis) that can run beside the main thread. Keeps the main context small by delegating to subagents with their own context. Triggers (vi): subagent, tách agent, chạy song song, chạy nền, đọc tài liệu khác, tóm tắt tài liệu, tiết kiệm context, tràn context."
 metadata:
-  version: "1.0.19"
+  version: "1.0.20"
   suite: devskills
 ---
 
@@ -23,7 +23,7 @@ The main context is the scarce resource of a session: every file, log and page r
 | Independent long-running work that shares no files, ports or data with what the main thread does next and does not wait on it: build, full test suite, lint, E2E run by checklist, screenshot verification | background subagent; the main thread keeps working | chosen by what the main thread needs back: sonnet when it will act on failures (expected vs actual, cause), the default for test suites and E2E runs; haiku when pass/fail with counts and failing names is enough |
 | Hard judgment: root cause, design choice, money/security/permission review, conflicting evidence, the final verification of a claim | main decides; gathering new evidence for it (reading code or documents not yet read) may go to a subagent first | main model |
 | Anything that needs the user's approval: cloud, non-local database, staging data, push, posting, sending | main asks first (OPS-011..013) and runs short approved actions itself (a few commands, about a minute); only a longer approved run (an E2E checklist on staging) goes to a subagent, with the approval quoted in its brief | — |
-| Code edits | main by default; a subagent edits only files nobody else touches during its run: one writer per file, also for edits made one after another. Exception: a long spec implementation runs one subagent per sub task (task-spec SPEC-011); they may change the same file only one after another, each after the main thread reviewed the previous diff | the session's own model (a subagent is launched without a `model` override); by risk only for the sub tasks of a finished plan (SPEC-011) |
+| Code edits | main by default; a subagent edits only files nobody else touches during its run: one writer per file, also for edits made one after another. Exception: a long spec implementation runs one subagent per group of sub tasks (task-spec SPEC-011); they may change the same file only one after another, each after the main thread reviewed the previous diff | the session's own model (a subagent is launched without a `model` override); by risk only for the sub tasks of a finished plan (SPEC-011) |
 
 Thresholds are guides for a single-task request, not limits: a 200-line file read once is cheap; a 2,000-line log is not, however it arrives. When the host has no subagent tool, say so in one line and keep the main context lean instead: read in sections, keep short notes, never re-read what you already summarized.
 
@@ -32,7 +32,7 @@ Thresholds are guides for a single-task request, not limits: a 200-line file rea
 - **haiku** (effort high where the host offers it): finding, listing, extracting, running a command and reporting pass/fail with the failing lines. Clear question, checkable answer.
 - **sonnet**: reading and summarizing documents, tracing a module's flow, comparing versions, running an E2E checklist and judging screenshots.
 - **sonnet, effort low** (the latest Sonnet): tracking a background run — re-running its progress command and relaying each change to the main conversation, without judging it (e2e-evidence E2E-011). Never the main model for tracking: a session that itself runs on Sonnet or Haiku tracks with haiku.
-- **main model**: ambiguity, design, money/security/permissions, and anything a sonnet result left uncertain on a point that matters. Every step of writing a plan or spec, its reading and translation included, runs on the session's own model: a subagent for it gets no `model` override (task-spec SPEC-012).
+- **main model**: ambiguity, design, money/security/permissions, and anything a sonnet result left uncertain on a point that matters. A subagent on the main model is launched without a `model` override so it inherits the session's model, never a model name (`opus` on a Sonnet session would exceed the user's choice). Every step of writing a plan or spec, its reading and translation included, runs on the session's own model: a subagent for it gets no `model` override (task-spec SPEC-012).
 - **Code edits** run on the session's own model unless they are a sub task of a finished plan: a fix, feature or refactor without a spec stays in the main thread or goes to a subagent without a `model` override. Haiku or sonnet write code only for plan sub tasks, chosen by the sub task's risk and never above the session's model (task-spec SPEC-011).
 - Escalate once, do not loop: an incomplete haiku result gets that part rerun with sonnet; an incomplete sonnet result is finished in the main thread.
 - A subagent's model is never above the session's own model: on a Sonnet session the choice is haiku or sonnet, on a Haiku session haiku. Where a row above names a larger model, use the session's model, or keep the work in the main thread.

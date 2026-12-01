@@ -2,6 +2,17 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.20 (2026-12-01)
+
+- SPEC-011: a long spec runs one subagent per session group, not per sub task.
+  - Adjacent sub tasks in `depends_on` order, same layer or shared Files, about 4–8 h per group.
+  - R2/R3 or 3 h+ sub tasks run alone; a group runs on the model of its highest risk, never above the session's.
+  - Review between sessions by risk: `git diff --stat` + Verify and unit tests for R0/R1, the full diff for R2/R3.
+  - Up to 3 groups at the same time when none depends on another and their Files share no file.
+  - An incomplete group escalates only its unfinished sub tasks.
+- DLG-002: "main model" means a subagent launched without a `model` override, never a model name; SPEC-011 R2/R3 and E2E-016 money/permission cases say so.
+- E2E-011 tracker: on a Haiku session the haiku tracker matches the main model; the old "never matches or exceeds" contradicted it.
+
 ## 1.0.19 (2026-12-01)
 
 - SPEC-012: every step of writing a plan or spec runs on the session's own model, the one the user selected.

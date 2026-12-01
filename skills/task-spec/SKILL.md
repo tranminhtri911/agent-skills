@@ -2,7 +2,7 @@
 name: task-spec
 description: "Use when producing a written ticket spec or task plan with plan.html, subtasks and a test checklist. Triggers (vi): viết spec, lên plan cho ticket, chia task, estimate task, require.md, plan.html."
 metadata:
-  version: "1.0.19"
+  version: "1.0.20"
   suite: devskills
 ---
 
@@ -71,23 +71,33 @@ Count the open sub tasks (status not `done`) and add up their estimates, then pi
 
 | Open work | Runs in |
 | --- | --- |
-| 4 or more open sub tasks, or more than 8 h in total, and the host has subagents | one fresh subagent per sub task (delegate-subagent) |
+| 4 or more open sub tasks, or more than 8 h in total, and the host has subagents | one fresh subagent per session group (below, delegate-subagent) |
 | Fewer, or no subagent tool | the main thread, one sub task after another, as usual |
 
-**Order.** Follow `depends_on`. Sub tasks run one after another; two run at the same time only when neither depends on the other and their Files lists share no file (one writer per file, DLG-004).
+**Session groups.** A session start-up (skills, task files, code) costs about the same for a 0.5 h sub task as for a 4 h one, so small sub tasks share a session:
 
-**Model per sub task**, from the risk of that sub task (dev-orchestrate R0–R3), never above the session's own model:
+- Group sub tasks that follow each other in `depends_on` order and sit in the same layer or share Files, about 4–8 h per group.
+- A sub task of R2/R3 or of 3 h or more runs in its own session.
+- Name the session by its range: `task03-05_<slug>`.
+
+**Order.** Follow `depends_on`. Groups run one after another; up to 3 at the same time only when none depends on another and their Files lists share no file (one writer per file, DLG-004).
+
+**Model per session**, from the highest risk of its sub tasks (dev-orchestrate R0–R3), never above the session's own model:
 
 - R0, mechanical (constants, renames, boilerplate the task file spells out) → haiku, effort high.
 - R1, local logic with its unit tests → sonnet.
-- R2/R3 (DB, API contract, auth, money, batch, external calls) → the main model, or the main thread itself.
-- An incomplete result is escalated once (DLG-002): haiku → sonnet → finished in the main thread.
+- R2/R3 (DB, API contract, auth, money, batch, external calls) → the main model (a subagent with no `model` override), or the main thread itself.
+- An incomplete result is escalated once (DLG-002): haiku → sonnet → finished in the main thread. Only the unfinished sub tasks of the group go up; finished ones keep their result after review.
 
-**Announce each session** in the chat before launching it, one line: `▶ Session task03_<slug> · model sonnet · effort default · R1 local logic`. A line `✔ Session task03_<slug> · sonnet · <result>` follows when it returns, and the final report lists every session with its model.
+**Announce each session** in the chat before launching it, one line: `▶ Session task03-05_<slug> · model sonnet · effort default · R1 local logic · 3 sub tasks 6 h`. A line `✔ Session task03-05_<slug> · sonnet · <result>` follows when it returns, and the final report lists every session with its model.
 
-**Brief** (DLG-003): the path of its `sub_tasks/taskNN_<slug>.md`, the plan blocks it needs (Changes, Impact), the skills to load for its area, and **Decisions so far**: the decisions and deviations of earlier sub tasks, one per line. Return: changed files, tests run with command and result, deviations from the task file, open questions.
+**Brief** (DLG-003): the paths of its `sub_tasks/taskNN_<slug>.md` files in order, the plan blocks it needs (Changes, Impact), the skills to load for its area, and **Decisions so far**: the decisions and deviations of earlier sessions, one per line. Inside the session each sub task passes its `## Verify` and unit tests before the next one starts. Return per sub task: changed files, tests run with command and result, deviations from the task file, open questions.
 
-**Between sessions** the main thread reads the diff, runs the sub task's `## Verify` and unit tests, adds new decisions to the list for the next briefs, sets `status: done` in the plan source and rebuilds (`DS spec build`). A failure is fixed before the next sub task starts.
+**Between sessions**, review depth follows the session's risk so the main context stays small:
+
+- R0/R1: `git diff --stat`, the returned results, and the sub tasks' `## Verify` and unit tests run again by the main thread; open the full diff only when something does not match.
+- R2/R3: the full diff, then `## Verify` and the unit tests.
+- Then add new decisions to the list for the next briefs, set `status: done` in the plan source and rebuild (`DS spec build`). A failure is fixed before the next session starts.
 
 ## Rules (SPEC-001…SPEC-012)
 
@@ -101,7 +111,7 @@ Count the open sub tasks (status not `done`) and add up their estimates, then pi
 - SPEC-008 both flows have a diagram; the target diagram marks what is new, changed or removed.
 - SPEC-009 one fact per line, small items, child items for detail, check items (`- [ ]`) for things to do or verify; highlight what matters (**bold** values and decisions, a `> ` callout for a risk or open question); no long paragraphs or one-line walls of text.
 - SPEC-010 `plan.html` and `checklist.html` follow the document page layout: full width, desktop only (no mobile support or phone-width checks), a left menu whose groups fold, folding blocks, dropdown filters with a search box wherever items can be filtered, pages for long lists. The plan filters by section, item `tag`, question `status`, `owner` and sub task `status`: set them (plan-format.md). `DS spec build` produces it; never write or post-process these pages by hand (tools before tokens).
-- SPEC-011 implementing 4 or more open sub tasks (or more than 8 h) uses one fresh subagent per sub task in `depends_on` order; each runs on the model its risk needs, never above the session's own model, announced in the chat before launch; the main thread reviews the diff and runs Verify before the next one.
+- SPEC-011 implementing 4 or more open sub tasks (or more than 8 h) uses one fresh subagent per session group in `depends_on` order: adjacent sub tasks of about 4–8 h together, R2/R3 or 3 h+ alone; each runs on the model of its highest risk, never above the session's own model, announced in the chat before launch; the main thread reviews by risk (diff stat or full diff) and runs Verify before the next one.
 - SPEC-012 every step of writing a plan or spec (reading, flows, sub tasks, checklist, translation) runs on the session's own model: in the main thread, or in a subagent launched without a `model` override; never haiku or sonnet.
 
 ## Common mistakes
@@ -115,7 +125,9 @@ Count the open sub tasks (status not `done`) and add up their estimates, then pi
 | One sub task "implement feature" of 3 days | Split by layer and behaviour until each fits 0.5–4 h with its own test |
 | Questions hidden in the text | One `confirm` item each, with status and owner |
 | plan.html edited by hand | Edit the JSON, run `DS spec build` |
-| 9 sub tasks implemented in one session until the context is full | One subagent per sub task, main thread reviews between them (SPEC-011) |
+| 9 sub tasks implemented in one session until the context is full | Session groups of about 4–8 h, main thread reviews between them (SPEC-011) |
+| 160 sub tasks of 0.5–1 h, one subagent each | Group adjacent sub tasks; only R2/R3 or 3 h+ run alone (SPEC-011) |
+| Main thread reads the full diff of every R0/R1 session | `git diff --stat` + Verify and tests; full diff for R2/R3 or a mismatch (SPEC-011) |
 | 2 small sub tasks each sent to a subagent | Under the SPEC-011 threshold: do them in the main thread |
 | The user cannot tell which model wrote a sub task | `▶ Session … · model …` before each launch (SPEC-011) |
 | Plan, sub task files or translation sent to a sonnet subagent "to save tokens" | Same model as the session: main thread, or a subagent without a `model` override (SPEC-012) |
