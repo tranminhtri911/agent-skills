@@ -7,7 +7,7 @@ Context (DLG-001..004):
 - Use scripts for deterministic work and a background command when only the exit status and a short summary are needed.
 - Group large new reads and independent work that needs judgment. Use `delegate-subagent` for short sourced results. Use Haiku for bounded search that needs light interpretation and Sonnet for analysis.
 - Start fresh for self-contained work, resume for follow-up on the same source, and fork only when most of the current conversation is needed.
-- Never use a model above the session's own. Announce each launch as `▶ Session <what> · model <m> · effort <e>`.
+- Never use a model above the session's own. Announce each launch as `▶ Session <what> · model <m> · effort <e>` and each return as `✔ Session <what> · model <m> · effort <e> · <result>` (effort `default` = not passed).
 - Use the session's model for plans, specs and code outside a finished plan's sub task (SPEC-012).
 - For a long finished plan, use one session per group of about 4–8 h and choose the model by sub task risk (SPEC-011).
 - Use one runner per batch for long E2E (E2E-016).

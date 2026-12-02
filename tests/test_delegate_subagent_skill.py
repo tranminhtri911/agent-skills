@@ -82,6 +82,28 @@ class DelegateSubagentSkillTest(unittest.TestCase):
 
 
 class DelegateSubagentRoutingTest(unittest.TestCase):
+    def test_every_session_line_names_its_model_and_effort(self):
+        # The host UI shows a subagent's task and model but not its effort, so the chat lines must carry it.
+        sources = [*sorted((REPO_ROOT / "skills").rglob("*.md")), REPO_ROOT / "tools" / "agent-rules.md"]
+        session_lines = []
+        for path in sources:
+            for fragment in read(path).split("`")[1::2]:
+                if fragment.startswith(("▶ Session", "✔ Session")):
+                    session_lines.append((path.relative_to(REPO_ROOT).as_posix(), fragment))
+        self.assertGreaterEqual(len(session_lines), 8, session_lines)
+        for location, line in session_lines:
+            self.assertIn("model ", line, f"{location}: {line}")
+            self.assertIn("effort ", line, f"{location}: {line}")
+
+    def test_default_effort_is_defined_and_reported_at_the_end(self):
+        announcing = rule_text("DLG-002")
+        self.assertIn("`default` means the launch passed no `effort`", announcing)
+        self.assertIn("The final report lists each session with its model and effort", announcing)
+
+    def test_delegation_hint_shows_the_launch_line(self):
+        hint = load_gate().DELEGATION_HINT
+        self.assertIn("▶ Session <what> · model <m> · effort <e>", hint)
+
     def test_router_rules_and_gate_point_to_the_skill(self):
         self.assertIn("delegate-subagent", read(REPO_ROOT / "skills" / "dev-orchestrate" / "SKILL.md"))
         self.assertIn("delegate-subagent", read(REPO_ROOT / "tools" / "agent-rules.md"))

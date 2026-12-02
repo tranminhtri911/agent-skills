@@ -2,6 +2,15 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.23 (2026-12-02)
+
+- Subagent session lines always carry the effort (the host shows a subagent's task and model, never its effort):
+  - Launch `▶ Session <what> · model <m> · effort <e>` and return `✔ Session <what> · model <m> · effort <e> · <result>`, in delegate-subagent, e2e-evidence, task-spec and the agent rules.
+  - `effort default` is defined as "no `effort` passed, the agent runs at its usual level".
+  - The final report lists each session with its model and effort.
+  - The skill gate's delegation hint shows both line formats.
+  - A test fails when any `▶ Session` or `✔ Session` example lacks `model` or `effort`.
+
 ## 1.0.22 (2026-12-02)
 
 - Automatic cleanup (measured: `~/.devskills/backups` had grown to 938 MB, 94 snapshots of about 23 MB each):

@@ -2,7 +2,7 @@
 name: e2e-evidence
 description: "Use when executing or reporting checklist-based E2E or manual tests with per-step evidence and OK/NG results. Triggers (vi): chạy E2E, tạo checklist test, test theo checklist, chụp từng bước, báo cáo OK/NG."
 metadata:
-  version: "1.0.22"
+  version: "1.0.23"
   suite: devskills
 ---
 
@@ -75,7 +75,7 @@ Every judged screenshot stays in the runner's context (about 1,370 tokens each),
 - **Each runner** writes only its own case folders and appends to the shared `progress.md` (E2E-011); it does not run the report.
 - **One tracker for the whole run** if the fallback in E2E-011 is needed. Start it with the first batch. Start the next batch when the previous one returns.
 - **Model**, never above the session's own model: Sonnet for a checklist that judges screenshots. Use the main model (no `model` override) for money, permissions or approved shared data. Use a background command for an automated suite that only reports pass/fail with counts.
-- **Announce each batch** in the chat before launching it, one line: `▶ Session E2E <task> batch 2/3 · TC06–TC10 · model sonnet · effort default`. A line `✔ Session E2E <task> batch 2/3 · sonnet · OK n · NG n` follows when it returns; the tracker is announced the same way.
+- **Announce each batch** in the chat before launching it, one line: `▶ Session E2E <task> batch 2/3 · TC06–TC10 · model sonnet · effort default`. A line `✔ Session E2E <task> batch 2/3 · model sonnet · effort default · OK n · NG n` follows when it returns; the tracker is announced the same way.
 - **After the last batch** the main thread opens the `ai/` image of every NG and PARTIAL step itself (DLG-005), then runs `DS evidence report` once over all case folders (E2E-007) and lists each session with its model in the message to the user.
 
 ## Labels, writing and pages (E2E-012…E2E-015)
@@ -166,4 +166,4 @@ Learned from a real run (folder names, screenshot names, summary wording): [work
 | Runner cannot deliver updates directly | Use one Haiku tracker at low effort to relay `DS evidence progress` only when background messages are supported |
 | 25 cases in one runner until its context is full of screenshots | Batches of 5–8 cases, one runner each, one after another (E2E-016) |
 | Two batches at once against the same app and database | One after another; parallel only with an isolated stack per batch (E2E-016) |
-| The user cannot tell which model judged a batch | `▶ Session E2E … · model …` before each launch (E2E-016) |
+| The user cannot tell which model or effort judged a batch | `▶ Session E2E … · model … · effort …` before each launch (E2E-016) |

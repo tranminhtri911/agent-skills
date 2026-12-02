@@ -344,7 +344,9 @@ DELEGATION_HINT = (
     "\nFor large reads or independent runs, load delegate-subagent (if available). Small lookups stay in the main thread. "
     "Use scripts or background commands for deterministic work. Group work that needs a subagent by related material "
     "(at most 3 in parallel, never one per item). Start fresh for self-contained work, resume the same agent for "
-    "follow-up, and fork only when most of the parent conversation is needed (DLG-001..004)."
+    "follow-up, and fork only when most of the parent conversation is needed (DLG-001..004). Announce each launch "
+    "as `▶ Session <what> · model <m> · effort <e>` and each return as `✔ Session <what> · model <m> · effort <e> · "
+    "<result>` (effort `default` = not passed)."
 )
 
 

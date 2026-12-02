@@ -2,7 +2,7 @@
 name: delegate-subagent
 description: "Use when a task needs to read a new document, source tree or reference beyond what this session already holds, or has independent long-running work (build, test suite, E2E run, log analysis) that can run beside the main thread. Keeps the main context small by delegating to subagents with their own context. Triggers (vi): subagent, tách agent, chạy song song, chạy nền, đọc tài liệu khác, tóm tắt tài liệu, tiết kiệm context, tràn context."
 metadata:
-  version: "1.0.22"
+  version: "1.0.23"
   suite: devskills
 ---
 
@@ -38,7 +38,11 @@ Thresholds are guides for a single-task request, not limits: a 200-line file rea
 - **Code edits** run on the session's own model unless they are a sub task of a finished plan: a fix, feature or refactor without a spec stays in the main thread or goes to a subagent without a `model` override. Haiku or sonnet write code only for plan sub tasks, chosen by the sub task's risk and never above the session's model (task-spec SPEC-011).
 - Escalate once, do not loop: an incomplete haiku result gets that part rerun with sonnet; an incomplete sonnet result is finished in the main thread.
 - A subagent's model is never above the session's own model: on a Sonnet session the choice is haiku or sonnet, on a Haiku session haiku. Where a row above names a larger model, use the session's model, or keep the work in the main thread.
-- **Announce every launch** in the chat before the Agent call, one line per subagent: `▶ Session <what it does> · model <haiku|sonnet|main> · effort <level|default>`. When it returns: `✔ Session <what it does> · <model> · <one-line result>`. The final report lists each session with its model.
+- **Announce every launch** in the chat before the Agent call, one line per subagent: `▶ Session <what it does> · model <haiku|sonnet|main> · effort <low|medium|high|default>`.
+  - When it returns: `✔ Session <what it does> · model <m> · effort <e> · <one-line result>`.
+  - `default` means the launch passed no `effort`, so the agent runs at its usual level.
+  - The host shows a subagent's task and model but not its effort; these lines are where the user sees it.
+  - The final report lists each session with its model and effort.
 
 ## Write a brief the subagent can act on alone (DLG-003)
 
