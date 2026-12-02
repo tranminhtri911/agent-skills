@@ -103,6 +103,8 @@ Read hints cut the context that every later call re-sends. They are one line of 
 - a whole read of a file over 40 KB, a saved tool output, or the third whole read of the same file over 15 KB (PreToolUse on Read).
 - At most 3 hints of each kind per session; the per-session file counts keep the newest 200 files.
 
+A subagent is reviewed by its diff only: before an Agent/Task call the gate records the repository state, and when the agent finishes (PostToolUse in the foreground, its `<task-notification>` in the background) one `SUBAGENT DIFF:` line names the files it changed and the `git diff` to review. Nothing is added when it changed nothing; the session state keeps the newest 10 snapshots.
+
 `python3 tools/gate-misses.py [--since YYYY-MM-DD] [--project <name>]` routes your own past prompts again with the current gate and lists skills it still requires that Claude skipped, plus the Stop blocks it would still raise. It reads `~/.claude/projects` only and writes nothing; use it to find the next keyword fix and routing test.
 
 It is installed by default with `install` and `update` for the Claude targets and for `--target codex` (the old `--with-skill-gate` flag is still accepted and does nothing extra). Opt out with `--without-skill-gate`:

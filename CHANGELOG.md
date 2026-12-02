@@ -2,6 +2,15 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.32 (2026-12-02)
+
+- The main thread reviews a subagent by its diff only (DLG-005, REV-009):
+  - before an Agent/Task call the gate records the repository state (uncommitted files with size and mtime, HEAD);
+  - when the agent finishes it adds one `SUBAGENT DIFF:` line: the files changed since then, the `git diff -- <files>` to run, new files to read, and `git diff <old>..<new>` when it committed;
+  - foreground agents: PostToolUse on Agent/Task; background agents: their `<task-notification>` in the prompt hook;
+  - the main thread's earlier uncommitted changes are not listed; no change, no repository or no tool_use_id adds nothing;
+  - a resumed agent reports only its new changes; the session state keeps the newest 10 snapshots of at most 2,000 files.
+
 ## 1.0.31 (2026-12-02)
 
 Token quota cut from the user's own behavior (72 sessions of auto-mobile-mcp, case-ms, mlp, iretoru; 6,704 calls, about 1.9B input tokens, average context 260-310k per call).

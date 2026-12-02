@@ -667,6 +667,55 @@ class HookEndToEndTest(unittest.TestCase):
         self.assertIsNone(self.hook("gate", cwd=str(project), tool_name="Bash",
                                     tool_input={"command": "grep -rn other src"}), "the CodeGraph hint comes once")
 
+    def git_project(self):
+        project = make_temp_dir(self)
+
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args], cwd=project,
+                           check=True, capture_output=True, timeout=30)
+        git("init", "-q")
+        write(project, "app/fee.py", "FEE = 1\n")
+        write(project, "app/other.py", "OTHER = 1\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "base")
+        write(project, "app/other.py", "OTHER = 2\n")  # the main thread's own uncommitted change
+        return project, git
+
+    def test_a_foreground_subagent_is_reviewed_by_its_diff_only(self):
+        project, _ = self.git_project()
+        call = {"cwd": str(project), "tool_name": "Agent", "tool_use_id": "toolu_fg"}
+        self.assertIsNone(self.hook("agent-start", tool_input={"prompt": "fix the fee"}, **call))
+        write(project, "app/fee.py", "FEE = 2\n")
+        write(project, "app/fee_test.py", "assert True\n")
+        output = self.hook("agent-diff", tool_response={"content": [{"type": "text", "text": "done"}]}, **call)
+        text = output["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("SUBAGENT DIFF", text)
+        self.assertIn("`git diff -- app/fee.py`", text)
+        self.assertIn("Read the new files: app/fee_test.py", text)
+        self.assertNotIn("other.py", text, "the main thread's earlier change is not the subagent's")
+
+    def test_a_background_subagent_is_reviewed_when_its_notification_arrives(self):
+        project, git = self.git_project()
+        call = {"cwd": str(project), "tool_name": "Agent", "tool_use_id": "toolu_bg"}
+        self.hook("agent-start", tool_input={"prompt": "fix the fee"}, **call)
+        launched = {"isAsync": True, "status": "async_launched", "agentId": "a1"}
+        self.assertIsNone(self.hook("agent-diff", tool_response=launched, **call), "nothing is known at launch")
+        write(project, "app/fee.py", "FEE = 3\n")
+        git("commit", "-q", "-am", "subagent fix")
+        notification = ("<task-notification><task-id>a1</task-id><tool-use-id>toolu_bg</tool-use-id>"
+                        "<status>completed</status></task-notification>")
+        text = self.context_of(notification)
+        self.assertIn("It also committed: review `git diff ", text)
+        self.assertEqual(self.context_of(notification), "", "a repeated notification without new changes adds nothing")
+
+    def test_a_subagent_that_changed_nothing_or_ran_outside_a_repository_adds_nothing(self):
+        project, _ = self.git_project()
+        for cwd in (str(project), str(make_temp_dir(self))):
+            with self.subTest(cwd=cwd):
+                call = {"cwd": cwd, "tool_name": "Agent", "tool_use_id": "toolu_ro"}
+                self.hook("agent-start", tool_input={"prompt": "read the spec"}, **call)
+                self.assertIsNone(self.hook("agent-diff", tool_response={"content": []}, **call))
+
     def test_page_hints_stop_after_three_per_session(self):
         page = {"tool_name": "Bash", "tool_input": {"command": "sed -n '1,500p' app.py"}}
         hinted = [self.hook("gate", cwd=str(self.home), **page) for _ in range(5)]

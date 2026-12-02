@@ -13,6 +13,9 @@ Subcommands (hook payload JSON on stdin):
   gate      PreToolUse        -> deny code edits / test, DB, commit commands until routed skills are loaded; a
                                  shell command that prints a large page, file or diff gets a one-line read hint
   read      PreToolUse Read   -> read hint for a whole large file, a saved tool output or a file read again
+  agent-start PreToolUse Agent/Task -> record the repository state a subagent starts from
+  agent-diff  PostToolUse Agent/Task -> name the files a foreground subagent changed and the diff to review; a
+                                 background subagent's changes are named when its <task-notification> arrives
   subagent  SubagentStart     -> tell a subagent to load its own skills
   compact   SessionStart      -> after compaction: soft reminder (loaded skills stay valid)
   stop      Stop              -> block finishing a request whose skills were neither loaded nor validly skipped, or a
@@ -37,6 +40,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -735,12 +739,18 @@ RULE_REMINDER = "SKILL GATE (rules above still apply):"
 def cmd_prompt(p):
     sid = p.get("session_id") or ""
     prompt = p.get("prompt") or ""
+    st = load_state(sid)
+    subagent_diffs = notified_subagent_diffs(prompt, st)
+    if subagent_diffs:
+        save_state(sid, st)
     if prompt.strip() and not without_system_blocks(prompt).strip():
-        return  # only harness notifications: keep the user's current requirement and inject nothing
+        # Only harness notifications: keep the user's current requirement; name a finished subagent's changes.
+        if subagent_diffs:
+            emit({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": subagent_diffs}})
+        return
     route = route_prompt(prompt)
     areas, is_work = route["areas"], route["work"]
     needed = skills_for_request(route, superpowers_enabled())
-    st = load_state(sid)
     if is_work and route["follow_up"]:
         # A follow-up such as "ok làm đi" / "sửa luôn đi" names no area: it continues the previous request.
         needed = st.get("last_request", [])
@@ -785,6 +795,8 @@ def cmd_prompt(p):
     if hint:
         text += hint
         save_state(sid, st)
+    if subagent_diffs:
+        text += "\n" + subagent_diffs
     if text == RULE_REMINDER:
         return  # nothing new to say for this prompt
     emit({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}})
@@ -1067,6 +1079,113 @@ def cmd_read(p):
         hint = READ_HINTS["file"] % (name, size // 1000, whole_file_advice(full))
     save_state(sid, st)
     add_context(hint)
+
+
+# --------------------------------------------------------------------------- subagent diff
+# The main thread reviews what a subagent changed, not its whole report or the files it left alone (DLG-005,
+# REV-009). Before an Agent/Task call the hook records the repository state; when the agent finishes (PostToolUse in
+# the foreground, the <task-notification> of a background agent) it names the files that changed since then and
+# the one `git diff` to review. No change, no repository or no tool_use_id: nothing is added.
+AGENT_TOOLS = ("Agent", "Task")
+AGENT_SNAPSHOTS_KEPT = 10
+SNAPSHOT_FILES_MAX = 2000
+DIFF_FILES_SHOWN = 15
+NOTIFIED_TOOL_USE_RE = re.compile(r"<task-notification>.*?<tool-use-id>([^<\s]+)</tool-use-id>.*?</task-notification>", re.S)
+
+
+def repository_state(cwd):
+    """(top, HEAD, {path: [status, size, mtime_ns]}) of the uncommitted files at `cwd`; None outside a repository."""
+    top = git_output(cwd, "rev-parse", "--show-toplevel") if cwd and os.path.isdir(cwd) else None
+    if not top:
+        return None
+    status = git_output(top, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+    if status is None:
+        return None
+    files, entries = {}, status.split("\0")
+    index = 0
+    while index < len(entries) and len(files) < SNAPSHOT_FILES_MAX:
+        entry = entries[index]
+        index += 1
+        if len(entry) < 4:
+            continue
+        code, path = entry[:2], entry[3:]
+        if code[0] in "RC":
+            index += 1  # a rename is followed by its old path
+        if any(part in portable_path("/" + path) for part in SKIP_PARTS):
+            continue
+        try:
+            info = os.stat(os.path.join(top, path))
+            files[path] = [code, info.st_size, info.st_mtime_ns]
+        except OSError:
+            files[path] = [code, None, None]  # deleted
+    return top, git_output(top, "rev-parse", "HEAD") or "", files
+
+
+def cmd_agent_start(p):
+    """PreToolUse Agent/Task: record the repository state the subagent starts from."""
+    tool_use_id = p.get("tool_use_id")
+    state = repository_state(p.get("cwd")) if tool_use_id else None
+    if not state:
+        return
+    sid = p.get("session_id") or ""
+    st = load_state(sid)
+    snapshots = st.setdefault("agent_snapshots", {})
+    snapshots[tool_use_id] = {"top": state[0], "head": state[1], "files": state[2]}
+    while len(snapshots) > AGENT_SNAPSHOTS_KEPT:
+        snapshots.pop(next(iter(snapshots)))
+    save_state(sid, st)
+
+
+def subagent_diff_text(snapshot):
+    """One line naming what changed since `snapshot`, refreshing it for a resumed agent; '' when nothing changed."""
+    state = repository_state(snapshot["top"])
+    if not state:
+        return ""
+    _, head, files = state
+    before, head_before = snapshot["files"], snapshot["head"]
+    changed = sorted(path for path in set(before) | set(files) if before.get(path) != files.get(path))
+    committed = bool(head_before) and head != head_before
+    snapshot.update(head=head, files=files)  # a resumed agent reports only what it changes next
+    if not changed and not committed:
+        return ""
+    text = "SUBAGENT DIFF: the subagent's changes are all you review now, not its whole report or unchanged files."
+    if changed:
+        shown = changed[:DIFF_FILES_SHOWN]
+        new = [path for path in shown if files.get(path, [""])[0] == "??"]
+        tracked = [path for path in shown if path not in new]
+        more = " (+%d more, see `git status`)" % (len(changed) - len(shown)) if len(changed) > len(shown) else ""
+        text += " Changed since it started: %s%s." % (", ".join(shown), more)
+        if tracked:
+            text += " Review `git diff -- %s`." % " ".join(shlex.quote(path) for path in tracked)
+        if new:
+            text += " Read the new files: %s." % ", ".join(new)
+    if committed:
+        text += " It also committed: review `git diff %s..%s`." % (head_before[:12], head[:12])
+    return text + " Use review-code before relying on it or continuing (DLG-005, REV-009)."
+
+
+def cmd_agent_diff(p):
+    """PostToolUse Agent/Task: name a foreground subagent's changes; a background one is checked on its notification."""
+    response = p.get("tool_response")
+    if isinstance(response, dict) and (response.get("isAsync") or response.get("status") == "async_launched"):
+        return
+    sid = p.get("session_id") or ""
+    st = load_state(sid)
+    snapshot = st.get("agent_snapshots", {}).get(p.get("tool_use_id") or "")
+    if not snapshot:
+        return
+    text = subagent_diff_text(snapshot)
+    save_state(sid, st)
+    if text:
+        emit({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}})
+
+
+def notified_subagent_diffs(prompt, st):
+    """Diff lines for background subagents whose <task-notification> is in this prompt."""
+    snapshots = st.get("agent_snapshots", {})
+    texts = [subagent_diff_text(snapshots[tool_use_id]) for tool_use_id in NOTIFIED_TOOL_USE_RE.findall(prompt)
+             if tool_use_id in snapshots]
+    return "\n".join(text for text in texts if text)
 
 
 def cmd_subagent(p):
@@ -1571,8 +1690,9 @@ def cmd_handoff_start(p):
         emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(notes)}})
 
 
-GATE_COMMANDS = {"prompt": cmd_prompt, "gate": cmd_gate, "read": cmd_read, "subagent": cmd_subagent,
-                 "compact": cmd_compact, "stop": cmd_stop, "codex-style": cmd_codex_style}
+GATE_COMMANDS = {"prompt": cmd_prompt, "gate": cmd_gate, "read": cmd_read, "agent-start": cmd_agent_start,
+                 "agent-diff": cmd_agent_diff, "subagent": cmd_subagent, "compact": cmd_compact, "stop": cmd_stop,
+                 "codex-style": cmd_codex_style}
 # The handoff is not part of the gate: SKILL_GATE=off leaves it on; DEVSKILLS_HANDOFF=off turns it off.
 HANDOFF_COMMANDS = {"handoff-prompt": cmd_handoff_prompt, "handoff-save": cmd_handoff_save,
                     "handoff-start": cmd_handoff_start}

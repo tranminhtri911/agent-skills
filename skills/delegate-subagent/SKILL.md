@@ -2,7 +2,7 @@
 name: delegate-subagent
 description: "Use when a task needs to read a new document, source tree or reference beyond what this session already holds, or has independent long-running work (build, test suite, E2E run, log analysis) that can run beside the main thread. Keeps the main context small by delegating to subagents with their own context. Triggers (vi): subagent, tách agent, chạy song song, chạy nền, đọc tài liệu khác, tóm tắt tài liệu, tiết kiệm context, tràn context."
 metadata:
-  version: "1.0.31"
+  version: "1.0.32"
   suite: devskills
 ---
 
@@ -71,6 +71,7 @@ Ask a question; do not hand over your hypothesis to be confirmed, or it comes ba
 ## Take the result back (DLG-005)
 
 - A subagent's mistakes arrive in the same confident tone as its facts. Before editing code or telling the user, open the cited source for the one or two facts the next step depends on.
+- A subagent that changed files is reviewed by its diff only, with review-code: the `SUBAGENT DIFF:` line the skill gate adds when it finishes names the files and the `git diff` to run. Do not re-read its whole report or the files it did not change.
 - Keep only the conclusion and its sources in the main thread. The user does not see the subagent's report: relay what matters in your own words.
 - Contradictions, `unknown` on a point that matters, or a missing source: check it in the main thread or send one narrower question.
 - In the final report, name what was delegated and which of its facts you verified.
