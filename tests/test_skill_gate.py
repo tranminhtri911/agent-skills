@@ -274,18 +274,22 @@ class HookEndToEndTest(unittest.TestCase):
                 handle.write(json.dumps({"type": "assistant", "message": {"content": [
                     {"type": "tool_use", "name": "Skill", "input": {"skill": skill}}]}}) + "\n")
 
-    def test_a_subagent_needs_only_the_skills_of_its_own_action(self):
+    def test_a_subagent_needs_the_skills_of_its_action_and_the_requests_safety_areas(self):
         # Measured: subagents loaded 4-18 skills (about 2k tokens each) because the gate asked them for the
         # main request's areas and dev-orchestrate, although the main thread had already routed the work.
-        self.hook("prompt", prompt="Sửa lỗi truy vấn xóa dữ liệu và thêm test")
+        # Of the main request a subagent keeps only the safety areas (1.0.34): a brief that forgets
+        # change-database still cannot edit a query without it.
+        self.hook("prompt", prompt="Sửa lỗi truy vấn xóa dữ liệu và thêm màn hình xác nhận")
+        started = self.hook("subagent", agent_id="a1")
+        self.assertIn("This request touches change-database", started["hookSpecificOutput"]["additionalContext"])
         self.load_in_subagent("a1")
         edit = {"file_path": "app/service.py", "new_string": "return []"}
         denied = self.hook("gate", agent_id="a1", tool_name="Edit", tool_input=edit)
         reason = denied["hookSpecificOutput"]["permissionDecisionReason"]
-        self.assertIn("write-maintainable-code, code-style", reason)
-        for routed_by_main in ("dev-orchestrate", "discover-codebase", "change-database"):
-            self.assertNotIn(routed_by_main, reason)
-        self.load_in_subagent("a1", "write-maintainable-code", "code-style")
+        self.assertIn("change-database, write-maintainable-code, code-style", reason)
+        for routed_by_main in ("dev-orchestrate", "discover-codebase", "implement-frontend", "verify-ui"):
+            self.assertNotIn(routed_by_main, reason, "process and UI skills come from the brief")
+        self.load_in_subagent("a1", "change-database", "write-maintainable-code", "code-style")
         self.assertIsNone(self.hook("gate", agent_id="a1", tool_name="Edit", tool_input=edit))
         tests = self.hook("gate", agent_id="a1", tool_name="Bash", tool_input={"command": "python -m pytest -q"})
         reason = tests["hookSpecificOutput"]["permissionDecisionReason"]

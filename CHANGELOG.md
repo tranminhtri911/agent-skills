@@ -2,6 +2,13 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.34 (2026-12-02)
+
+- A subagent's code edits also need the main request's safety skills (change-database, review-security, design-api, implement-backend, design-reliability):
+  - a brief that forgets change-database can no longer edit a query or ORM file without it;
+  - process and UI skills still come from the brief only, so a subagent stays at about 4 skill loads;
+  - the SubagentStart note names those skills so the subagent loads them up front.
+
 ## 1.0.33 (2026-12-02)
 
 Subagent token cost (measured since 2026-11-02: 126 subagents, 918M input tokens; sonnet 543M, session-model 339M).

@@ -923,8 +923,9 @@ def cmd_gate(p):
     ti = p.get("tool_input") or {}
     st = load_state(p.get("session_id") or "")
     in_subagent = bool(p.get("agent_id"))
-    # A subagent's domain skills come from its brief (DLG-003), not from the main request's routing.
-    task = () if in_subagent else st.get("request_required", [])
+    # A subagent's domain skills come from its brief (DLG-003); of the main request's routing it keeps only the
+    # safety areas, so a brief that forgets change-database still cannot edit a query without it.
+    task = subagent_safety_skills(st) if in_subagent else st.get("request_required", [])
     read_hint = ""
     if p.get("tool_name") in SHELL_TOOLS:
         command = ti.get("command") or ""
@@ -1241,7 +1242,20 @@ def cmd_skill(p):
              "(DLG-003). Load only the skills your brief's `Skills:` line names, or those the gate asks for." % skill)
 
 
+# Skills of the main request that a subagent's code edits still need: data, contracts, server logic, external effects
+# and security. Process and UI skills stay with the brief, which keeps a subagent to about 4 skill loads.
+SUBAGENT_SAFETY_AREAS = BUSINESS_AREAS
+
+
+def subagent_safety_skills(st):
+    """The main request's safety skills, in its routing order."""
+    return [skill for skill in st.get("request_required", []) if skill in SUBAGENT_SAFETY_AREAS]
+
+
 def cmd_subagent(p):
+    safety = subagent_safety_skills(load_state(p.get("session_id") or ""))
+    safety_note = (" This request touches %s: code edits are also blocked until they are loaded." % ", ".join(safety)
+                   if safety else "")
     emit({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": (
         "SKILL GATE: fresh subagents do not inherit loaded skill content. A read-only task (read, search, summarize) that "
         "edits nothing and runs no test, database or commit command needs none: keep your context for the task. "
@@ -1252,7 +1266,8 @@ def cmd_subagent(p):
         "Routing, planning and delegation stay with the main thread: never load dev-orchestrate or "
         "process skills such as brainstorming, writing-plans and delegate-subagent. "
         "Code lookup (CTX-005): with codegraph_* MCP tools or a .codegraph/ index, start with one codegraph_explore; "
-        "grep/Read only to confirm a detail or before editing exact lines. Report only skills you actually loaded.")}})
+        "grep/Read only to confirm a detail or before editing exact lines. Report only skills you actually loaded."
+        + safety_note)}})
 
 
 def cmd_compact(p):
