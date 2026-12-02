@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 import subprocess
 import unittest
@@ -23,6 +24,27 @@ def block(plan, block_id):
 class PlanValidationTest(unittest.TestCase):
     def test_example_is_valid(self):
         self.assertEqual(spec.validate_plan(PLAN, "demo42"), [])
+
+    def test_cyclic_dependencies_are_rejected(self):
+        for first_dependency in ("task01", "task02"):
+            with self.subTest(dependency=first_dependency):
+                plan = copy.deepcopy(PLAN)
+                plan["subtasks"][0]["depends_on"] = [first_dependency]
+                problems = "\n".join(spec.validate_plan(plan, "demo42"))
+                self.assertIn("subtasks.depends_on: cycle", problems)
+                self.assertIn("task01 ->", problems)
+
+    def test_subtask_scope_metadata_is_optional_and_validated_when_present(self):
+        plan = copy.deepcopy(PLAN)
+        plan["subtasks"][0].pop("risk")
+        plan["subtasks"][0].pop("files")
+        self.assertEqual(spec.validate_plan(plan, "demo42"), [])
+        plan["subtasks"][0].update(risk="R2", files=["src/pricing.py"])
+        self.assertEqual(spec.validate_plan(plan, "demo42"), [])
+        plan["subtasks"][0].update(risk="unknown", files=["../pricing.py", "/tmp/a", "src/*.py"])
+        problems = "\n".join(spec.validate_plan(plan, "demo42"))
+        self.assertIn("subtasks[0].risk", problems)
+        self.assertIn("subtasks[0].files", problems)
 
     def test_missing_block_bad_subtask_and_unknown_dependency(self):
         plan = copy.deepcopy(PLAN)
@@ -158,6 +180,113 @@ class SpecCommandTest(unittest.TestCase):
         plan_out = self.scratch / "again.json"
         run_cli("spec", "source", "--task", "demo42", "--out", str(plan_out), cwd=self.repo)
         self.assertEqual(json.loads(plan_out.read_text(encoding="utf-8")), PLAN)
+
+    def test_cycle_is_rejected_before_writing_html(self):
+        self.prepare()
+        plan = copy.deepcopy(PLAN)
+        plan["subtasks"][0]["depends_on"] = ["task02"]
+        self.plan_file.write_text(json.dumps(plan), encoding="utf-8")
+        result = run_cli("spec", "build", "--task", "demo42", "--plan", str(self.plan_file),
+                         "--checklist", str(self.checklist_file), cwd=self.repo)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("subtasks.depends_on: cycle", result.stderr)
+        self.assertFalse((self.task_dir / "plan.html").exists())
+
+    def test_build_rejects_completed_subtask_with_open_prerequisite(self):
+        self.prepare()
+        plan = copy.deepcopy(PLAN)
+        plan["subtasks"][1]["status"] = "done"
+        self.plan_file.write_text(json.dumps(plan), encoding="utf-8")
+        result = run_cli("spec", "build", "--task", "demo42", "--plan", str(self.plan_file),
+                         "--checklist", str(self.checklist_file), cwd=self.repo)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("task02 is done with open dependencies: task01", result.stderr)
+        self.assertFalse((self.task_dir / "plan.html").exists())
+        plan["subtasks"][0]["status"] = "done"
+        self.assertEqual(spec.validate_plan(plan, "demo42"), [])
+
+    def test_groups_rechecks_required_inputs_and_checklist(self):
+        self.prepare()
+        require = self.task_dir / "require.md"
+        original = require.read_text(encoding="utf-8")
+        require.write_text("# Demo\n\nNguồn:\n", encoding="utf-8")
+        code, report = self.build("--plan", str(self.plan_file), "--checklist", str(self.checklist_file))
+        self.assertEqual(code, 3, report)
+        self.assertTrue((self.task_dir / "plan.html").exists())
+        result = run_cli("spec", "groups", "--task", "demo42", cwd=self.repo)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("require.md has no requirement", result.stderr)
+
+        require.write_text(original, encoding="utf-8")
+        (self.task_dir / "checklist.html").unlink()
+        result = run_cli("spec", "groups", "--task", "demo42", cwd=self.repo)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("no checklist", result.stderr)
+
+    def test_groups_serialize_symlink_and_hard_link_aliases(self):
+        self.prepare()
+        plan = copy.deepcopy(PLAN)
+        real = write(self.repo, "src/memo.py", "value = 1\n")
+        try:
+            (self.repo / "alias").symlink_to(real.parent, target_is_directory=True)
+            os.link(real, self.repo / "linked.py")
+        except (OSError, NotImplementedError) as error:
+            self.skipTest(f"File aliases are unavailable: {error}")
+        for task, files in zip(plan["subtasks"], (["src/memo.py"], ["alias/memo.py"], ["linked.py"]), strict=True):
+            task.update(risk="R1", files=files, estimate_hours=4, depends_on=[])
+        self.plan_file.write_text(json.dumps(plan), encoding="utf-8")
+        code, report = self.build("--plan", str(self.plan_file), "--checklist", str(self.checklist_file))
+        self.assertEqual(code, 0, report)
+        result = run_cli("spec", "groups", "--task", "demo42", cwd=self.repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([[group["tasks"] for group in wave] for wave in json.loads(result.stdout)["waves"]],
+                         [[["task01"]], [["task02"]], [["task03"]]])
+
+    def test_groups_combine_related_tasks_and_serialize_conflicts_and_legacy_scope(self):
+        self.prepare()
+        plan = copy.deepcopy(PLAN)
+        first, second, third = plan["subtasks"]
+        first.update(risk="R0", files=["src/memo.py"])
+        second.update(risk="R1", files=["src/form.py"])
+        third.update(risk="R2", files=["tests/test_memo.py"])
+        extra_tasks = [
+            ("task04", "shared-file", "R0", ["src/MEMO.py"]),
+            ("task05", "unrelated", "R0", ["utils/dates.py"]),
+            ("task06", "legacy", None, None),
+        ]
+        for task_id, slug, risk, files in extra_tasks:
+            task = {"id": task_id, "slug": slug, "title": first["title"], "estimate_hours": 4}
+            if risk:
+                task.update(risk=risk, files=files)
+            plan["subtasks"].append(task)
+            write(self.task_dir, f"sub_tasks/{spec.subtask_file_name(task)}", SUBTASK)
+        self.plan_file.write_text(json.dumps(plan), encoding="utf-8")
+        code, report = self.build("--plan", str(self.plan_file), "--checklist", str(self.checklist_file))
+        self.assertEqual(code, 0, report)
+        result = run_cli("spec", "groups", "--task", "demo42", "--decisions", "decisions.md", cwd=self.repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        preview = json.loads(result.stdout)
+        waves = preview["waves"]
+        self.assertEqual([[group["tasks"] for group in wave] for wave in waves], [
+            [["task01", "task02"], ["task05"]],
+            [["task03"], ["task04"]],
+            [["task06"]],
+        ])
+        first_brief = waves[0][0]
+        self.assertEqual(first_brief["model"], "sonnet")
+        self.assertEqual(first_brief["hours"], 5)
+        self.assertEqual(first_brief["decisions_file"], str(self.repo / "decisions.md"))
+        self.assertIn("Verify", first_brief["verify"])
+        self.assertIn("task01", first_brief["verify_steps"])
+        self.assertTrue(first_brief["verify_steps"]["task01"]["text"])
+        self.assertEqual(waves[1][0]["model"], "main")
+        self.assertEqual(waves[2][0]["runner"], "main")
+        self.assertTrue(waves[2][0]["needs_scope_review"])
+        result = run_cli("spec", "groups", "--task", "demo42", "--main-only", cwd=self.repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        preview = json.loads(result.stdout)
+        self.assertEqual(len(preview["waves"]), 1)
+        self.assertEqual(preview["waves"][0][0]["runner"], "main")
 
     def test_plan_is_full_width_with_foldable_menu_groups_and_valid_scripts(self):
         self.prepare()

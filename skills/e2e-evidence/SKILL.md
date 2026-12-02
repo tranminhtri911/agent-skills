@@ -2,7 +2,7 @@
 name: e2e-evidence
 description: "Use when executing or reporting checklist-based E2E or manual tests with per-step evidence and OK/NG results. Triggers (vi): chạy E2E, tạo checklist test, test theo checklist, chụp từng bước, báo cáo OK/NG."
 metadata:
-  version: "1.0.23"
+  version: "1.0.24"
   suite: devskills
 ---
 
@@ -42,24 +42,16 @@ Load each with the Skill tool before working on that part; dev-orchestrate route
 1. **Task and root.** Task id from the prompt, else the branch (`fix/no63_5` → `no63_5`). `DS evidence init --task <task>` creates `<root>/<task>/` and adds the evidence root to `.gitignore` (screenshots can show personal data; evidence is never committed).
 2. **Checklist (E2E-002).** If `<task>/checklist.json` exists, use it; if the task has a spec (`specs/<task>/checklist.html`, task-spec), take its cases: `DS spec source --task <task> --part checklist --out <root>/<task>/checklist.json`. Otherwise build every case for the task — from the prompt, the branch diff against its base, the ticket/spec documents, existing tests and any older checklist of the task (convert it; keep the original). Each case: id with the task prefix (`<task>-TC01`), title, purpose, preconditions, concrete test data, numbered steps with action, data and exact expected results (screen text, amounts computed by hand), all in Vietnamese, English and Japanese, and its labels: `screens` (with `screen` on each step), `kind` and `tags` (E2E-012). Coverage, schema and how to derive cases: [checklist-format.md](references/checklist-format.md). Then `DS evidence checklist --task <task>`: it validates, writes `checklist.html` (left menu, language switch, filters, collapsible cases with checkboxes, pages with totals) and creates the case folders. Fix its `EVIDENCE-CASE-NO-SCREEN` and `EVIDENCE-TEXT-LONG` findings. When the user only asked for the checklist, stop here and show it.
 3. **Environment (E2E-003).** Classify the target before the first click (OPS-014). Prefer a local, disposable environment with synthetic data. Staging, production-like, shared servers and any app whose database or calendar/email/payment integrations are real need the user's explicit approval for the exact cases, data they create or change and cleanup (OPS-013 dialog); production never. A container on this machine can still be the shared server: check what its database and domain serve. Logins come from the user or test fixtures, never from reading `.env` or credential files. [run-and-capture.md](references/run-and-capture.md).
-4. **Run and capture (E2E-004).** Run the project's E2E suite when it exists (through test-safely), otherwise drive the browser step by step, or take the user's screenshots for a manual run. Save at least one screenshot per step that has an expected result, straight into the case folder, named `stepNN[a-z]_<what-is-shown>.png`; preconditions are `step00[a-z]_...`, extra proof is `extra_...`, one screenshot proving two steps is `step02-03_...`. Keep the value being checked inside the frame. Capture at device scale 2 (`deviceScaleFactor: 2`, a 1440×900 viewport gives 2880 px), or the text is blurred on a Retina screen. Capture the screen first without frames into `<case>/raw/<the step image's name>`: the raw original is never drawn on. Then mark the value with red frames and capture the step image: [assets/highlight.js](assets/highlight.js) draws a dashed frame around the area, a frame around the title (label) and a filled frame with a numbered tag (`1  合計 = 3,300円`) around each value the expected result names, then clears them. Every image also gets an area caption saying what the step checks. Captions and tags are written in the system's language (`system_language`: a Japanese product → Japanese, an English one → English); on a developer's screenshots the Vietnamese follows in brackets (`合計 = 3,300円 (Tổng tiền)`), on the screenshots of an automated run it does not. A screenshot a developer took is framed with `DS evidence frame`, which moves the original to `<case>/raw/<step name>` and saves the framed image under its step name. A tester's screenshots are their evidence: never moved, renamed or drawn on — the summary maps them to steps by file name. [run-and-capture.md](references/run-and-capture.md#4-frame-what-the-step-checks). While the cases run, report progress as below (E2E-011).
-5. **Verify each screenshot (E2E-005).** Run `DS evidence prepare --image <step image>` and open only the image it writes to `<case>/ai/`: the whole framed screen, never cut, at 1280 px (readable text at about 1,370 tokens; never open the full step image or `raw/`). Check that its frames sit on the values the step names (retake if a frame is missing, misplaced or hides the value), and compare what it shows with the expected result of its step: exact text, every amount (recompute independently), state and URL. Rename images that do not match their step yet. Record a step as passed only from a screenshot you looked at; no screenshot means no evidence, never a pass. A screen that differs from the expected result is NG even when the app did not error.
-6. **Summary per case (E2E-006).** Write `summary_<case-id>.md`: front matter (`case`, `result`, `reason` for anything not OK, `steps_passed`, `steps_total`, `environment`, `tested_at`, `tester`), a `## Steps` table with exactly the columns `Step | Checklist action | Image | What the image shows | Result` (one row per step, the step number in the first column — the report reads it), then `## Cross-check`, `## Notes` and `## Conclusion`, each written as a list, one fact per item (E2E-013). In the step table, separate the screen values of one cell with ` / `. Template and result rules: [verify-and-summarize.md](references/verify-and-summarize.md).
-7. **Report (E2E-007).** `DS evidence report --task <task>` writes the task's only report, `<task>/report.html`, as one self-contained file: the screenshots are embedded in it, resized by the command (E2E-014). Its content: verdict and counts, a table of every case grouped NG → BLOCKED → PARTIAL → NOT RUN → OK with its reason and links to its block, folder and summary, then per case its checklist steps, each with the ticked/unticked result, expected and observed values and its own screenshots. Folders that are not cases of the checklist are listed separately and not counted. Gate: any NG fails; NOT_RUN/BLOCKED or a missing summary blocks; PARTIAL warns; all OK passes. Fix naming and missing-image findings before handing over. Keep `checklist.json` inside the task folder, also when copying or moving a run.
+4. **Run and capture (E2E-004).** Run the suite or drive the steps manually. Preserve raw images and frame each expected result with [the highlight asset](assets/highlight.js). [Capture and frame](references/step-evidence.md#capture).
+5. **Verify each screenshot (E2E-005).** Use `DS evidence prepare` and compare the prepared image with every expected value. [Verify step evidence](references/step-evidence.md#verify).
+6. **Write the case summary (E2E-006).** Record each step and its evidence in `summary_<case-id>.md`. [Summary fields and table](references/step-evidence.md#summarize).
+7. **Build the report (E2E-007).** Run `DS evidence report --task <task>`. [Report contents and gate](references/step-evidence.md#report).
 8. **Tell the user** the verdict per case (OK/NG/PARTIAL/BLOCKED) with the reason, the NG details (expected vs observed, screenshot), what was not run and why, data created or changed on any shared environment, and the report path.
 
 ## Progress while the run goes (E2E-011)
 
-The user sees how far the run has got while it runs, not only at the end.
-
-- **The runner logs each event at once** in `<task>/progress.md`, one appended line per event, never batched: a case starts, a step is judged (after its screenshot was checked, E2E-005), a case summary is written, the run stops (login missing, app down, waiting for approval). Lines: `- HH:MM | <case-id> | step NN/MM | PASS|NG|NO_EVIDENCE | <screen values; NG: expected X / screen Y>`, `- HH:MM | <case-id> | result OK|NG|PARTIAL|BLOCKED | <reason>`, `- HH:MM | <case-id> | stopped | <what is needed>`.
-- **`DS evidence progress --task <task> [--wait 90]`** prints the snapshot from the folder: cases done per result, the case running with how many steps have screenshots, the last progress.md lines. `--wait` first blocks until the run adds or changes a file (at most the given seconds). It is not a verdict; `DS evidence report` is.
-- **Who tells the user:**
-  - The main thread runs the cases → after each case, and at once on NG or a stop, it prints one progress line.
-  - The background runner or host can deliver intermediate progress → have the runner or host send each case result, NG and stop directly.
-  - A background runner cannot relay progress, but another background agent can send updates → launch one read-only **Haiku tracker** at effort `low` with the [relay brief](references/run-and-capture.md#6-track-progress-with-a-small-model).
-  - The host cannot send messages from a background subagent → the main thread runs `DS evidence progress --task <task>` at each notification and whenever the user asks.
-- **A progress line** is `E2E <task> · <done>/<total> done · OK n · NG n · now <case-id> step NN/MM`; an NG adds `NG <case-id> step NN: expected <value> / screen <value>`; a stop adds what is needed from the user.
+- Append each case, judged step and stop to `progress.md` as it happens.
+- Send case results, NG and stops directly when possible. Use the [progress format and relay fallback](references/run-progress.md).
 
 ## Batches of cases in separate sessions (E2E-016)
 
@@ -142,28 +134,4 @@ Do not open images to re-encode them, do not hand-write HTML, and do not read a 
 
 Learned from a real run (folder names, screenshot names, summary wording): [worked-example.md](references/worked-example.md).
 
-## Common mistakes
-
-| Mistake | Fix |
-| --- | --- |
-| "PASS" because the save button worked | Open the saved record and compare the values with the expected result |
-| Screenshot cuts off the line being checked | Scroll or capture the element; take `step02b` |
-| Frames drawn on the page and only the framed image saved: the original screen is lost | Capture `raw/stepNN_….png` first, then frame and capture `stepNN_….png` (E2E-004) |
-| A full screen with nothing marked: the reader has to hunt for the value | Red frames on the area, title and value before capturing (E2E-004) |
-| `Screenshot 2026-11-18 at 16.37.12.png` in the folder | Rename to `stepNN_<what-is-shown>.png` after checking which step it proves |
-| Testing on staging without asking because it is "only a test" | Approval for the cases and the data they change (E2E-003) |
-| Checklist in one language only | vi / en / ja for every title, step and expected result |
-| Report hand-written in HTML | `DS evidence report` |
-| Cases without screens: the report cannot be filtered by screen | `screens` per case, `screen` per step (E2E-012) |
-| `Notes: memo ok, detail ok, PDF shows 2,200 instead of 3,300 so NG; rerun later` | `- [x] memo` / `- [x] detail` / `> **NG** PDF: expected 3,300円 / screen 2,200円` (E2E-013) |
-| Report linking `step03.png`: broken when the folder is sent | `DS evidence report` embeds every screenshot (E2E-014) |
-| Opening screenshots to shrink or base64 them with the model | `DS evidence report` does it (lossless, wider than 2880 px scaled down) (E2E-015) |
-| Frames written in Vietnamese on a Japanese system (`Tổng tiền = 3,300円`) | The system's language: `合計 = 3,300円`; a developer's screenshot adds `(Tổng tiền)`. Call `e2eHighlight(targets, { language })` and redraw on any `languageWarning` (E2E-004) |
-| vi/en texts that translate the product's terms (`giá cả ngày`, `all-day price`) | Keep the original term: vi `終日料金 (giá cả ngày)` at its first use, en `終日料金` (E2E-013) |
-| A Playwright script written to frame each developer screenshot | `DS evidence frame --image … --output stepNN_….png --targets targets.json` (E2E-015) |
-| A tester's `Screenshot ….png` renamed or framed by the agent | Leave the tester's files as they are; the summary's `Image` column names them (E2E-004) |
-| 40-minute background run, the user hears nothing until it ends | Runner appends to `progress.md` and sends updates directly when supported (E2E-011) |
-| Runner cannot deliver updates directly | Use one Haiku tracker at low effort to relay `DS evidence progress` only when background messages are supported |
-| 25 cases in one runner until its context is full of screenshots | Batches of 5–8 cases, one runner each, one after another (E2E-016) |
-| Two batches at once against the same app and database | One after another; parallel only with an isolated stack per batch (E2E-016) |
-| The user cannot tell which model or effort judged a batch | `▶ Session E2E … · model … · effort …` before each launch (E2E-016) |
+See [common mistakes](references/common-mistakes.md) when diagnosing evidence or report findings.

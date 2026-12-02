@@ -2,7 +2,7 @@
 name: task-spec
 description: "Use when producing a written ticket spec or task plan with plan.html, subtasks and a test checklist. Triggers (vi): viết spec, lên plan cho ticket, chia task, estimate task, require.md, plan.html."
 metadata:
-  version: "1.0.23"
+  version: "1.0.24"
   suite: devskills
 ---
 
@@ -41,7 +41,7 @@ No JSON file stays in the folder. Write the plan and checklist JSON in a scratch
 3. **Write the plan (SPEC-003)** in vi/en/ja like the checklist: every title, body, summary item, sub task title and diagram label is `{vi, en, ja}`; code, paths, numbers and on-screen terms stay plain strings; inside every translation the product's terms stay in the system's language, vi adding the Vietnamese in brackets at the first use (`終日料金 (giá cả ngày)`). `DS spec build` reports Vietnamese-only texts (`SPEC-LANG`): the English and Japanese pages would show Vietnamese. The translation is part of the plan and runs on the session's own model like the rest (SPEC-012). All standard blocks: overview, current_flow, target_flow, changes, impact, verify, test, risks, confirm, estimate, deploy (`not_applicable` with the reason when one does not apply). Format, block contents and diagram schema: [plan-format.md](references/plan-format.md).
 4. **Diagrams (SPEC-008).** current_flow and target_flow each carry a diagram `{nodes, edges}`: every step, decision, data store and external system on the path, in order; the target diagram marks nodes `new`, `changed` or `removed`. Add diagrams wherever a branch or a sequence is easier to see than to read.
 5. **Small, explicit items (SPEC-009).** One item per point; one fact per line; lists and tables instead of paragraphs; child items (`items`) for detail. `DS spec build` fails on a line over 200 characters or a table cell over 140, and warns on an item over 18 lines and on any paragraph (`SPEC-PROSE`: over 100 characters or two sentences; the summary included).
-6. **Sub tasks (SPEC-004).** One behaviour that can be done, reviewed and tested alone, across the layers it needs (about 2–6 h; split only above 8 h or when risk differs), ordered by `depends_on`, `status: done` for work already on the branch. Each `sub_tasks/taskNN_<slug>.md` has `## Overview`, `## Implementation`, `## Unit test`, `## E2E test`, `## Verify` (and Files, Done criteria), written as short lists. Template: [subtasks.md](references/subtasks.md).
+6. **Sub tasks (SPEC-004).** One verifiable behaviour across the layers it needs, about 2–6 h. Record `depends_on`, `risk` and concrete write targets in `files`. Mark work already on the branch `done`. Use [the subtask template](references/subtasks.md) for implementation, tests and verification.
 7. **Checklist (SPEC-005).** Every case the change needs (main path, each rule branch, switching back and forth, create and edit, untouched data, every output, errors), concrete data and exact expected results in vi/en/ja: the e2e-evidence checklist schema, ids `<task>-TC01`. Reuse an existing checklist of the task as it is when one exists.
 8. **Build (SPEC-006).** `DS spec build --task <task> --plan <scratch>/plan.json --checklist <scratch>/checklist.json` validates everything and writes `plan.html` and `checklist.html`. Fix every finding and build again until the gate passes. Later edits: `DS spec source … --out <scratch>/plan.json`, edit, build again.
 9. **Report to the user:** the plan path, open questions (they block the decisions they name), total and remaining estimate, assumptions to confirm, and what you could not verify in the code. Do not implement unless the user asks; when asked, implement as SPEC-011 says.
@@ -67,37 +67,9 @@ DLG-002's smaller models apply again once the plan is done: implementing sub tas
 
 ## Implement from the plan (SPEC-011)
 
-Count the open sub tasks (status not `done`) and add up their estimates, then pick where they run:
-
-| Open work | Runs in |
-| --- | --- |
-| 4 or more open sub tasks, or more than 8 h in total, and the host has subagents | one fresh subagent per session group (below, delegate-subagent) |
-| Fewer, or no subagent tool | the main thread, one sub task after another, as usual |
-
-**Session groups.** A session start-up (skills, task files, code) costs about the same for a 0.5 h sub task as for a 4 h one, so small sub tasks share a session:
-
-- Group sub tasks that follow each other in `depends_on` order and sit in the same layer or share Files, about 4–8 h per group.
-- A sub task of R2/R3 or of 4 h or more runs in its own session.
-- Name the session by its range: `task03-05_<slug>`.
-
-**Order.** Follow `depends_on`. Groups run one after another; up to 3 at the same time only when none depends on another and their Files lists share no file (one writer per file, DLG-004).
-
-**Model per session**, from the highest risk of its sub tasks (dev-orchestrate R0–R3), never above the session's own model:
-
-- R0, mechanical (constants, renames, boilerplate the task file spells out) → haiku, effort high.
-- R1, local logic with its unit tests → sonnet.
-- R2/R3 (DB, API contract, auth, money, batch, external calls) → the main model (a subagent with no `model` override), or the main thread itself.
-- An incomplete result is escalated once (DLG-002): haiku → sonnet → finished in the main thread. Only the unfinished sub tasks of the group go up; finished ones keep their result after review.
-
-**Announce each session** in the chat before launching it, one line: `▶ Session task03-05_<slug> · model sonnet · effort default · R1 local logic · 3 sub tasks 6 h`. A line `✔ Session task03-05_<slug> · model sonnet · effort default · <result>` follows when it returns, and the final report lists every session with its model and effort.
-
-**Brief** (DLG-003): the paths of its `sub_tasks/taskNN_<slug>.md` files in order, the plan blocks it needs (Changes, Impact), the skills to load for its area, and **Decisions so far**: the decisions and deviations of earlier sessions, one per line. Inside the session each sub task passes its `## Verify` and unit tests before the next one starts. Return per sub task: changed files, tests run with command and result, deviations from the task file, open questions.
-
-**Between sessions**, review depth follows the session's risk so the main context stays small:
-
-- R0/R1: `git diff --stat`, the returned results, and the sub tasks' `## Verify` and unit tests run again by the main thread; open the full diff only when something does not match.
-- R2/R3: the full diff, then `## Verify` and the unit tests.
-- Then add new decisions to the list for the next briefs, set `status: done` in the plan source and rebuild (`DS spec build`). A failure is fixed before the next session starts.
+- Preview open work and runner briefs with `DS spec groups --task <task>`.
+- Read [implement-from-plan.md](references/implement-from-plan.md) for grouping, model selection and handoffs before starting implementation.
+- Use `--main-only` when the host has no subagent tool.
 
 ## Rules (SPEC-001…SPEC-012)
 

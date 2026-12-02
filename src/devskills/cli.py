@@ -439,12 +439,17 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
                                    help="first wait until the run adds or changes a file, at most SECONDS (max 600)")
     evidence_progress.set_defaults(handler="devskills.evidence:cmd_progress")
 
-    spec = commands.add_parser("spec", help="task specs from require.md: init, build (plan.html, sub_tasks, checklist.html), source")
+    spec = commands.add_parser("spec", help="task specs from require.md: init, build, source, groups")
     spec_actions = spec.add_subparsers(dest="spec_action", required=True, metavar="ACTION")
     spec_init = spec_actions.add_parser("init", help="create <specs>/<task>/ with a require.md template and sub_tasks/")
     spec_build = spec_actions.add_parser(
         "build", help="validate the plan, sub task files and checklist; write plan.html and checklist.html (data embedded)")
     spec_source = spec_actions.add_parser("source", help="print the plan or checklist JSON embedded in the task's page")
+    spec_groups = spec_actions.add_parser("groups", help="preview session groups and runner briefs from a built plan")
+    spec_groups.add_argument("--decisions", metavar="FILE", help="shared decisions file to reference in each brief")
+    spec_groups.add_argument("--main-only", action="store_true", help="keep all open sub tasks in the main thread")
+    spec_groups.add_argument("--repo", help="repository root (default: git top-level of the current directory)")
+    spec_groups.set_defaults(handler="devskills.spec_groups:cmd_groups")
     spec_build.add_argument("--plan", metavar="FILE", help="plan JSON written outside the task folder (default: the data in plan.html)")
     spec_build.add_argument("--checklist", metavar="FILE",
                             help="checklist JSON, e2e-evidence schema (default: the data in checklist.html)")
@@ -452,7 +457,7 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
     spec_source.add_argument("--out", metavar="FILE", help="write the JSON to FILE instead of printing it")
     spec_source.add_argument("--repo", help="repository root (default: git top-level of the current directory)")
     spec_source.set_defaults(handler="devskills.spec:cmd_source")
-    for action_parser in (spec_init, spec_build, spec_source):
+    for action_parser in (spec_init, spec_build, spec_source, spec_groups):
         action_parser.add_argument("--root", metavar="DIR",
                                    help="specs root (default: .devskills.toml [spec].root, an existing specs/ or docs/specs/, "
                                         "else specs/)")

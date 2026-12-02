@@ -531,7 +531,9 @@
         "en": "buildMemo writes the 終日料金 line",
         "ja": "buildMemo が終日料金の行を記載する"
       },
-      "estimate_hours": 3
+      "estimate_hours": 3,
+      "risk": "R1",
+      "files": ["resources/js/utils/buildMemo.ts", "resources/js/utils/buildMemo.test.ts"]
     },
     {
       "id": "task02",
@@ -542,6 +544,8 @@
         "ja": "Create / Edit が estimate を buildMemo に渡す"
       },
       "estimate_hours": 2,
+      "risk": "R1",
+      "files": ["resources/js/components/BookingForm.tsx"],
       "depends_on": [
         "task01"
       ]
@@ -555,6 +559,8 @@
         "ja": "ユニットテストとE2Eチェックリストの実行"
       },
       "estimate_hours": 3,
+      "risk": "R0",
+      "files": ["resources/js/utils/buildMemo.test.ts"],
       "depends_on": [
         "task01",
         "task02"

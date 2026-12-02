@@ -61,6 +61,29 @@ class PromptRoutingTest(unittest.TestCase):
         for prompt in ("vì sao claude dùng ít skills vậy", "ok bỏ đi", "cùng 1 session thì ko cần đúng ko"):
             self.assertEqual(needs(prompt), [], prompt)
 
+    def test_token_audit_has_no_build_or_auth_requirements(self):
+        for prompt in (
+            "check lai source xem có skills nào gây ngốn token ko? và xem có thể tối ưu lại đc nữa ko",
+            "kiểm tra source xem có thể tối ưu token không",
+        ):
+            self.assertEqual(needs(prompt), [])
+            self.assertFalse(skill_gate.route_prompt(prompt)["work"])
+        self.assertIn("review-security", needs("kiểm tra giảm ngốn token, rồi thêm API đăng nhập bằng token"))
+
+    def test_conditional_fix_after_an_audit_is_implementation_work(self):
+        read_only = "Kiểm tra xem validate dependency có bị lọt không"
+        self.assertFalse(skill_gate.route_prompt(read_only)["work"])
+        for suffix in (", nếu có thì sửa luôn giúp tôi.", ", nếu phát hiện lỗi thì sửa.", ", viết test và sửa."):
+            with self.subTest(suffix=suffix):
+                prompt = read_only + suffix
+                self.assertTrue(skill_gate.route_prompt(prompt)["build"])
+                self.assertIn("write-maintainable-code", needs(prompt))
+
+    def test_markdown_typo_only_needs_the_router(self):
+        self.assertEqual(needs("sửa typo trong README.md"), ["dev-orchestrate"])
+        self.assertIn("write-maintainable-code", needs("sửa typo trong app.py"))
+        self.assertIn("design-api", needs("sửa typo trong README.md rồi thêm API"))
+
     PASTED_CHECKLIST = (
         '<pasted_content id="b419">\nChecklist: sửa chính sách Foreign Key trong database, bổ sung sandbox '
         'bảo mật, viết test cho Terraform, React, thanh toán; hãy kiểm tra lỗi sai trước khi thay đổi.\n'
@@ -307,29 +330,61 @@ class HookEndToEndTest(unittest.TestCase):
 
     def test_a_large_context_gets_one_compact_hint_per_step(self):
         self.context_of("vì sao vậy")
-        self.call(450_000)
-        self.assertNotIn("/compact", self.context_of("còn gì nữa"), "no hint below 600k")
-        self.call(650_000)
+        self.call(499_999)
+        self.assertNotIn("/compact", self.context_of("còn gì nữa"))
+        self.call(500_000)
         hint = self.context_of("còn gì nữa")
         self.assertIn("/compact", hint)
         self.assertIn("/clear", hint)
-        self.assertIn("650k", hint)
-        self.call(700_000)
-        self.assertNotIn("/compact", self.context_of("tiếp"), "once per 600k step")
-        self.call(1_250_000)
+        self.assertIn("500k", hint)
+        self.call(999_999)
+        self.assertNotIn("/compact", self.context_of("tiếp"))
+        self.call(1_000_000)
         self.assertIn("/compact", self.context_of("tiếp"))
 
     def test_compaction_resets_the_compact_hint(self):
-        self.call(650_000)
+        self.call(500_000)
         self.assertIn("/compact", self.context_of("tiếp"))
         self.hook("compact", source="compact")
-        self.call(620_000)
+        self.call(500_000)
         self.assertIn("/compact", self.context_of("tiếp"))
 
     def test_a_question_never_blocks(self):
         self.enable_superpowers(True)
         self.hook("prompt", prompt="vì sao claude dùng ít skills vậy")
         self.say("Because ...")
+        self.assertIsNone(self.hook("stop"))
+
+    def test_build_prompt_defers_test_and_review_to_their_phase(self):
+        self.enable_superpowers(False)
+        context = self.context_of("đổi tên một biến nội bộ")
+        before, after = context.split("Load at test or verification time:")
+        self.assertIn("code-style", before)
+        self.assertNotIn("test-safely", before)
+        self.assertIn("Load test-safely if you run tests", after)
+        self.assertIn("review-code", after)
+        business_context = self.context_of("thêm API đăng nhập bằng token")
+        before_verification = business_context.split("Load at test or verification time:")[0]
+        self.assertIn("review-security", before_verification)
+        self.assertIn("test-safely", before_verification)
+
+    def test_routine_edit_finishes_without_loading_optional_test_skill(self):
+        self.enable_superpowers(False)
+        self.hook("prompt", prompt="đổi tên một biến nội bộ")
+        self.load(*BASE, "review-code")
+        self.say("Đã đổi tên và kiểm tra diff.")
+        self.assertIsNone(self.hook("stop"))
+        command = {"tool_name": "Bash", "tool_input": {"command": "python3 -m unittest"}}
+        reason = self.hook("gate", **command)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("test-safely", reason)
+        self.hook("prompt", prompt="viết unit test cho hàm format ngày")
+        self.assertIn("test-safely", self.hook("stop")["reason"])
+
+    def test_a_new_audit_clears_previous_unrelated_work_on_follow_up(self):
+        self.hook("prompt", prompt="thêm API đăng nhập bằng token")
+        self.hook("prompt", prompt="kiểm tra source xem có thể tối ưu token không")
+        self.hook("prompt", prompt="ok làm đi")
+        self.say("Done.")
         self.assertIsNone(self.hook("stop"))
 
     def test_maintenance_can_edit_and_finish_without_code_documentation(self):

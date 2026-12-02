@@ -6,6 +6,7 @@
 - Split along the flow and the layers: data (migration, model, query) → domain logic (calculation, rule, state transition) → API/controller → screen → outputs (PDF, CSV, mail, calendar) → jobs → tests and evidence.
 - Keep shared groundwork first (types, constants, helpers), then each behaviour, then integration, then E2E and evidence.
 - Each sub task names what it depends on (`depends_on`); no cycles.
+- Record `risk` and concrete repository-relative `files` in the plan data for grouping. Include shared files every affected sub task may edit.
 - A sub task never mixes a refactor with a behaviour change (CODE-009).
 - Work already on the branch keeps its sub task with `"status": "done"` in the plan and "Đã triển khai trong <commit>" in its Overview; the estimate page shows total and remaining hours.
 - Write each section as short lists: one fact per line (lines over 200 characters fail the build).

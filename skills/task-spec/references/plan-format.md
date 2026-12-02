@@ -12,7 +12,11 @@ Write the plan as JSON in a scratch file (not in the task folder) and render it 
 | `summary` | | List of short items under the title (one short text is allowed) |
 | `source` | | `{ticket, branch, base}` |
 | `blocks[]` | yes | `{id, title?, items[]}` or `{id, not_applicable: "<reason>"}`; standard ids below; extra blocks with their own id and `title` go after them |
-| `subtasks[]` | yes | `{id: "task01", slug, title, estimate_hours, depends_on?: [...], status?: "todo" \| "done"}`; file `sub_tasks/<id>_<slug>.md` |
+| `subtasks[]` | yes | `{id: "task01", slug, title, estimate_hours, depends_on?, status?, risk?, files?}`; file `sub_tasks/<id>_<slug>.md` |
+
+- `depends_on` lists other task IDs and must be acyclic. `status` is `todo` or `done`.
+- `risk` is `R0`, `R1`, `R2` or `R3`. `files` lists concrete repo-relative write targets, e.g. `["src/pricing.py"]`.
+- Supply both for new plans. Older plans can omit them. `spec groups` keeps missing or empty metadata in the main thread for scope review.
 
 A *text* is `{"vi", "en", "ja"}`, or a plain string only for what reads the same in every language (code, a path, a number, an on-screen term such as 案件登録). Inside a translated text the product's terms (screens, fields, buttons, business concepts such as 終日料金, 備品, 案件詳細) stay in the system's language: vi adds the Vietnamese in brackets at the first use (`終日料金 (giá cả ngày)`), en and ja keep the term alone — the reader compares them with the screens. `plan.html` has a vi/en/ja switch, so a Vietnamese-only string shows Vietnamese on the English and Japanese pages: `DS spec build` lists them (`SPEC-LANG`). Diagram node and edge labels follow the same rule. `TODO` anywhere fails validation.
 

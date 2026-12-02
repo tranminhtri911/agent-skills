@@ -15,8 +15,11 @@ data so `spec source` can print it again for the next edit.
 from __future__ import annotations
 
 import argparse
+import heapq
 import json
+import math
 import re
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +70,7 @@ PLAN_SOURCE_ID = "plan-source"
 CHECKLIST_SOURCE_ID = "checklist-source"
 ROOT_CANDIDATES = ("specs", "docs/specs", "spec")
 SUBTASK_ID_PATTERN = re.compile(r"^task\d{2,3}$")
+SUBTASK_RISKS = ("R0", "R1", "R2", "R3")
 # Pages of plan.html in this order; "subtasks" is built from plan subtasks, the others are written blocks.
 BLOCK_ORDER = ("overview", "current_flow", "target_flow", "changes", "impact", "subtasks", "verify", "test",
                "risks", "confirm", "estimate", "deploy")
@@ -78,6 +82,7 @@ MAX_NESTING = 3
 MAX_PROSE_LINE = 200
 MAX_TABLE_CELL = 140
 MAX_ITEM_LINES = 18
+SPEC_GATE_SEVERITY = "high"
 # Headings every sub task file needs (English or Vietnamese), matched case-insensitively at `## ` level.
 SUBTASK_SECTIONS = {
     "overview": ("overview", "tổng quan"),
@@ -225,6 +230,7 @@ def _validate_subtasks(subtasks: Any, problems: list[str]) -> None:
     if not isinstance(subtasks, list) or not subtasks:
         problems.append("subtasks: at least one {id, slug, title, estimate_hours} required")
         return
+    first_problem = len(problems)
     ids = [item.get("id") for item in subtasks if isinstance(item, dict)]
     for index, subtask in enumerate(subtasks):
         where = f"subtasks[{index}]"
@@ -239,13 +245,55 @@ def _validate_subtasks(subtasks: Any, problems: list[str]) -> None:
             problems.append(f"{where}.slug: lowercase a-z, 0-9, '-'")
         _text_value(subtask.get("title"), f"{where}.title", problems)
         hours = subtask.get("estimate_hours")
-        if isinstance(hours, bool) or not isinstance(hours, (int, float)) or hours <= 0:
+        if (isinstance(hours, bool) or not isinstance(hours, (int, float)) or hours <= 0
+                or (isinstance(hours, float) and not math.isfinite(hours))):
             problems.append(f"{where}.estimate_hours: positive number of hours")
         depends = subtask.get("depends_on", [])
         if not isinstance(depends, list) or any(dependency not in ids for dependency in depends):
             problems.append(f"{where}.depends_on: ids of other sub tasks")
         if subtask.get("status", "todo") not in ("todo", "done"):
             problems.append(f"{where}.status: todo or done")
+        if "risk" in subtask and subtask["risk"] not in SUBTASK_RISKS:
+            problems.append(f"{where}.risk: R0, R1, R2 or R3")
+        if "files" in subtask:
+            files = subtask["files"]
+            if not isinstance(files, list) or any(not _is_repo_file(path) for path in files):
+                problems.append(f"{where}.files: list of concrete repository-relative file paths")
+    if len(problems) == first_problem:
+        try:
+            _subtask_order(subtasks)
+        except CycleError as error:
+            problems.append("subtasks.depends_on: cycle " + " -> ".join(error.args[1]))
+        done = {subtask["id"] for subtask in subtasks if subtask.get("status") == "done"}
+        for subtask in subtasks:
+            if subtask["id"] in done:
+                open_prerequisites = set(subtask.get("depends_on", [])) - done
+                if open_prerequisites:
+                    problems.append(f"{subtask['id']} is done with open dependencies: {', '.join(sorted(open_prerequisites))}")
+
+
+def _is_repo_file(path: Any) -> bool:
+    """Accept portable, literal, repository-relative file paths."""
+    return (isinstance(path, str) and not any(char in path for char in '\\:*?"<>|\r\n\t')
+            and all(part.strip() and part not in (".", "..") for part in path.split("/")))
+
+
+def _subtask_order(subtasks: list[dict[str, Any]]) -> tuple[str, ...]:
+    """Sort dependencies first and preserve plan order as the tie breaker."""
+    graph = {task["id"]: task.get("depends_on", []) for task in subtasks}
+    positions = {key: index for index, key in enumerate(graph)}
+    sorter = TopologicalSorter(graph)
+    sorter.prepare()
+    ready = [(positions[key], key) for key in sorter.get_ready()]
+    heapq.heapify(ready)
+    ordered = []
+    while ready:
+        _, key = heapq.heappop(ready)
+        ordered.append(key)
+        sorter.done(key)
+        for newly_ready in sorter.get_ready():
+            heapq.heappush(ready, (positions[newly_ready], newly_ready))
+    return tuple(ordered)
 
 
 # Vietnamese letters with diacritics: a plain string holding them is Vietnamese-only text, so the English and
@@ -729,13 +777,15 @@ def cmd_init(args: argparse.Namespace) -> int:
     return emit_result(args, repo_root, result, lines)
 
 
-def _load_sources(args: argparse.Namespace, task_dir: Path) -> tuple[dict[str, Any], dict[str, Any] | None]:
+def _load_sources(
+    task_dir: Path, plan_path: str | None = None, checklist_path: str | None = None,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
     """The plan and checklist from --plan/--checklist, else the data embedded in the current pages."""
-    plan = _read_json_argument(args.plan, "plan") if args.plan else read_embedded(task_dir / PLAN_HTML, PLAN_SOURCE_ID)
+    plan = _read_json_argument(plan_path, "plan") if plan_path else read_embedded(task_dir / PLAN_HTML, PLAN_SOURCE_ID)
     if plan is None:
         raise UsageError(f"no plan: pass --plan <file> (plan.html of {task_dir.name} has no embedded plan yet)")
     _raise_if_invalid(validate_plan(plan, task_dir.name), "the plan")
-    checklist = (_read_json_argument(args.checklist, "checklist") if args.checklist
+    checklist = (_read_json_argument(checklist_path, "checklist") if checklist_path
                  else read_embedded(task_dir / CHECKLIST_HTML, CHECKLIST_SOURCE_ID))
     if checklist is not None:
         _raise_if_invalid(validate_checklist(checklist), "the checklist")
@@ -748,7 +798,7 @@ def cmd_build(args: argparse.Namespace) -> int:
     task_dir = task_dir_for(root, args.task)
     if not task_dir.is_dir():
         raise UsageError(f"task folder {task_dir} does not exist (run `spec init --task {args.task}` first)")
-    plan, checklist = _load_sources(args, task_dir)
+    plan, checklist = _load_sources(task_dir, args.plan, args.checklist)
     findings = collect_findings(task_dir, plan, checklist)
     atomic_write_text(task_dir / PLAN_HTML, render_plan(task_dir, plan, checklist))
     written = [str(task_dir / PLAN_HTML)]
@@ -761,7 +811,7 @@ def cmd_build(args: argparse.Namespace) -> int:
              f"checklist: {task_dir / CHECKLIST_HTML if checklist else 'missing'}"
              + (f" ({len(checklist['cases'])} cases)" if checklist else "")]
     lines += format_findings(findings)
-    gate = gate_from_findings(findings, "high")
+    gate = gate_from_findings(findings, SPEC_GATE_SEVERITY)
     result = CheckResult(check_id=args.check_id, tool="devskills.spec", execution_status=EXEC_COMPLETED,
                          gate_result=gate, summary=f"{len(plan['subtasks'])} sub task(s), {_hours(total_hours)}"
                          + (", problems found" if gate == GATE_FAIL else ""),

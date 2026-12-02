@@ -17,7 +17,7 @@ Subcommands (hook payload JSON on stdin):
                                  "Skills applied" list naming skills that were never loaded (once per stop)
 
 The prompt hook also asks Claude to offer /compact or /clear once each time the context passes another
-600k tokens; env SKILL_GATE_COMPACT_AT=<tokens> changes the step, 0 turns the hint off.
+500k tokens; env SKILL_GATE_COMPACT_AT=<tokens> changes the step, 0 turns the hint off.
 
 Escape hatch: env SKILL_GATE=off, or `touch ~/.claude/state/skill-gate/disabled`.
 Every error path fails open (never blocks the user because the hook itself broke).
@@ -53,6 +53,7 @@ SUPERPOWERS = [SP_DEBUG, SP_BRAINSTORM, SP_TDD, SP_PLAN, SP_VERIFY, SP_RECEIVE_R
 
 # These skills have their own verification or evidence phase.
 AFTER_WORK = {"verify-ui", "review-code", "e2e-evidence", SP_VERIFY}
+BUSINESS_AREAS = {"change-database", "implement-backend", "design-api", "design-reliability", "review-security"}
 
 
 def superpowers_enabled():
@@ -229,7 +230,7 @@ AREA_IGNORED_PHRASES = {
     "index-project-knowledge": re.compile(r"\btai\s+lieu\s+code\b"),
     # LLM tokens ("tiết kiệm token", "token usage", "prompt tokens") are a cost topic, not authentication.
     "review-security": re.compile(
-        r"\b(?:tiet\s+kiem|ton|so|dem|luong|het|giam|toi\s+uu|save|saving|reduce|fewer|count)\s+(?:\w+\s+){0,2}tokens?\b"
+        r"\b(?:tiet\s+kiem|ton|ngon|so|dem|luong|het|giam|toi\s+uu|save|saving|reduce|fewer|count)\s+(?:\w+\s+){0,2}tokens?\b"
         r"|\btokens?\s+(?:usage|budget|count|limit|cost)\b|\b(?:llm|model|prompt|context|output|input)\s+tokens?\b"),
 }
 BUILD_WORDS = [
@@ -280,6 +281,20 @@ QUESTION_TAIL_RE = re.compile(QUESTION_PHRASES + r"\W*$")
 # The same phrase right before a "?" anywhere: "... là sao nhỉ? subagent" is a question with a topic tag after it.
 QUESTION_MARK_RE = re.compile(r"(?<![a-z0-9])" + QUESTION_PHRASES + r"\s*\?")
 IMPERATIVE_RE = re.compile(r"(?<![a-z0-9])(di|giup|hay|vui\s+long|nhe|luon|please)(?![a-z0-9])")
+AUDIT_QUESTION_RE = re.compile(
+    r"^(?:check|kiem\s+tra|ra\s+soat|xem|doc|inspect|review|read)\b.*?"
+    r"(?:\bxem\s+co\b|\bxem\b[^?]*\b(?:ko|khong)\b|\bwhether\b|\bif\b[^?]*\b(?:can|could|possible)\b)"
+)
+EXPLICIT_ACTION_RE = re.compile(
+    r"(?:^|[,.!?;\n]|\b(?:roi|sau\s+do|va|then|and)\b|\bneu\b[^,.!?;\n]*?\bthi\b)\s*"
+    r"(?:(?:hay|please|giup\s+toi)\s+)?"
+    r"(?:sua|fix|trien\s+khai|implement|them|add|xoa|remove|doi|rename|cap\s+nhat|update|"
+    r"toi\s+uu|optimize|viet|write|chay|run|tao|create)\b"
+)
+DOC_TYPO_RE = re.compile(
+    r"^(?:(?:hay|please)\s+)?(?:sua|fix|correct)\s+(?:(?:a|the)\s+)?"
+    r"(?:typos?|loi\s+chinh\s+ta)\s+(?:trong|in)\s+\x60?[^\s\x60]+\.md\x60?[.!]?\s*$"
+)
 # Claude Code wraps pasted text as <pasted_content id="…">…</pasted_content id="…">. A pasted checklist, log or
 # document names many areas and imperatives that are not the user's request, so only the user's own words are
 # routed; the pasted text is routed only when the message contains nothing else.
@@ -332,7 +347,7 @@ DOC_REQUEST_RE = re.compile(
 DELEGATION_RE = re.compile(
     r"\b(?:doc|read|phan\s+tich|analy[sz]e|tom\s+tat|summari[sz]e|tong\s+hop|doi\s+chieu|kiem\s+tra|ra\s+soat|"
     r"check|review|so\s+sanh|compare)\s+"
-    r"(?:(?:toan\s+bo|het|tat\s+ca|ca|all|the\s+whole|whole|entire|cac|nhieu|lai)\s+)+"
+    r"(?:lai\s+)?(?:(?:toan\s+bo|het|tat\s+ca|ca|all|the\s+whole|whole|entire|cac|nhieu)\s+)+"
     r"(?:folder|thu\s+muc|tai\s+lieu|docs?|documents?|source|repo|module|files?|spec|log|task|man\s+hinh|api|endpoint)"
     r"|\b(?:tom\s+tat|summari[sz]e)\s+(?:(?:the|cac)\s+)?(?:folder|thu\s+muc|tai\s+lieu|documents?|docs|files?|spec|log)"
     r"|\b(?:doc|read)\s+(?:(?:file|them)\s+)?(?:tai\s+lieu|spec|excel|pdf|word)"
@@ -370,12 +385,19 @@ def route_prompt(prompt):
     matched = IGNORED_PHRASES.sub(" ", text)
     bug = bool(BUG_RE.search(text))
     asks_only = bool(QUESTION_TAIL_RE.search(text) or QUESTION_MARK_RE.search(text)) and not IMPERATIVE_RE.search(text)
+    audit_question = bool(AUDIT_QUESTION_RE.search(text) and not EXPLICIT_ACTION_RE.search(text))
+    asks_only = asks_only or audit_question
     areas = [skill for skill, pattern in PROMPT_AREA_RES.items() if pattern.search(area_text(skill, matched))]
+    if audit_question and AREA_IGNORED_PHRASES["review-security"].search(matched):
+        performance_text = re.sub(r"\b(?:toi\s+uu|optimize)\b", " ", matched)
+        if "review-performance" in areas and not PROMPT_AREA_RES["review-performance"].search(performance_text):
+            areas.remove("review-performance")
     plan_only = bool(PLAN_REQUEST_RE.search(text))
     writes_tests = bool(TEST_AUTHORING_RE.search(text))
     runs_tests = bool(TEST_EXECUTION_RE.search(text))
     artifact_only = bool(ARTIFACT_ONLY_RE.search(text)) and set(areas) <= {"e2e-evidence", "index-project-knowledge"}
-    build = bool(BUILD_RE.search(text)) and not (plan_only or artifact_only)
+    document_typo = bool(DOC_TYPO_RE.fullmatch(text))
+    build = bool(BUILD_RE.search(text)) and not (plan_only or artifact_only or document_typo)
 
     if DELEGATION_RE.search(text):
         # Listed first so it is loaded before anything is read into the main context.
@@ -407,6 +429,7 @@ def route_prompt(prompt):
     return {
         "areas": dedupe(areas),
         "work": (bool(WORK_RE.search(text)) or bug or plan_only or bool(FOLLOW_UP_RE.search(text))) and not asks_only,
+        "audit_question": audit_question,
         "build": build and not asks_only,
         "bug": bug,
         "feature": bool(FEATURE_RE.search(text)),
@@ -415,6 +438,7 @@ def route_prompt(prompt):
         "delegation": bool(DELEGATION_RE.search(text)),
         "documentation_only": documentation_only,
         "follow_up": bool(FOLLOW_UP_RE.fullmatch(text.rstrip(".!? ").removeprefix("ok "))),
+        "document_typo": document_typo,
         "review_feedback": bool(REVIEW_FEEDBACK_RE.search(text)),
     }
 
@@ -422,6 +446,8 @@ def route_prompt(prompt):
 def skills_for_request(route, with_superpowers=False):
     """The full set a request needs by its end: dev-orchestrate's routing, plus superpowers' process skills."""
     areas = route["areas"]
+    if route.get("document_typo"):
+        return ["dev-orchestrate"]
     # Topic-free follow-ups inherit only when cmd_prompt recognizes a continuation.
     if route["follow_up"] or (not areas and not (route["work"] and route["build"])):
         return []
@@ -432,7 +458,10 @@ def skills_for_request(route, with_superpowers=False):
     if route["feature"] or route["plan"]:
         req.append("design-change")
     if route["build"]:
-        req += ["write-maintainable-code", "code-style", "test-safely", "review-code"]
+        req += ["write-maintainable-code", "code-style"]
+        if not BUSINESS_AREAS.isdisjoint(areas):
+            req.append("test-safely")
+        req.append("review-code")
     process = []
     if with_superpowers:
         # A ticket's plan is task-spec's plan.html (ROUTE-002); brainstorming and writing-plans would write a
@@ -589,7 +618,8 @@ def required_for(path, task=()):
     Routing comes from the request (the prompt), never from class names or file contents; skills that
     belong after the work (verify-ui, review-code, verification) are left for the end of the request.
     """
-    return dedupe(["dev-orchestrate"] + [s for s in task if s not in AFTER_WORK] + BASE_EDIT[1:])
+    deferred = AFTER_WORK | {"delegate-subagent"}
+    return dedupe(["dev-orchestrate"] + [s for s in task if s not in deferred] + BASE_EDIT[1:])
 
 
 def required_for_command(command, task=()):
@@ -645,6 +675,8 @@ def cmd_prompt(p):
         areas = [s for s in needed if s in PROMPT_AREAS]
     if is_work and needed:
         st["last_request"] = needed
+    elif route["audit_question"]:
+        st.pop("last_request", None)
     # Required by the end of THIS request only when it asks for work; a question gets a suggestion.
     st["request_required"] = needed if is_work else []
     first_prompt = not st.get("rule_sent")
@@ -653,7 +685,10 @@ def cmd_prompt(p):
     text = RULE if first_prompt else RULE_REMINDER
     if needed:
         loaded = loaded_skills(p, st)
-        todo = [s for s in needed if norm(s) not in loaded]
+        deferred = AFTER_WORK if route["build"] else set()
+        initial = [s for s in needed if s not in deferred]
+        todo = [s for s in initial if norm(s) not in loaded]
+        later = [s for s in needed if s in deferred and norm(s) not in loaded]
         if areas:
             text += "\nThis request touches: %s." % ", ".join(areas)
         if todo:
@@ -661,6 +696,10 @@ def cmd_prompt(p):
                      "(plus any skill actual scope requires). "
                      "If one clearly does not apply, say why in one line." % ("Load" if is_work else "Likely load",
                                                                                 ", ".join(todo)))
+        if later and is_work:
+            text += f"\nLoad at test or verification time: {', '.join(later)}."
+        if is_work and route["build"] and "test-safely" not in needed and "test-safely" not in loaded:
+            text += "\nLoad test-safely if you run tests."
     if is_work and route["documentation"]:
         text += "\nThis request explicitly adds code comments or docstrings. Load code-documentation if available."
     if route["delegation"] and not st.get("delegation_hint_sent"):
@@ -838,9 +877,8 @@ def cmd_compact(p):
 
 
 # Every model call re-sends the whole conversation, so a long session costs more per call than the work it does:
-# measured over two weeks, calls above 400k tokens carried 58% of all re-sent context. The hint asks Claude to
-# offer /compact or /clear once per step; the hook cannot run them itself.
-COMPACT_HINT_STEP_TOKENS = 600_000
+# The hint offers /compact or /clear at each threshold step. The hook cannot run either command.
+COMPACT_HINT_STEP_TOKENS = 500_000
 TRANSCRIPT_TAIL_BYTES = 400_000
 
 

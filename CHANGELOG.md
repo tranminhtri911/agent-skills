@@ -2,6 +2,16 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.24 (2026-12-02)
+
+- Reject cyclic dependencies and completed subtasks with open prerequisites.
+- Preview session groups and runner briefs with `ds.py spec groups` after required spec checks pass. Resolve file aliases before scheduling.
+- Accept structured subtask risk and file lists. Keep legacy subtasks with missing scope in the main thread for review.
+- Narrow Claude routing for read-only audits and Markdown typos. Preserve conditional fixes and defer optional test skills until a test runs.
+- Offer a context reminder at 500k tokens by default. Existing environment overrides still apply.
+- Move detailed guidance from common skill entry points into phase-specific references.
+- Remove the GitHub Actions test workflow. Local validation commands remain available.
+
 ## 1.0.23 (2026-12-02)
 
 - Subagent session lines always carry the effort (the host shows a subagent's task and model, never its effort):

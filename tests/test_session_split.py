@@ -28,55 +28,59 @@ def section(skill, heading_suffix):
     return parts[1].split("\n## ", 1)[0]
 
 
+def implementation_guidance() -> str:
+    return read(SKILLS / "task-spec" / "references" / "implement-from-plan.md")
+
+
 class SpecImplementationSessionsTest(unittest.TestCase):
     def test_the_split_is_conditional_on_an_observable_size(self):
-        body = section("task-spec", "(SPEC-011)")
+        body = implementation_guidance()
         self.assertIn("4 or more open sub tasks", body)
         self.assertIn("more than 8 h", body)
         self.assertIn("main thread", body, "small specs stay in the main thread")
         self.assertIn("no subagent tool", body, "hosts without subagents get a fallback")
 
     def test_one_fresh_session_per_group_in_dependency_order(self):
-        body = section("task-spec", "(SPEC-011)")
+        body = implementation_guidance()
         self.assertIn("one fresh subagent per session group", body)
         self.assertIn("depends_on", body)
         self.assertIn("one after another", body)
         self.assertIn("Decisions so far", body, "decisions of earlier sub tasks travel in the brief")
 
     def test_small_sub_tasks_are_grouped_and_risky_or_large_ones_run_alone(self):
-        body = section("task-spec", "(SPEC-011)")
+        body = implementation_guidance()
         self.assertIn("4–8 h", body, "a group is sized so session start-up does not outweigh the work")
         self.assertIn("share Files", body)
         self.assertIn("R2/R3 or of 4 h or more runs in its own session", body)
 
     def test_model_follows_risk_and_never_exceeds_the_main_model(self):
-        body = section("task-spec", "(SPEC-011)")
+        body = implementation_guidance()
         for model in ("haiku", "sonnet", "main model"):
             self.assertIn(model, body)
         self.assertIn("never above the session's own model", body)
         self.assertIn("highest risk", body, "a group runs on the model of its riskiest sub task")
 
     def test_the_main_thread_reviews_each_result_before_the_next(self):
-        body = section("task-spec", "(SPEC-011)")
+        body = implementation_guidance()
         self.assertIn("## Verify", body)
         self.assertIn("status: done", body)
 
     def test_review_depth_follows_risk_to_keep_the_main_context_small(self):
-        body = section("task-spec", "(SPEC-011)")
+        body = implementation_guidance()
         self.assertIn("git diff --stat", body, "R0/R1 sessions are reviewed by stat and test results")
         self.assertIn("full diff", body, "R2/R3 sessions are read in full")
 
     def test_an_incomplete_group_reruns_only_its_unfinished_sub_tasks(self):
-        body = section("task-spec", "(SPEC-011)")
+        body = implementation_guidance()
         self.assertIn("unfinished sub tasks", body)
 
     def test_independent_groups_may_run_in_parallel_with_a_cap(self):
-        body = section("task-spec", "(SPEC-011)")
+        body = implementation_guidance()
         self.assertIn("up to 3 at the same time", body)
         self.assertIn("share no file", body)
 
     def test_each_session_is_announced_with_its_model(self):
-        body = section("task-spec", "(SPEC-011)")
+        body = implementation_guidance()
         self.assertIn("▶ Session", body)
         self.assertIn("model", rule_line("task-spec", "SPEC-011"))
 
@@ -181,7 +185,7 @@ class ModelCapTest(unittest.TestCase):
         model_rule = read(SKILLS / "delegate-subagent" / "SKILL.md").split("(DLG-002)\n", 1)[1].split("\n## ", 1)[0]
         main_line = next(line for line in model_rule.splitlines() if line.startswith("- **main model**"))
         self.assertIn("never a model name", main_line)
-        r2_line = next(line for line in section("task-spec", "(SPEC-011)").splitlines() if line.startswith("- R2/R3"))
+        r2_line = next(line for line in implementation_guidance().splitlines() if line.startswith("- R2/R3"))
         self.assertIn("no `model` override", r2_line)
         e2e_model = next(line for line in section("e2e-evidence", "(E2E-016)").splitlines() if line.startswith("- **Model**"))
         self.assertIn("no `model` override", e2e_model)
