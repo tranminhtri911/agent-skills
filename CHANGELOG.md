@@ -2,6 +2,28 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.31 (2026-12-02)
+
+Token quota cut from the user's own behavior (72 sessions of auto-mobile-mcp, case-ms, mlp, iretoru; 6,704 calls, about 1.9B input tokens, average context 260-310k per call).
+
+- Stop gate asks for code-change skills only when the turn changed code:
+  - write-maintainable-code, code-style, review-code, test-safely, test-driven-development, verification-before-completion;
+  - a change is a code edit, a test/DB/commit command or delegated work since the user's last prompt;
+  - safety skills stay required; an unreadable transcript counts as changed.
+  - On a month of transcripts: of 310 blocked turns, the current gate would still block 101 (about -67%); each block re-sent the whole context.
+- Routing from the user's own wording:
+  - LLM tokens are not auth: `token/context`, `token quota`, `agent token`, "tối ưu … token" with up to 5 words between;
+  - research ("nghiên cứu …", "tìm hiểu …") asks for findings, not edits, unless an explicit action follows;
+  - "… được nữa ko" is a question;
+  - a clarification ("tóm lại …", "mục đích …", "… ở đây là …") continues the running request.
+- Read hints (one line, never blocking, at most 3 per kind per session):
+  - Bash: `sed -n` pages over 200 lines, `cat` of files over 40 KB, whole diffs, and once the CodeGraph index when a project has `.codegraph/`;
+  - new PreToolUse hook on Read: whole reads over 40 KB, saved tool outputs, the third whole read of one file;
+  - measured: `sed -n` pages were 5.1M characters (169 pages over 8k held 38%), 2,000+ line files were read whole 13-14 times, CodeGraph was called 6 times in 72 sessions.
+- New `tools/gate-misses.py`: re-routes the user's past prompts with the current gate and lists skipped-but-required skills and remaining Stop blocks. Reads only.
+- dev-orchestrate SKILL.md 12.7k -> 8.1k characters; details stay in its references. Measured: it stayed in context for about 59M tokens in a month, and compaction re-injects loaded skills.
+- Reference files that agents open often (dangerous-operations, brief-templates) stay references: they are opened about once per load of their skill, so moving them into SKILL.md would only add to every load.
+
 ## 1.0.30 (2026-12-02)
 
 - Closeout note at session start (CLOSE-001) needs either condition, not both:

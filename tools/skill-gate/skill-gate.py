@@ -10,11 +10,14 @@ hooks are the safety net. They set a floor: Claude still loads whatever else the
 
 Subcommands (hook payload JSON on stdin):
   prompt    UserPromptSubmit  -> route the request; tell Claude which skills it touches
-  gate      PreToolUse        -> deny code edits / test, DB, commit commands until routed skills are loaded
+  gate      PreToolUse        -> deny code edits / test, DB, commit commands until routed skills are loaded; a
+                                 shell command that prints a large page, file or diff gets a one-line read hint
+  read      PreToolUse Read   -> read hint for a whole large file, a saved tool output or a file read again
   subagent  SubagentStart     -> tell a subagent to load its own skills
   compact   SessionStart      -> after compaction: soft reminder (loaded skills stay valid)
   stop      Stop              -> block finishing a request whose skills were neither loaded nor validly skipped, or a
-                                 "Skills applied" list naming skills that were never loaded (once per stop)
+                                 "Skills applied" list naming skills that were never loaded (once per stop); skills
+                                 that only govern changing code are not asked for a turn that changed no code
   handoff-prompt UserPromptSubmit           -> record the request in ~/.devskills/handoff/<project>__<branch>.md
   handoff-save   Stop, PreCompact, SessionEnd -> refresh that file: git state, skills, the reply's key lines
   handoff-start  SessionStart               -> prune old gate state; point a new session at open work on the branch
@@ -65,6 +68,11 @@ SUPERPOWERS = [SP_DEBUG, SP_BRAINSTORM, SP_TDD, SP_PLAN, SP_VERIFY, SP_RECEIVE_R
 AFTER_WORK = {"verify-ui", "review-code", "e2e-evidence", SP_VERIFY}
 BUSINESS_AREAS = {"change-database", "implement-backend", "design-api", "design-reliability", "review-security"}
 STOP_REQUIRED = BUSINESS_AREAS | {"dev-orchestrate", "design-infrastructure", "test-safely", "verify-ui", "e2e-evidence"}
+# Skills whose rules govern only changing code or running tests. Measured over one month of the user's sessions:
+# about 360 Stop blocks, most for these skills on turns that only answered, researched or reported; each block
+# re-sent the whole context (about 250k tokens) once more. A turn without a code edit, test, DB or commit
+# command, or delegated work, is not asked for them at Stop.
+CHANGE_ONLY = set(BASE_EDIT[2:]) | {"review-code", "test-safely", SP_TDD, SP_VERIFY}
 
 
 def superpowers_enabled():
@@ -242,9 +250,11 @@ AREA_IGNORED_PHRASES = {
         r"|\b(?:data|du\s+lieu)\s+(?:tu|cua|from|of)\s+claude(?:\s+code)?\b"),
     "index-project-knowledge": re.compile(r"\btai\s+lieu\s+code\b"),
     # LLM tokens ("tiết kiệm token", "token usage", "prompt tokens") are a cost topic, not authentication.
+    # From the user's own requests: "tối ưu ở đây là về token/context agent", "tối ưu token quota".
     "review-security": re.compile(
         r"\b(?:tiet\s+kiem|ton|ngon|so|dem|luong|het|giam|toi\s+uu|save|saving|reduce|fewer|count)\s+(?:\w+\s+){0,2}tokens?\b"
-        r"|\btokens?\s+(?:usage|budget|count|limit|cost)\b|\b(?:llm|model|prompt|context|output|input)\s+tokens?\b"),
+        r"|\btokens?\s+(?:usage|budget|count|limit|cost|quota|agent|llm|claude)\b"
+        r"|\b(?:llm|model|prompt|context|output|input|agent)\s+tokens?\b|\btokens?\s*/\s*context\b|\bcontext\s*/\s*tokens?\b"),
 }
 BUILD_WORDS = [
     "them", "sua", "fix", "trien khai", "implement", "viet", "tao", "xay dung", "build",
@@ -288,7 +298,7 @@ def _words_re(words):
 # it does not order it; an imperative marker ("... đi", "giúp", "hãy") turns it back into a request.
 QUESTION_PHRASES = (
     r"(dung\s+(ko|khong)|phai\s+(ko|khong)|chua|xong|nghia\s+la\s+sao|la\s+sao|de\s+lam\s+gi|lam\s+gi|la\s+gi"
-    r"|o\s+dau|the\s+nao|ra\s+sao|bao\s+nhieu|roi\s+chu|dung\s+chu)"
+    r"|o\s+dau|the\s+nao|ra\s+sao|bao\s+nhieu|roi\s+chu|dung\s+chu|nua\s+(ko|khong))"
     r"(\s+(vay|a|nhi|ha|the|day|z|ha|chu))*")
 QUESTION_TAIL_RE = re.compile(QUESTION_PHRASES + r"\W*$")
 # The same phrase right before a "?" anywhere: "... là sao nhỉ? subagent" is a question with a topic tag after it.
@@ -351,6 +361,13 @@ PLAN_REQUEST_RE = re.compile(
 )
 DOC_READ_RE = re.compile(r"^(?:doc|read|xem|open|tim|find)\s+(?:(?:the|file)\s+)*(?:spec|plan\.html|require\.md)\b")
 FOLLOW_UP_RE = _words_re(["lam di", "lam luon", "lam tiep", "sua luon di", "tiep tuc", "go ahead", "continue"])
+# From the user's own requests: research ("nghiên cứu các repo … có thể tối ưu được nữa ko") asks for findings, not
+# edits, unless an explicit action follows a conjunction ("…, rồi sửa luôn").
+RESEARCH_RE = re.compile(
+    r"^(?:(?:hay|please|giup(?:\s+toi)?)\s+)?(?:nghien\s+cuu|tim\s+hieu|khao\s+sat|research|investigate)\b")
+# A clarification sent while a request runs ("tóm lại mục đích …", "tối ưu ở đây là …") continues that request and
+# adds what its own words touch.
+CLARIFY_RE = re.compile(r"^(?:tom\s+lai|y\s+(?:toi|minh)\s+la|nghia\s+la|muc\s+dich)\b|\bo\s+day\s+(?:la|nghia\s+la)\b")
 ARTIFACT_ONLY_RE = re.compile(r"\b(?:tao|create|build|cap\s+nhat|update)\s+(?:(?:a|the)\s+)?(?:checklist|(?:knowledge\s+)?index)\b")
 TEST_AUTHORING_RE = re.compile(r"\b(?:viet|write|them|add)\s+(?:(?:them|cac|an?|some)\s+)*(?:test|e2e|unit\s+test)\b")
 TEST_EXECUTION_RE = re.compile(r"\b(?:chay|run|verify)\s+(?:(?:lai|the)\s+)*(?:test|e2e|playwright)\b")
@@ -420,7 +437,9 @@ def route_prompt(prompt):
     runs_tests = bool(TEST_EXECUTION_RE.search(text))
     artifact_only = bool(ARTIFACT_ONLY_RE.search(text)) and set(areas) <= {"e2e-evidence", "index-project-knowledge"}
     document_typo = bool(DOC_TYPO_RE.fullmatch(text))
-    build = bool(BUILD_RE.search(edit_text)) and not (plan_only or artifact_only or document_typo)
+    research = bool(RESEARCH_RE.search(text)) and not EXPLICIT_ACTION_RE.search(edit_text)
+    build = bool(BUILD_RE.search(edit_text)) and not (plan_only or artifact_only or document_typo or research)
+    clarification = bool(CLARIFY_RE.search(text))
 
     if DELEGATION_RE.search(text):
         # Listed first so it is loaded before anything is read into the main context.
@@ -451,7 +470,8 @@ def route_prompt(prompt):
     documentation_only = bool(DOC_REQUEST_RE.search(text)) and areas == ["write-maintainable-code"]
     return {
         "areas": dedupe(areas),
-        "work": (bool(WORK_RE.search(text)) or bug or plan_only or bool(FOLLOW_UP_RE.search(text))) and not asks_only,
+        "work": ((bool(WORK_RE.search(text)) or bug or plan_only or bool(FOLLOW_UP_RE.search(text)) or clarification)
+                 and not asks_only),
         "audit_question": audit_question,
         "build": build and not asks_only,
         "bug": bug,
@@ -461,6 +481,7 @@ def route_prompt(prompt):
         "delegation": bool(DELEGATION_RE.search(text)),
         "documentation_only": documentation_only,
         "follow_up": bool(FOLLOW_UP_RE.fullmatch(text.rstrip(".!? ").removeprefix("ok "))),
+        "clarification": clarification,
         "document_typo": document_typo,
         "local_rename": bool(build and LOCAL_RENAME_RE.fullmatch(text)),
         "review_feedback": bool(REVIEW_FEEDBACK_RE.search(text)),
@@ -724,6 +745,9 @@ def cmd_prompt(p):
         # A follow-up such as "ok làm đi" / "sửa luôn đi" names no area: it continues the previous request.
         needed = st.get("last_request", [])
         areas = [s for s in needed if s in PROMPT_AREAS]
+    elif is_work and route["clarification"]:
+        needed = dedupe(st.get("last_request", []) + needed)
+        areas = [s for s in needed if s in PROMPT_AREAS]
     if is_work:
         st["last_request"] = needed
     elif route["audit_question"]:
@@ -883,10 +907,14 @@ def cmd_gate(p):
     in_subagent = bool(p.get("agent_id"))
     # A subagent's domain skills come from its brief (DLG-003), not from the main request's routing.
     task = () if in_subagent else st.get("request_required", [])
+    read_hint = ""
     if p.get("tool_name") in SHELL_TOOLS:
         command = ti.get("command") or ""
         req = required_for_command(command, task)
         what = "running this command"
+        read_hint = shell_read_hint(command, p.get("cwd"), st)
+        if read_hint:
+            save_state(p.get("session_id") or "", st)
     else:
         path = ti.get("file_path") or ti.get("notebook_path") or ""
         lp = portable_path(path)
@@ -899,6 +927,7 @@ def cmd_gate(p):
         req = [skill for skill in req if skill not in MAIN_THREAD_ONLY]
         loaded = subagent_loaded_skills(p)
     if not req:
+        add_context(read_hint)
         return
     if loaded is None:
         loaded = loaded_skills(p, st)
@@ -908,10 +937,136 @@ def cmd_gate(p):
              "%s. Then state `Skills: ...` and retry." % (
                  ", ".join(s for s in req if s not in BASE_EDIT) or "code", what, ", ".join(missing)))
     if p.get("tool_name") not in EDIT_TOOLS:
+        add_context(read_hint)
         return
-    hint = style_hint(p, path, st)
-    if hint:
-        emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": hint}})
+    add_context(style_hint(p, path, st))
+
+
+def add_context(text):
+    """Pass non-blocking context to Claude before the tool runs; nothing when there is no text."""
+    if text:
+        emit({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}})
+
+
+# --------------------------------------------------------------------------- read hints
+# Measured over one month of the user's sessions: Bash output was 75-90% of all tool output; `sed -n` pages alone
+# were 5.1M characters (the 169 pages over 8k characters held 38%), whole diffs 0.2-0.35M per project, and the same
+# 2,000+ line files were read whole 13-14 times while CodeGraph was called 6 times in 72 sessions. Whatever is read
+# stays in the context and is re-sent on every later call, so the hook adds one line of advice; it never blocks.
+READ_HINT_LIMIT = 3  # hints of one kind per session
+PAGE_LINES_HINT = 200
+BIG_READ_BYTES = 40_000
+REREAD_BYTES = 15_000
+REREAD_COUNT = 3
+READ_COUNTS_KEPT = 200  # files tracked per session state, oldest dropped first
+NOT_TEXT_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf", ".ipynb"}
+SED_RANGE_RE = re.compile(r"\bsed\s+-n\s+['\"]?(\d+)\s*,\s*(\d+)\s*p")
+CAT_FILE_RE = re.compile(r"(?:^|[;&|]\s*)cat\s+(?!<<|-)['\"]?([^\s'\";&|<>]+)")
+NARROW_PIPE_RE = re.compile(r"\|\s*(?:head|tail|grep|rg|wc|sed|awk|jq)\b")
+DIFF_RE = re.compile(r"\bgit\s+(?:diff|show)\b")
+DIFF_NARROW_RE = re.compile(r"--(?:stat|shortstat|numstat|name-only|name-status|quiet|exit-code)\b|\s--\s")
+CODE_SEARCH_RE = re.compile(r"\bgrep\s+-[a-zA-Z]*r|\brg\s|\bsed\s+-n\b")
+READ_HINTS = {
+    "page": "READ HINT: this prints about %d lines, and they stay in the context for every later call. Read only the "
+            "symbol you need (`codegraph_node`, or `grep -n` then a range under 200 lines) (CTX-005, CTX-010).",
+    "file": "READ HINT: %s is %dk characters, and all of it stays in the context for every later call. %s (CTX-010).",
+    "diff": "READ HINT: a whole diff stays in the context for every later call. Run `--stat` first, then diff only "
+            "the files you need (CTX-010).",
+    "codegraph": "READ HINT: this project has a CodeGraph index (.codegraph/). One `codegraph_explore` returns the "
+                 "relevant symbols' source; use it before grep + sed loops (CTX-005).",
+    "saved": "READ HINT: %s is a saved tool output of %dk characters. Read it with `grep -n`, `tail` or offset/limit, "
+             "not whole (CTX-010).",
+    "again": "READ HINT: %s has been read whole %d times in this session (%dk characters each). Read only the range "
+             "you need with offset/limit or `grep -n` (CTX-010).",
+}
+
+
+def find_upwards(start, name, levels=6):
+    """The directory at or above `start` that contains `name`; None when none within `levels`."""
+    current = os.path.abspath(start or ".")
+    for _ in range(levels):
+        if os.path.exists(os.path.join(current, name)):
+            return current
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    return None
+
+
+def take_read_hint(st, kind, limit=READ_HINT_LIMIT):
+    """True, and counted in the session state, while hints of `kind` remain."""
+    counts = st.setdefault("read_hints", {})
+    if counts.get(kind, 0) >= limit:
+        return False
+    counts[kind] = counts.get(kind, 0) + 1
+    return True
+
+
+def file_size(path, cwd):
+    """(absolute path, size in bytes); size 0 when the file is missing."""
+    full = path if os.path.isabs(path) else os.path.join(cwd or ".", path)
+    try:
+        return full, os.path.getsize(full)
+    except OSError:
+        return full, 0
+
+
+def whole_file_advice(full_path):
+    if os.path.splitext(full_path)[1].lower() in CODE_EXT:
+        return "Read the symbol you need with `codegraph_node`, or a range with offset/limit."
+    if find_upwards(os.path.dirname(full_path), os.path.join(".knowledge", "INDEX.md")):
+        return 'Find the passage with `python3 .knowledge/build.py --search "<terms>"` and read only the listed lines.'
+    return "Read the part you need with offset/limit or `grep -n`."
+
+
+def shell_read_hint(command, cwd, st):
+    """One line per large read in a shell command (page, whole file, diff, search without CodeGraph); '' for none."""
+    hints = []
+    page = SED_RANGE_RE.search(command)
+    page_lines = int(page.group(2)) - int(page.group(1)) + 1 if page else 0
+    if page_lines > PAGE_LINES_HINT and take_read_hint(st, "page"):
+        hints.append(READ_HINTS["page"] % page_lines)
+    whole = CAT_FILE_RE.search(command)
+    if whole and not NARROW_PIPE_RE.search(command):
+        full, size = file_size(whole.group(1), cwd)
+        if size > BIG_READ_BYTES and take_read_hint(st, "file"):
+            hints.append(READ_HINTS["file"] % (os.path.basename(full), size // 1000, whole_file_advice(full)))
+    if (DIFF_RE.search(command) and not DIFF_NARROW_RE.search(command) and not NARROW_PIPE_RE.search(command)
+            and take_read_hint(st, "diff")):
+        hints.append(READ_HINTS["diff"])
+    if CODE_SEARCH_RE.search(command) and find_upwards(cwd, ".codegraph") and take_read_hint(st, "codegraph", 1):
+        hints.append(READ_HINTS["codegraph"])
+    return " ".join(hints)
+
+
+def cmd_read(p):
+    """PreToolUse Read: one line of advice for a whole large file, a saved tool output or a file read whole again."""
+    ti = p.get("tool_input") or {}
+    path = ti.get("file_path") or ""
+    if not path or ti.get("limit"):
+        return
+    full, size = file_size(path, p.get("cwd"))
+    if size <= REREAD_BYTES or os.path.splitext(full)[1].lower() in NOT_TEXT_EXT:
+        return
+    sid = p.get("session_id") or ""
+    st = load_state(sid)
+    counts = st.setdefault("read_counts", {})
+    counts[full] = counts.pop(full, 0) + 1  # re-inserted, so the oldest file is dropped first
+    while len(counts) > READ_COUNTS_KEPT:
+        counts.pop(next(iter(counts)))
+    name = os.path.basename(full)
+    hint = ""
+    if "/tool-results/" in portable_path(full):
+        if take_read_hint(st, "saved"):
+            hint = READ_HINTS["saved"] % (name, size // 1000)
+    elif counts[full] >= REREAD_COUNT:
+        if take_read_hint(st, "again"):
+            hint = READ_HINTS["again"] % (name, counts[full], size // 1000)
+    elif counts[full] == 1 and size > BIG_READ_BYTES and take_read_hint(st, "file"):
+        hint = READ_HINTS["file"] % (name, size // 1000, whole_file_advice(full))
+    save_state(sid, st)
+    add_context(hint)
 
 
 def cmd_subagent(p):
@@ -1013,6 +1168,74 @@ def last_assistant_text(tp):
     return ""
 
 
+# Delegated work may edit code in the subagent's own transcript, so it counts as a change.
+DELEGATING_TOOLS = ("Agent", "Task", "Workflow")
+# Tail sizes read while looking for the turn's start; a turn longer than the last one counts as changed.
+TURN_SCAN_BYTES = (1_000_000, 8_000_000, 64_000_000)
+
+
+def is_turn_start(record):
+    """A prompt the user typed (or a slash command): not a tool result, skill body, hook note or compaction summary."""
+    if record.get("type") != "user" or record.get("isMeta") or record.get("isCompactSummary"):
+        return False
+    content = (record.get("message") or {}).get("content")
+    if isinstance(content, list):
+        return not any(isinstance(item, dict) and item.get("type") == "tool_result" for item in content)
+    return isinstance(content, str)
+
+
+def tool_use_changes_code(name, tool_input):
+    """True when a tool call edits a code file, runs a test/DB/commit command or delegates work."""
+    if name in DELEGATING_TOOLS:
+        return True
+    if name in SHELL_TOOLS:
+        return bool(required_for_command(tool_input.get("command") or ""))
+    if name in EDIT_TOOLS:
+        path = portable_path(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
+        return bool(path) and not any(s in path for s in SKIP_PARTS) and os.path.splitext(path)[1] in CODE_EXT
+    return False
+
+
+def record_changes_code(record):
+    """True when an assistant record holds a tool call that changes code."""
+    if record.get("type") != "assistant":
+        return False
+    return any(isinstance(item, dict) and item.get("type") == "tool_use"
+               and tool_use_changes_code(item.get("name"), item.get("input") or {})
+               for item in (record.get("message") or {}).get("content") or [])
+
+
+def turn_records_newest_first(tp, size, scan_bytes):
+    """The parsed records in the last `scan_bytes` of the transcript, newest first."""
+    with open(tp, "rb") as fh:
+        fh.seek(max(0, size - scan_bytes))
+        lines = fh.read().splitlines()
+    if scan_bytes < size:
+        lines = lines[1:]  # the first line may start mid-record
+    for raw in reversed(lines):
+        try:
+            yield json.loads(raw)
+        except ValueError:
+            continue
+
+
+def turn_changed_code(tp):
+    """Whether the turn since the user's last prompt changed code; True when the transcript cannot tell (fail safe)."""
+    try:
+        size = os.path.getsize(tp)
+        for scan_bytes in TURN_SCAN_BYTES:
+            for record in turn_records_newest_first(tp, size, scan_bytes):
+                if is_turn_start(record):
+                    return False
+                if record_changes_code(record):
+                    return True
+            if scan_bytes >= size:
+                return False  # the whole transcript is one turn without a change
+    except OSError:
+        return True  # unreadable transcript: keep every requirement rather than wave the turn through
+    return True  # the turn is longer than the largest scan: keep every requirement
+
+
 SKIPPED_SKILL_RE = re.compile(
     r"^[ \t]*(?:[-*][ \t]+)?Skipped skill:[ \t]*(`?)([a-z][a-z-]*(?::[a-z][a-z-]*)?)\1"
     r"[ \t]+(?:—|-)[ \t]+\S[^\r\n]*$", re.I | re.M,
@@ -1032,6 +1255,8 @@ def cmd_stop(p):
     skipped = {name.lower() for _, name in SKIPPED_SKILL_RE.findall(text)} - STOP_REQUIRED
     problems = []
     unrouted = [s for s in st.get("request_required", []) if norm(s) not in loaded and s not in skipped]
+    if any(s in CHANGE_ONLY for s in unrouted) and not turn_changed_code(tp):
+        unrouted = [s for s in unrouted if s not in CHANGE_ONLY]
     if unrouted:
         problems.append(
             "this request touches skills you never loaded: %s. Load them, re-check your work and answer "
@@ -1346,8 +1571,8 @@ def cmd_handoff_start(p):
         emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(notes)}})
 
 
-GATE_COMMANDS = {"prompt": cmd_prompt, "gate": cmd_gate, "subagent": cmd_subagent, "compact": cmd_compact,
-                 "stop": cmd_stop, "codex-style": cmd_codex_style}
+GATE_COMMANDS = {"prompt": cmd_prompt, "gate": cmd_gate, "read": cmd_read, "subagent": cmd_subagent,
+                 "compact": cmd_compact, "stop": cmd_stop, "codex-style": cmd_codex_style}
 # The handoff is not part of the gate: SKILL_GATE=off leaves it on; DEVSKILLS_HANDOFF=off turns it off.
 HANDOFF_COMMANDS = {"handoff-prompt": cmd_handoff_prompt, "handoff-save": cmd_handoff_save,
                     "handoff-start": cmd_handoff_start}

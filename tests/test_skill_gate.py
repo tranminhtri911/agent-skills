@@ -47,6 +47,13 @@ class PromptRoutingTest(unittest.TestCase):
         ("OK làm theo như ý bạn, tôi muốn tiết kiệm token, có thể cache lại nội dung ,... nếu dùng được sqlite thì tốt, sửa đi",
          ["change-database"], ["implement-frontend", "verify-ui", "review-security"]),
         ("giảm số token của prompt và context window", [], ["review-security"]),
+        # The user's own requests from the token-quota sessions (12/2026).
+        ("tối ưu ở đây là về token/context agent ấy, check trong project này", [], ["review-security"]),
+        ("tóm lại mục đích base trên hành vi của tôi mà tối ưu token quota", [], ["review-security"]),
+        ("nghiên cứu các repo gần đây của tôi có thể tối ưu đuọc nữa ko", ["review-performance"],
+         ["write-maintainable-code", "review-code", SP + "test-driven-development"]),
+        ("nghiên cứu lỗi chậm rồi sửa luôn", ["review-performance", "write-maintainable-code", "review-code"], []),
+        ("tối ưu bảo mật đăng nhập bằng token", ["review-security"], []),
     ]
 
     def test_requests_route_to_the_skills_their_work_touches(self):
@@ -242,6 +249,17 @@ class HookEndToEndTest(unittest.TestCase):
     def say(self, text):
         with self.transcript.open("a") as handle:
             handle.write(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}) + "\n")
+
+    def use_tool(self, name, **tool_input):
+        with self.transcript.open("a") as handle:
+            handle.write(json.dumps({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "name": name, "input": tool_input}]}}) + "\n")
+
+    def user_prompt(self, text):
+        """The record Claude Code writes for a typed prompt: where the current turn starts."""
+        with self.transcript.open("a") as handle:
+            handle.write(json.dumps({"type": "user", "message": {"role": "user", "content": [
+                {"type": "text", "text": text}]}}) + "\n")
 
     def load_in_subagent(self, agent_id, *skills):
         """Skill calls in a subagent's own transcript, where Claude Code keeps it next to the main one."""
@@ -447,6 +465,7 @@ class HookEndToEndTest(unittest.TestCase):
         reason = self.hook("gate", **command)["hookSpecificOutput"]["permissionDecisionReason"]
         self.assertIn("test-safely", reason)
         self.hook("prompt", prompt="viết unit test cho hàm format ngày")
+        self.use_tool("Write", file_path="tests/test_dates.py", content="import unittest\n")
         self.assertIn("test-safely", self.hook("stop")["reason"])
 
     def test_a_new_audit_clears_previous_unrelated_work_on_follow_up(self):
@@ -572,6 +591,106 @@ class HookEndToEndTest(unittest.TestCase):
         self.load("dev-orchestrate", "implement-frontend", "review-performance")
         self.assertEqual(self.context_of(prompt), "")
 
+    # Measured over one month of the user's sessions: about 360 Stop blocks, most asking for code-change skills on
+    # turns that only answered or reported; each re-sent the whole context once more.
+    def test_stop_skips_code_change_skills_for_a_turn_that_changed_no_code(self):
+        self.enable_superpowers(True)
+        self.hook("prompt", prompt="Xóa các khảo sát test khỏi danh sách kết quả")
+        self.user_prompt("Xóa các khảo sát test khỏi danh sách kết quả")
+        self.load("dev-orchestrate", "discover-codebase")
+        self.use_tool("Read", file_path="app/survey.py")
+        self.use_tool("Edit", file_path="docs/notes.md", new_string="x")
+        self.say("Bạn muốn xóa cả dữ liệu cũ không?")
+        reason = self.hook("stop")["reason"]
+        self.assertIn("change-database", reason, "safety skills stay required")
+        for change_only in ("write-maintainable-code", "code-style", "review-code", "test-safely",
+                            SP + "test-driven-development", SP + "verification-before-completion"):
+            self.assertNotIn(change_only, reason)
+        self.load("change-database")
+        self.assertIsNone(self.hook("stop"))
+
+    def test_stop_asks_for_code_change_skills_once_the_turn_edits_code_or_delegates(self):
+        for tool, tool_input in (("Edit", {"file_path": "app/survey.py", "new_string": "x"}),
+                                 ("Bash", {"command": "python3 -m unittest"}),
+                                 ("Bash", {"command": "cat > app/survey.py <<'EOF'\nx\nEOF"}),
+                                 ("Agent", {"prompt": "implement the delete"})):
+            with self.subTest(tool=tool, tool_input=tool_input):
+                self.transcript.write_text("")
+                self.hook("prompt", prompt="Xóa các khảo sát test khỏi danh sách kết quả")
+                self.user_prompt("Xóa các khảo sát test khỏi danh sách kết quả")
+                self.load("dev-orchestrate", "discover-codebase", "change-database")
+                self.use_tool(tool, **tool_input)
+                self.say("Done.")
+                self.assertIn("write-maintainable-code", self.hook("stop")["reason"])
+
+    def test_code_edited_before_the_users_last_prompt_does_not_count_for_this_turn(self):
+        self.hook("prompt", prompt="sửa lỗi hiển thị ngày")
+        self.user_prompt("sửa lỗi hiển thị ngày")
+        self.use_tool("Edit", file_path="app/dates.py", new_string="x")
+        self.hook("prompt", prompt="sửa lỗi hiển thị ngày")
+        self.user_prompt("sửa lỗi hiển thị ngày")
+        self.load("dev-orchestrate", "discover-codebase", "implement-frontend", "verify-ui")
+        self.say("Lỗi nằm ở múi giờ; bạn muốn hiển thị theo giờ Nhật hay giờ máy?")
+        self.assertIsNone(self.hook("stop"))
+
+    def test_a_clarification_keeps_the_running_request(self):
+        self.hook("prompt", prompt="trang danh sách tải chậm quá, tối ưu giúp")
+        self.hook("prompt", prompt="tóm lại mục đích là giảm thời gian tải trang")
+        self.use_tool("Edit", file_path="app/list.py", new_string="x")
+        reason = self.hook("stop")["reason"]
+        self.assertIn("review-performance", reason)
+        self.assertIn("write-maintainable-code", reason)
+
+    def test_a_clarification_without_a_running_request_routes_its_own_words(self):
+        self.hook("prompt", prompt="ở đây là lỗi truy vấn xóa dữ liệu, sửa đi")
+        self.use_tool("Edit", file_path="app/survey.py", new_string="x")
+        reason = self.hook("stop")["reason"]
+        self.assertIn("change-database", reason)
+        self.assertIn("write-maintainable-code", reason)
+
+    def test_large_shell_reads_get_a_one_line_hint_and_are_never_blocked(self):
+        project = make_temp_dir(self)
+        write(project, "big.py", "x = 1\n" * 10000)
+        write(project, ".codegraph/index.db", "")
+        cases = (("grep -rn calculate src", "CodeGraph index"),
+                 ("sed -n '1,400p' app.py", "prints about 400 lines"),
+                 ("cat big.py", "big.py is 60k characters"),
+                 ("git diff HEAD~1", "Run `--stat` first"))
+        for command, expected in cases:
+            with self.subTest(command=command):
+                output = self.hook("gate", cwd=str(project), tool_name="Bash", tool_input={"command": command})
+                self.assertNotIn("permissionDecision", output["hookSpecificOutput"])
+                self.assertIn(expected, output["hookSpecificOutput"]["additionalContext"])
+        for narrow in ("sed -n '1,120p' app.py", "cat big.py | head -50", "git diff --stat", "git diff -- app.py"):
+            with self.subTest(narrow=narrow):
+                self.assertIsNone(self.hook("gate", cwd=str(project), tool_name="Bash", tool_input={"command": narrow}))
+        self.assertIsNone(self.hook("gate", cwd=str(project), tool_name="Bash",
+                                    tool_input={"command": "grep -rn other src"}), "the CodeGraph hint comes once")
+
+    def test_page_hints_stop_after_three_per_session(self):
+        page = {"tool_name": "Bash", "tool_input": {"command": "sed -n '1,500p' app.py"}}
+        hinted = [self.hook("gate", cwd=str(self.home), **page) for _ in range(5)]
+        self.assertEqual(sum(1 for output in hinted if output), 3)
+
+    def test_whole_file_reads_get_a_hint_for_size_saved_output_and_repeats(self):
+        project = make_temp_dir(self)
+        big = write(project, "plan.md", "line\n" * 12000)
+        medium = write(project, "calc.php", "<?php\n" * 4000)
+        saved = write(project, "s1/tool-results/b7ylnu3gn.txt", "out\n" * 6000)
+        write(project, ".knowledge/INDEX.md", "# index")
+
+        def read(path, **extra):
+            output = self.hook("read", cwd=str(project), tool_name="Read", tool_input=dict(file_path=str(path), **extra))
+            return output["hookSpecificOutput"]["additionalContext"] if output else ""
+
+        self.assertIn(".knowledge/build.py --search", read(big))
+        self.assertIn("saved tool output", read(saved))
+        self.assertEqual(read(big, offset=1, limit=200), "", "a ranged read needs no hint")
+        self.assertEqual(read(medium), "")
+        self.assertEqual(read(medium), "")
+        self.assertIn("read whole 3 times", read(medium))
+        self.assertEqual(read(write(project, "small.py", "x = 1\n")), "")
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -663,3 +782,8 @@ class HookCommandTest(unittest.TestCase):
     def test_shell_tools_on_windows_are_gated(self):
         matcher = gate_install.hook_entries("/h/skill-gate.py")["PreToolUse"][0]["matcher"]
         self.assertIn("PowerShell", matcher.split("|"))
+
+    def test_reads_have_their_own_non_blocking_hook(self):
+        read_group = gate_install.hook_entries("/h/skill-gate.py")["PreToolUse"][1]
+        self.assertEqual(read_group["matcher"], "Read")
+        self.assertTrue(read_group["hooks"][0]["command"].endswith(" read"))

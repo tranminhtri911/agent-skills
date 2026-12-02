@@ -68,7 +68,8 @@ def hook_entries(hook_path):
     # handoff-* keep ~/.devskills/handoff current without model tokens; they run even when the gate is off.
     return {
         "UserPromptSubmit": [{"hooks": [cmd("prompt"), cmd("handoff-prompt")]}],
-        "PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell", "hooks": [cmd("gate", 30)]}],
+        "PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell", "hooks": [cmd("gate", 30)]},
+                       {"matcher": "Read", "hooks": [cmd("read", 10)]}],
         "SubagentStart": [{"hooks": [cmd("subagent")]}],
         "SessionStart": [{"matcher": "compact", "hooks": [cmd("compact")]}, {"hooks": [cmd("handoff-start")]}],
         "Stop": [{"hooks": [cmd("stop", 30), cmd("handoff-save")]}],

@@ -96,7 +96,14 @@ python3 -m pip install "pillow==13.0.0" "pypdf==6.21.3"
 ## Skill gate (force skills to be loaded at the right time)
 
 Claude only loads skills when it chooses to. The skill gate makes that mandatory with Claude Code hooks:
-a PreToolUse hook denies code edits and test, database or commit commands until the applicable skills are loaded. The hook routes from the current request and the action being taken. Explicit continuations such as `ok làm đi` reuse the prior request. UserPromptSubmit, SubagentStart and post-compaction hooks remind the assistant about routing. A Stop hook checks required skills and the final "Skills applied" list. For an inferred skill outside the confirmed scope, use a separate `Skipped skill: <skill> — <reason>` line. Required safety skills and PreToolUse checks still apply.
+a PreToolUse hook denies code edits and test, database or commit commands until the applicable skills are loaded. The hook routes from the current request and the action being taken. Explicit continuations such as `ok làm đi` reuse the prior request. UserPromptSubmit, SubagentStart and post-compaction hooks remind the assistant about routing. A Stop hook checks required skills and the final "Skills applied" list. For an inferred skill outside the confirmed scope, use a separate `Skipped skill: <skill> — <reason>` line. Required safety skills and PreToolUse checks still apply. A turn that changed no code (no code edit, no test, DB or commit command, no delegated work) is not asked at Stop for the skills that only govern changing code: write-maintainable-code, code-style, review-code, test-safely, test-driven-development and verification-before-completion.
+
+Read hints cut the context that every later call re-sends. They are one line of advice and never block:
+- `sed -n` pages over 200 lines, `cat` of a file over 40 KB, a whole `git diff`/`git show` without `--stat` or a path, and the first `grep -r`/`rg`/`sed -n` in a project with a `.codegraph/` index (PreToolUse on Bash);
+- a whole read of a file over 40 KB, a saved tool output, or the third whole read of the same file over 15 KB (PreToolUse on Read).
+- At most 3 hints of each kind per session; the per-session file counts keep the newest 200 files.
+
+`python3 tools/gate-misses.py [--since YYYY-MM-DD] [--project <name>]` routes your own past prompts again with the current gate and lists skills it still requires that Claude skipped, plus the Stop blocks it would still raise. It reads `~/.claude/projects` only and writes nothing; use it to find the next keyword fix and routing test.
 
 It is installed by default with `install` and `update` for the Claude targets and for `--target codex` (the old `--with-skill-gate` flag is still accepted and does nothing extra). Opt out with `--without-skill-gate`:
 
