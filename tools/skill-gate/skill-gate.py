@@ -13,7 +13,7 @@ Subcommands (hook payload JSON on stdin):
   gate      PreToolUse        -> deny code edits / test, DB, commit commands until routed skills are loaded
   subagent  SubagentStart     -> tell a subagent to load its own skills
   compact   SessionStart      -> after compaction: soft reminder (loaded skills stay valid)
-  stop      Stop              -> block finishing a request whose skills were never loaded, or a
+  stop      Stop              -> block finishing a request whose skills were neither loaded nor validly skipped, or a
                                  "Skills applied" list naming skills that were never loaded (once per stop)
 
 The prompt hook also asks Claude to offer /compact or /clear once each time the context passes another
@@ -54,6 +54,7 @@ SUPERPOWERS = [SP_DEBUG, SP_BRAINSTORM, SP_TDD, SP_PLAN, SP_VERIFY, SP_RECEIVE_R
 # These skills have their own verification or evidence phase.
 AFTER_WORK = {"verify-ui", "review-code", "e2e-evidence", SP_VERIFY}
 BUSINESS_AREAS = {"change-database", "implement-backend", "design-api", "design-reliability", "review-security"}
+STOP_REQUIRED = BUSINESS_AREAS | {"dev-orchestrate", "design-infrastructure", "test-safely", "verify-ui", "e2e-evidence"}
 
 
 def superpowers_enabled():
@@ -226,7 +227,9 @@ IGNORED_PHRASES = re.compile(r"chinh\s+sach\s+bao\s+mat|privacy\s+policy|trang\s
 # Phrases removed for one area only when they name work owned by another skill.
 AREA_IGNORED_PHRASES = {
     "review-code": re.compile(r"\breview\s+(?:lai\s+)?(?:giao\s+dien|ui|ux|man\s+hinh|layout)\b|\b(?:ui|ux|visual)\s+review\b"),
-    "change-database": re.compile(r"\bindex\s+(?:(?:cho|for)\s+)?(?:tai\s+lieu|docs)\b|\bknowledge\s+index\b"),
+    "change-database": re.compile(
+        r"\bindex\s+(?:(?:cho|for)\s+)?(?:tai\s+lieu|docs)\b|\bknowledge\s+index\b"
+        r"|\b(?:data|du\s+lieu)\s+(?:tu|cua|from|of)\s+claude(?:\s+code)?\b"),
     "index-project-knowledge": re.compile(r"\btai\s+lieu\s+code\b"),
     # LLM tokens ("tiết kiệm token", "token usage", "prompt tokens") are a cost topic, not authentication.
     "review-security": re.compile(
@@ -294,6 +297,15 @@ EXPLICIT_ACTION_RE = re.compile(
 DOC_TYPO_RE = re.compile(
     r"^(?:(?:hay|please)\s+)?(?:sua|fix|correct)\s+(?:(?:a|the)\s+)?"
     r"(?:typos?|loi\s+chinh\s+ta)\s+(?:trong|in)\s+\x60?[^\s\x60]+\.md\x60?[.!]?\s*$"
+)
+NON_EDIT_RE = re.compile(
+    r"\b(?:khong|ko|do\s+not|don['’]t|without)\s+(?:sua|thay\s+doi|edit|modify|fix|change)\b"
+    r"|\b(?:review|ra\s+soat)\s+(?:cac\s+)?thay\s+doi\b"
+)
+LOCAL_RENAME_RE = re.compile(
+    r"(?:(?:hay|please)\s+)?(?:sua\s+typo\s+trong\s+ten\s+bien|"
+    r"doi\s+ten\s+(?:mot\s+)?bien\s+(?:noi\s+bo|cuc\s+bo)|"
+    r"rename\s+(?:a|one|the)\s+local\s+variable(?:\s+in\s+a\s+(?:python\s+)?function)?)[.!]?"
 )
 # Claude Code wraps pasted text as <pasted_content id="…">…</pasted_content id="…">. A pasted checklist, log or
 # document names many areas and imperatives that are not the user's request, so only the user's own words are
@@ -383,9 +395,10 @@ def route_prompt(prompt):
     if text.startswith("[request interrupted"):
         text = ""  # Claude Code's own marker, not a request
     matched = IGNORED_PHRASES.sub(" ", text)
-    bug = bool(BUG_RE.search(text))
+    edit_text = NON_EDIT_RE.sub(" ", text)
+    bug = bool(BUG_RE.search(edit_text))
     asks_only = bool(QUESTION_TAIL_RE.search(text) or QUESTION_MARK_RE.search(text)) and not IMPERATIVE_RE.search(text)
-    audit_question = bool(AUDIT_QUESTION_RE.search(text) and not EXPLICIT_ACTION_RE.search(text))
+    audit_question = bool(AUDIT_QUESTION_RE.search(text) and not EXPLICIT_ACTION_RE.search(edit_text))
     asks_only = asks_only or audit_question
     areas = [skill for skill, pattern in PROMPT_AREA_RES.items() if pattern.search(area_text(skill, matched))]
     if audit_question and AREA_IGNORED_PHRASES["review-security"].search(matched):
@@ -397,7 +410,7 @@ def route_prompt(prompt):
     runs_tests = bool(TEST_EXECUTION_RE.search(text))
     artifact_only = bool(ARTIFACT_ONLY_RE.search(text)) and set(areas) <= {"e2e-evidence", "index-project-knowledge"}
     document_typo = bool(DOC_TYPO_RE.fullmatch(text))
-    build = bool(BUILD_RE.search(text)) and not (plan_only or artifact_only or document_typo)
+    build = bool(BUILD_RE.search(edit_text)) and not (plan_only or artifact_only or document_typo)
 
     if DELEGATION_RE.search(text):
         # Listed first so it is loaded before anything is read into the main context.
@@ -439,6 +452,7 @@ def route_prompt(prompt):
         "documentation_only": documentation_only,
         "follow_up": bool(FOLLOW_UP_RE.fullmatch(text.rstrip(".!? ").removeprefix("ok "))),
         "document_typo": document_typo,
+        "local_rename": bool(build and LOCAL_RENAME_RE.fullmatch(text)),
         "review_feedback": bool(REVIEW_FEEDBACK_RE.search(text)),
     }
 
@@ -475,9 +489,9 @@ def skills_for_request(route, with_superpowers=False):
             process.append(SP_PLAN)
         if route["review_feedback"]:
             process.append(SP_RECEIVE_REVIEW)
-        if route["build"] and not route["documentation_only"]:
+        if route["build"] and not route["documentation_only"] and not route["local_rename"]:
             req.append(SP_TDD)
-        if route["build"]:
+        if route["build"] and not route["local_rename"]:
             req.append(SP_VERIFY)
     return dedupe(req[:1] + process + [s for s in req[1:] if s not in AFTER_WORK]
                   + [s for s in req[1:] if s in AFTER_WORK])
@@ -646,9 +660,11 @@ def required_for_command(command, task=()):
 
 # --------------------------------------------------------------------------- hook commands
 RULE = (
-    "SKILL GATE: load dev-orchestrate first with the Skill tool. Follow ROUTE-001/002 for process, domain, "
+    "SKILL GATE: load dev-orchestrate first if it is not already loaded. Follow ROUTE-001/002 for process, domain, "
     "implementation and verification phases. Route from the current request and confirmed effects. "
     "Print `Skills: ...` before the first edit and list only loaded skills under `Skills applied`. "
+    "For an inapplicable inferred skill, report one line as `Skipped skill: <skill> — <reason>`. "
+    "Required safety skills and tool checks still apply. "
     "Load code-documentation for new code that needs documentation or when the user explicitly asks to add comments or docstrings, "
     "if the skill is available. Keep the comments in scope. For routine maintenance, follow write-maintainable-code. "
     "Use scripts for deterministic work. Delegate large new reads and independent work that needs judgment per "
@@ -673,7 +689,7 @@ def cmd_prompt(p):
         # A follow-up such as "ok làm đi" / "sửa luôn đi" names no area: it continues the previous request.
         needed = st.get("last_request", [])
         areas = [s for s in needed if s in PROMPT_AREAS]
-    if is_work and needed:
+    if is_work:
         st["last_request"] = needed
     elif route["audit_question"]:
         st.pop("last_request", None)
@@ -689,12 +705,12 @@ def cmd_prompt(p):
         initial = [s for s in needed if s not in deferred]
         todo = [s for s in initial if norm(s) not in loaded]
         later = [s for s in needed if s in deferred and norm(s) not in loaded]
-        if areas:
+        if areas and (todo or (later and is_work)):
             text += "\nThis request touches: %s." % ", ".join(areas)
         if todo:
             text += (" %s with the Skill tool before their phase, the ones the next step needs in one message: %s "
                      "(plus any skill actual scope requires). "
-                     "If one clearly does not apply, say why in one line." % ("Load" if is_work else "Likely load",
+                     "Use the skipped-skill format for any inapplicable inferred skill." % ("Load" if is_work else "Likely load",
                                                                                 ", ".join(todo)))
         if later and is_work:
             text += f"\nLoad at test or verification time: {', '.join(later)}."
@@ -938,6 +954,12 @@ def last_assistant_text(tp):
     return ""
 
 
+SKIPPED_SKILL_RE = re.compile(
+    r"^[ \t]*(?:[-*][ \t]+)?Skipped skill:[ \t]*(`?)([a-z][a-z-]*(?::[a-z][a-z-]*)?)\1"
+    r"[ \t]+(?:—|-)[ \t]+\S[^\r\n]*$", re.I | re.M,
+)
+
+
 def cmd_stop(p):
     if p.get("stop_hook_active"):
         return  # second stop in a row: Claude has answered the block once; never loop
@@ -947,13 +969,16 @@ def cmd_stop(p):
     sid = p.get("session_id") or ""
     st = load_state(sid)
     loaded = loaded_skills(p, st)
+    text = p.get("last_assistant_message") or last_assistant_text(tp)
+    skipped = {name.lower() for _, name in SKIPPED_SKILL_RE.findall(text)} - STOP_REQUIRED
     problems = []
-    unrouted = [s for s in st.get("request_required", []) if norm(s) not in loaded]
+    unrouted = [s for s in st.get("request_required", []) if norm(s) not in loaded and s not in skipped]
     if unrouted:
         problems.append(
             "this request touches skills you never loaded: %s. Load them, re-check your work and answer "
-            "against their rules, or say in one line per skill why it does not apply" % ", ".join(unrouted))
-    text = p.get("last_assistant_message") or last_assistant_text(tp)
+            "against their rules. For an inapplicable inferred skill, use 'Skipped skill: <skill> — <reason>'"
+            % ", ".join(unrouted))
+    text = SKIPPED_SKILL_RE.sub("", text)
     m = re.search(r"skills applied", text, re.I)
     if m:
         tail = text[m.end():]

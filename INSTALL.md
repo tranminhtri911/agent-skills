@@ -96,7 +96,7 @@ python3 -m pip install "pillow==13.0.0" "pypdf==6.21.3"
 ## Skill gate (force skills to be loaded at the right time)
 
 Claude only loads skills when it chooses to. The skill gate makes that mandatory with Claude Code hooks:
-a PreToolUse hook denies code edits and test, database or commit commands until the applicable skills are loaded. The hook routes from the current request and the action being taken. Explicit continuations such as `ok làm đi` reuse the prior request. UserPromptSubmit, SubagentStart and post-compaction hooks remind the assistant about routing. A Stop hook checks the required skills and the final "Skills applied" list.
+a PreToolUse hook denies code edits and test, database or commit commands until the applicable skills are loaded. The hook routes from the current request and the action being taken. Explicit continuations such as `ok làm đi` reuse the prior request. UserPromptSubmit, SubagentStart and post-compaction hooks remind the assistant about routing. A Stop hook checks required skills and the final "Skills applied" list. For an inferred skill outside the confirmed scope, use a separate `Skipped skill: <skill> — <reason>` line. Required safety skills and PreToolUse checks still apply.
 
 It is installed by default with `install` and `update` for the Claude targets and for `--target codex` (the old `--with-skill-gate` flag is still accepted and does nothing extra). Opt out with `--without-skill-gate`:
 

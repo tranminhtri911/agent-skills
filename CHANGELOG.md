@@ -2,6 +2,12 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.25 (2026-12-02)
+
+- Treat Claude log analysis and explicit read-only wording as inspection. Keep routing for actual edits, database work and authentication.
+- Route a local-variable rename through the lightweight edit workflow and omit prompts for skills already loaded in the session.
+- Accept explained skips at Stop for inferred skills outside the confirmed scope. Keep safety skills, action gates and accurate skill reporting enforced.
+
 ## 1.0.24 (2026-12-02)
 
 - Reject cyclic dependencies and completed subtasks with open prerequisites.

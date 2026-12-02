@@ -79,6 +79,33 @@ class PromptRoutingTest(unittest.TestCase):
                 self.assertTrue(skill_gate.route_prompt(prompt)["build"])
                 self.assertIn("write-maintainable-code", needs(prompt))
 
+    def test_claude_log_audit_does_not_route_to_database_or_build(self):
+        for prompt in (
+            "thôi bạn nên veriry lai toàn diện 1 lượt check xem có skills nào đang gây ngốn token ko? "
+            "ngoài ra đọc data từ claude dể nhận biết",
+            "đọc log Claude để đếm token, không sửa code",
+            "Read Claude Code logs and count prompt tokens. Do not change code.",
+        ):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(needs(prompt), [])
+        prompt = "review thay đổi trên branch, chỉ đọc"
+        self.assertEqual(needs(prompt), ["dev-orchestrate", "review-code"])
+
+    def test_log_provenance_and_negation_do_not_hide_real_work(self):
+        prompt = "đọc data từ Claude, không sửa code; sau đó thêm migration MySQL và sửa JWT auth token"
+        route = skill_gate.route_prompt(prompt)
+        self.assertTrue(route["build"])
+        self.assertIn("change-database", needs(prompt))
+        self.assertIn("review-security", needs(prompt))
+        self.assertIn(SP + "test-driven-development", needs(prompt))
+
+    def test_local_variable_rename_uses_the_lightweight_edit_route(self):
+        for prompt in ("sửa typo trong tên biến", "rename a local variable in a Python function"):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(needs(prompt), BASE + ["review-code"])
+        self.assertIn(SP + "test-driven-development", needs("rename a local variable and add an auth endpoint"))
+        self.assertIn(SP + "test-driven-development", needs("rename a column in a migration"))
+
     def test_markdown_typo_only_needs_the_router(self):
         self.assertEqual(needs("sửa typo trong README.md"), ["dev-orchestrate"])
         self.assertIn("write-maintainable-code", needs("sửa typo trong app.py"))
@@ -381,11 +408,13 @@ class HookEndToEndTest(unittest.TestCase):
         self.assertIn("test-safely", self.hook("stop")["reason"])
 
     def test_a_new_audit_clears_previous_unrelated_work_on_follow_up(self):
-        self.hook("prompt", prompt="thêm API đăng nhập bằng token")
-        self.hook("prompt", prompt="kiểm tra source xem có thể tối ưu token không")
-        self.hook("prompt", prompt="ok làm đi")
-        self.say("Done.")
-        self.assertIsNone(self.hook("stop"))
+        for audit in ("kiểm tra source xem có thể tối ưu token không", "đọc log Claude, không sửa code"):
+            with self.subTest(audit=audit):
+                self.hook("prompt", prompt="thêm API đăng nhập bằng token")
+                self.hook("prompt", prompt=audit)
+                self.hook("prompt", prompt="ok làm đi")
+                self.say("Done.")
+                self.assertIsNone(self.hook("stop"))
 
     def test_maintenance_can_edit_and_finish_without_code_documentation(self):
         self.hook("prompt", prompt="Sửa docstring của hàm cũ theo giới hạn mới")
@@ -463,6 +492,36 @@ class HookEndToEndTest(unittest.TestCase):
         reason = self.hook("stop")["reason"]
         self.assertIn("change-database", reason)
         self.assertIn(SP + "brainstorming", reason)
+
+    def test_stop_accepts_an_explained_skip_for_an_inferred_non_safety_skill(self):
+        self.hook("prompt", prompt="phân tích lỗi app bị treo")
+        self.load("dev-orchestrate", "review-performance")
+        self.say("Đã phân tích.\nSkills applied: dev-orchestrate, review-performance\n"
+                 "Skipped skill: `implement-frontend` — The hang was in a background process.")
+        self.assertIsNone(self.hook("stop"))
+
+    def test_stop_rejects_an_empty_skip_and_keeps_tool_gate_requirements(self):
+        self.hook("prompt", prompt="phân tích lỗi app bị treo")
+        self.load("dev-orchestrate", "review-performance")
+        self.say("Skipped skill: implement-frontend —   ")
+        self.assertIn("implement-frontend", self.hook("stop")["reason"])
+        self.say("Skipped skill: implement-frontend — The hang was in a background process.")
+        edit = {"file_path": "app/service.py", "new_string": "return []"}
+        reason = self.hook("gate", tool_name="Edit", tool_input=edit)["hookSpecificOutput"]
+        self.assertIn("implement-frontend", reason["permissionDecisionReason"])
+
+    def test_stop_keeps_safety_and_rejects_skills_claimed_and_skipped(self):
+        self.hook("prompt", prompt="Xóa các khảo sát test khỏi danh sách kết quả")
+        self.say("Skipped skill: change-database — No database work.")
+        self.assertIn("change-database", self.hook("stop")["reason"])
+        self.say("Skills applied: implement-frontend\nSkipped skill: implement-frontend — Not needed.")
+        self.assertIn("'Skills applied' names skills never loaded", self.hook("stop")["reason"])
+
+    def test_prompt_does_not_repeat_the_route_when_its_skills_are_already_loaded(self):
+        prompt = "phân tích lỗi app bị treo"
+        self.assertIn("implement-frontend", self.context_of(prompt))
+        self.load("dev-orchestrate", "implement-frontend", "review-performance")
+        self.assertEqual(self.context_of(prompt), "")
 
 
 if __name__ == "__main__":
