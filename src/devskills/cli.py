@@ -301,6 +301,18 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
                            help="protected paths the user approved for this change (repeatable)")
     footprint.set_defaults(handler="devskills.footprint:run")
 
+    closeout = commands.add_parser(
+        "closeout", help="list old versions and caches a finished task left behind; delete only the ids picked (CLOSE-001)")
+    _add_common(closeout)
+    closeout.add_argument("--path", action="append", metavar="DIR",
+                          help="extra folder to scan for old versions, e.g. the E2E evidence root (repeatable)")
+    closeout.add_argument("--keep", type=int, default=1, metavar="N", help="newest versions kept per family (default: 1)")
+    closeout.add_argument("--older-than-days", type=int, default=7, metavar="DAYS",
+                          help="also list runs, logs and E2E task folders unchanged for DAYS days (default: 7, 0 = off)")
+    closeout.add_argument("--delete", nargs="+", metavar="ID",
+                          help="candidate ids from the listing the user picked, or `all`; without it nothing is deleted")
+    closeout.set_defaults(handler="devskills.closeout:run")
+
     simulate = commands.add_parser("simulate", help="run a local stateful simulator (payment, notifications)")
     simulate.add_argument("kind", choices=["payment"])
     simulate.add_argument("--host", default="127.0.0.1")

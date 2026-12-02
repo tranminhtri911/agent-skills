@@ -1,0 +1,43 @@
+"""OPS-015, CLOSE-001, CTX-010: decisions that change what gets done are asked in a dialog, not in prose."""
+
+import unittest
+
+from tests._support import REPO_ROOT
+
+
+def read(relative):
+    return (REPO_ROOT / relative).read_text(encoding="utf-8")
+
+
+class DialogRulesTest(unittest.TestCase):
+    def test_the_decision_table_lists_every_dialog_with_no_first(self):
+        dialog = read("skills/dev-orchestrate/references/approval-dialog.md")
+        table = dialog.split("## Other decisions asked in a dialog (OPS-015)", 1)[1].split("\n## ", 1)[0]
+        for title, first_option in (("➕ Mở rộng phạm vi", "`Chỉ làm đúng yêu cầu`"),
+                                    ("🛠️ Sửa dữ liệu · local", "`Chỉ chạy dry-run`"),
+                                    ("🧹 Dọn dẹp · local", "`Keep everything`"),
+                                    ("🧠 Context", "continue")):
+            row = next(line for line in table.splitlines() if title in line)
+            options = row.split("|")[3]
+            self.assertTrue(options.strip().startswith(first_option), row)
+
+    def test_scope_expansion_and_data_repair_point_at_the_dialog(self):
+        for relative in ("skills/dev-orchestrate/references/core-rules.md",
+                         "skills/discover-codebase/SKILL.md",
+                         "skills/write-maintainable-code/references/refactoring-workflow.md",
+                         "skills/write-maintainable-code/references/changing-existing-code.md",
+                         "skills/dev-orchestrate/references/debugging-workflow.md"):
+            self.assertIn("OPS-015", read(relative), relative)
+        for relative in ("skills/dev-orchestrate/SKILL.md", "tools/agent-rules.md"):
+            text = read(relative)
+            self.assertIn("OPS-015", text, relative)
+            self.assertIn("CLOSE-001", text, relative)
+
+    def test_closeout_checklist_comes_before_the_dialog(self):
+        closeout = read("skills/dev-orchestrate/references/closeout.md")
+        self.assertLess(closeout.index("**checklist**"), closeout.index("**dialog**"))
+        self.assertIn("deletes nothing", closeout)
+
+
+if __name__ == "__main__":
+    unittest.main()

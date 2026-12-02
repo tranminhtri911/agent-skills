@@ -33,7 +33,7 @@ One change at a time. Keep refuted hypotheses in the notes: they stop the next p
 - Fix where the wrong behaviour originates (the shared use case, the query, the boundary that should validate), not where the symptom appears (one screen, one caller).
 - Check whether the same mistake exists in siblings (search for the pattern) and on other paths (admin, worker, import).
 - Never "fix" by: removing validation, widening permissions, swallowing the exception, adding a retry around a non-idempotent call, bumping a timeout without understanding, or editing the test to match wrong output.
-- Data already damaged by the bug: write an idempotent, dry-run-first repair script and ask before running it anywhere but local.
+- Data already damaged by the bug: write an idempotent, dry-run-first repair script. Show the dry-run count, then ask in a dialog before the real run: `🛠️ Sửa dữ liệu · local`, "dry-run only" first (OPS-015). Non-local databases stay OPS-012 + OPS-013.
 
 ## 5. Regression tests
 

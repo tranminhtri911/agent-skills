@@ -985,10 +985,12 @@ def compact_hint(tp, st):
     if step < 1 or step <= st.get("compact_hint_step", 0):
         return ""
     st["compact_hint_step"] = step
-    return ("\nCONTEXT: about %dk tokens are re-sent on every call. Tell the user in one line, at the start of "
-            "your reply: `/compact` to keep working on this task, `/clear` before a new one, and one of them "
-            "before stepping away (an idle cache expiry writes the whole context again) (CTX-010)."
-            % (tokens // 1000))
+    return ("\nCONTEXT: about %dk tokens are re-sent on every call. Before other work, ask the user with the "
+            "interactive question tool (title `🧠 Context · %dk tokens`), options in this order: continue; "
+            "\"I will run `/compact`\" to keep working on this task; \"I will run `/clear`\" before a new one. Say "
+            "that one of them helps before stepping away (an idle cache expiry writes the whole context again). "
+            "You cannot run either command: on compact or clear, stop and wait for the user. No such tool: "
+            "one line at the start of your reply instead (CTX-010)." % (tokens // 1000, tokens // 1000))
 
 
 def last_assistant_text(tp):
@@ -1238,24 +1240,69 @@ def cmd_handoff_save(p):
         write_handoff(p)
 
 
-def cmd_handoff_start(p):
-    """Prune old gate state; point a new session at open work on this branch in a few lines."""
-    sid = p.get("session_id") or ""
-    prune_newest(STATE_DIR, ".json", keep_count(STATE_KEEP_ENV, DEFAULT_STATE_KEEP), protected=state_path(sid))
-    facts = repo_facts(p.get("cwd") or os.getcwd()) if handoff_enabled() else None
-    if not facts:
-        return
+def handoff_note(facts, sid):
+    """One line pointing a new session at open work on this branch; "" when there is none."""
     path = handoff_path(facts)
     sections = read_sections(path)
     status = header_field(sections, "Status")
     if not status.startswith("**open**") or header_field(sections, "Session") == sid:
-        return
+        return ""
     request = (sections.get("Requests (newest first)") or ["(unknown)"])[0]
-    emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": (
-        "HANDOFF: unfinished work on %s, %s, updated %s: \"%s\". If the user continues it, read %s "
-        "instead of re-exploring; otherwise ignore it." % (
-            facts["branch"], status.replace("**", ""), header_field(sections, "Updated"),
-            one_line(request, HANDOFF_REMINDER_REQUEST_CHARS), path))}})
+    return ("HANDOFF: unfinished work on %s, %s, updated %s: \"%s\". If the user continues it, read %s "
+            "instead of re-exploring; otherwise ignore it." % (
+                facts["branch"], status.replace("**", ""), header_field(sections, "Updated"),
+                one_line(request, HANDOFF_REMINDER_REQUEST_CHARS), path))
+
+
+# CLOSE-001: task artifacts (evidence runs, logs, E2E screenshots) grow with long tasks and E2E runs.
+# At session start the hook measures them and, above the threshold, asks Claude to offer `DS closeout`.
+CLOSEOUT_AT_ENV = "DEVSKILLS_CLOSEOUT_AT_MB"
+DEFAULT_CLOSEOUT_AT_MB = 500
+CLOSEOUT_ARTIFACT_DIRS = (".devskills", "evidence", "deploy/evidence", "docs/evidence", "tests/evidence",
+                          "e2e/evidence")
+CLOSEOUT_SCAN_FILE_LIMIT = 200_000  # bounds the walk on huge folders; the estimate is then a lower bound
+BYTES_PER_MB = 1024 * 1024
+
+
+def artifact_megabytes(top):
+    """Approximate size of the project's task artifact folders, in MB; stops counting after the file limit."""
+    total, counted = 0, 0
+    for name in CLOSEOUT_ARTIFACT_DIRS:
+        for current, _, files in os.walk(os.path.join(top, name)):
+            for file_name in files:
+                try:
+                    total += os.lstat(os.path.join(current, file_name)).st_size
+                except OSError:
+                    continue
+                counted += 1
+                if counted >= CLOSEOUT_SCAN_FILE_LIMIT:
+                    return total // BYTES_PER_MB
+    return total // BYTES_PER_MB
+
+
+def closeout_note(top):
+    """One line asking Claude to offer closeout when artifacts exceed the threshold; "" otherwise or when off."""
+    if not top or os.environ.get(CLOSEOUT_AT_ENV, "").strip() == "0":
+        return ""
+    threshold = keep_count(CLOSEOUT_AT_ENV, DEFAULT_CLOSEOUT_AT_MB)
+    megabytes = artifact_megabytes(top)
+    if megabytes < threshold:
+        return ""
+    return ("CLOSEOUT: task artifacts in this project (.devskills, evidence) take about %d MB. Before new work, "
+            "offer CLOSE-001 in one line; if the user agrees, run `DS closeout --json`, show its checklist "
+            "(every path and size), then its dialog, and delete only the ids the user picks." % megabytes)
+
+
+def cmd_handoff_start(p):
+    """Prune old gate state; point a new session at open work on this branch and at artifacts worth cleaning."""
+    sid = p.get("session_id") or ""
+    prune_newest(STATE_DIR, ".json", keep_count(STATE_KEEP_ENV, DEFAULT_STATE_KEEP), protected=state_path(sid))
+    cwd = p.get("cwd") or os.getcwd()
+    facts = repo_facts(cwd) if handoff_enabled() else None
+    top = facts["top"] if facts else (git_output(cwd, "rev-parse", "--show-toplevel") if os.path.isdir(cwd) else None)
+    notes = [note for note in (handoff_note(facts, sid) if facts else "", closeout_note(top)) if note]
+    if notes:
+        emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(notes)}})
 
 
 GATE_COMMANDS = {"prompt": cmd_prompt, "gate": cmd_gate, "subagent": cmd_subagent, "compact": cmd_compact,

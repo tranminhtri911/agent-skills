@@ -2,7 +2,7 @@
 name: dev-orchestrate
 description: "Use when a repository task needs routing, from a question about its code to a ticket, fix, test, review or commit. Start here, then apply the skills for the requested work. Triggers (vi): làm task, sửa lỗi, tính năng, test, review, commit. General programming questions can be answered directly."
 metadata:
-  version: "1.0.28"
+  version: "1.0.29"
   suite: devskills
 ---
 
@@ -63,6 +63,7 @@ Risk comes from side effects, not diff size. `DS risk` suggests; you may raise i
 Every model call re-sends the whole context. Retained thinking, images and long outputs grow it each turn.
 
 - **Compact early.** Offer `/compact` at about 150–200k tokens to keep working, `/clear` before an unrelated task. Offer one of them before the user steps away, because an idle cache expiry writes the whole context again (400–900k tokens measured).
+- **Ask in a popup.** When the `CONTEXT:` hint arrives, ask with the interactive question tool (`🧠 Context · <N>k tokens`): continue / "I will run `/compact`" / "I will run `/clear`". Claude cannot run either command: on compact or clear, stop and wait. No such tool: one line at the start of the reply.
 - **Long chains run in fresh contexts.** Split E2E runs with many screenshots and long plans into subagent batches (E2E-016, SPEC-011), each with its own context.
 - **Images cost about 1.4–1.8k tokens each.** Open only the image that proves a step, cropped to the element or region, at most 1280 px wide. Check text and structure from the DOM or accessibility snapshot instead. Never re-open an image you already judged. After about 40 images in one context, continue in a fresh runner.
 - **Large documents by search.** Find passages in a long plan, spec or `plan.md` with `python3 .knowledge/build.py --search "<terms>"` or open the sub task file. Read only the listed lines; never page through a large file in many reads.
@@ -74,6 +75,7 @@ Local work needed for the task proceeds without per-command confirmation: read, 
 - **Cloud (OPS-011)**: no cloud connection or use of any profile, key, token, service account, SSO session or ambient credential — read-only list/get/describe, identity checks, login, connection tests and remote plans included — until you have warned (exact actions, account/profile, environment, target, risks/costs) and the user explicitly approved those actions. Do not connect to discover the account first.
 - **Non-local databases (OPS-012)**: no connection or operation on any database outside this machine — SELECT, schema/plan inspection, health checks, backups, writes, migrations; via CLI, ORM, apps, tests, MCP, SSH, tunnels or remote contexts — without the same warning (exact queries, server, database, purpose, risks) and explicit approval. Existing sessions, credentials or a localhost tunnel are not permission.
 - **Approval dialog (OPS-013)**: supported interactive confirmation tool, short icon/action/environment title (`🗄️ Đọc DB · STG`), refusal first, scoped approval second; silence, defaults and timeouts are not consent. No suitable tool → say so and wait in chat. [approval-dialog.md](references/approval-dialog.md).
+- **Decisions in a dialog (OPS-015)**: work beyond the request, a real data-repair run on a local DB, closeout (CLOSE-001) and the context hint (CTX-010) are asked with the same dialog, "no" first. Suggestions that change nothing now stay in the report.
 - **Target classification (OPS-014)**: judge the affected resource, not where the command starts. Proven local proceeds; non-local follows OPS-011/012; unknown is resolved from scripts/config/mounts/port owners (from env files only the target keys, never secret values — AGENT-003), otherwise treated as non-local.
 - Other destructive actions on known or suspected non-local servers (delete/overwrite data, permissions, infrastructure, deploy) need confirmation for that target and effect. Approval persists only for the exact actions and targets approved.
 
@@ -86,6 +88,20 @@ Business behavior changes load test-safely during scoping (TEST-013). Maintenanc
 ## Final report
 
 Short, linked to evidence: what changed and why; behavior and blast radius; key files/contracts/schema; tests run with results and tests not run with reason; screenshot/performance/security evidence; residual risks and next actions; release/recovery notes when relevant; `Skills applied` with rule IDs.
+
+**CLOSE-001 Closeout.** Free disk after the report. Priority:
+- after a long or large task (R2/R3, several runs, spec groups);
+- after an E2E run;
+- when a `CLOSEOUT:` session note says artifacts passed 500 MB;
+- after any other task that created artifacts.
+
+Procedure:
+- `DS closeout [--path <scratch folder>] --json` lists and deletes nothing.
+- Candidates: older versions of any family with two or more versions (newest kept), artifacts unchanged for 7+ days, regenerable caches.
+- Before deleting, show the checklist: every path with its size, and the total MB per category and overall.
+- Then one OPS-013 dialog (`🧹 Dọn dẹp · local`) from the JSON `dialog`: "keep everything" first; each category with size, paths and why.
+- `DS closeout --delete <picked ids>`, then report the MB freed.
+- Git-tracked files and shared caches are never candidates. A code-only task with no note skips this. [closeout.md](references/closeout.md).
 
 **HANDOFF-001.** Hooks copy the last reply's key lines, the requests, uncommitted files and loaded skills into `~/.devskills/handoff/<project>__<branch>.md` at every stop, compaction and session end. Keep the next step and open questions as bullets in the report so an abrupt stop loses nothing. A new session that starts with a `HANDOFF:` note reads that file, not the whole history, when the user continues the work.
 

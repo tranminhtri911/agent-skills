@@ -14,6 +14,7 @@ Use for Strict mode; Lightweight and Standard follow MODE-001 in the entrypoint.
    For new/changed HTTP endpoints, review API-011 coverage per method/path before handover: invocation, fields, success/error samples, permissions, data effects and execution evidence status (design-api `references/endpoint-examples.md`). A generic schema/example or a passing `api-diff` does not establish sample completeness.
    Run `DS api-examples --spec docs/openapi.json --file docs/api-examples.json --run <id>` (`api.examples`, required by API/API-spec rosters; optional contracts extra). Use `run-tests --capture` for claimed local evidence and review actual export/policy/business scope separately; format and limits are in design-api `references/automatic-examples.md`.
 7. **G6 Release.** Deploy or publish only within the user's authorization; prepare a reviewable result before any required approval. Local data processing is ordinary task work.
+8. **G7 Closeout (CLOSE-001).** Always after a long or large task or an E2E run; otherwise when the task created artifacts. `DS closeout --json` (plus `--path` for scratch folders), the checklist with every path and size, one dialog per category with size and why, then `DS closeout --delete <picked ids>`. Details: [closeout.md](closeout.md).
 
 Plans, specs and decision records go into the project's `docs/` or `specs/` folder, following its existing convention (details in design-change). If the project has `.knowledge/INDEX.md`, rebuild it after adding documents (index-project-knowledge).
 

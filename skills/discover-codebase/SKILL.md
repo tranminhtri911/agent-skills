@@ -2,7 +2,7 @@
 name: discover-codebase
 description: "Use when tracing existing repository code, callers, data flow or the impact of a proposed change. Triggers (vi): đọc code, tìm code, code này chạy thế nào, luồng hiện tại, ảnh hưởng file nào, bảng nào bị tác động."
 metadata:
-  version: "1.0.28"
+  version: "1.0.29"
   suite: devskills
 ---
 
@@ -26,7 +26,7 @@ Build an evidence-based picture of a feature before editing: screens, routes, cl
 6. **Data and side effects.** For every table touched: transaction boundary and every writer of that table — API, admin, workers, batch, imports, migrations (CTX-003). For multi-tenant code trace tenant identity through UI → API → query → cache → job (CTX-004). List external effects: payments, email/SMS, queues, files, third-party APIs.
 7. **Fill the context map** (`agent_must_fill`): confirmed entry points, call chain, invariants, transaction boundaries, other writers, external side effects, trust boundaries, facts seen in code vs assumptions vs unknowns, risk level.
    For maintenance/update/refactor, also identify the full old commit and working-tree snapshot, read the old implementations/callers, and record preserved cases versus requested differences (CHG-004/005). Specs support this comparison; report conflicts with observed old behavior before treating them as a change requirement. Details when write-maintainable-code is available: its `references/changing-existing-code.md`, preservation contract.
-8. **Decide the scope.** Files to change, files affected, confidence. If new findings require work beyond the user's request, explain the proposed expansion and wait for approval; continue the work already in scope (CTX-007, AGENT-012). A revised plan alone does not authorize unrelated changes.
+8. **Decide the scope.** Files to change, files affected, confidence. If new findings require work beyond the user's request, ask in a dialog (dev-orchestrate OPS-015: `➕ Mở rộng phạm vi`, "only the request" first, the extra work and why below) and wait; continue the work already in scope (CTX-007, AGENT-012). A revised plan alone does not authorize unrelated changes.
 9. **Route the next skills.** Use the confirmed behavior, risk and requested next step with dev-orchestrate's ROUTE-001. Load each owner before working in its area and name the owners in the output.
 
 ## Rules

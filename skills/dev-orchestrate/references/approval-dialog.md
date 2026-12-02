@@ -21,6 +21,21 @@ Below the title show the exact command/query or tool action, account/profile, se
 
 Offer a clear refusal and a scoped approval, such as `Từ chối` and `Cho phép đúng thao tác này`. Put refusal first when the UI preselects the first choice. Selection is not submission: only an explicit submitted answer, or a clear matching reply in chat, grants approval. Do not use a preselected approval or mark approval as recommended.
 
+## Other decisions asked in a dialog (OPS-015)
+
+The same dialog rules (short title, details, "no" first, silence is no) apply to decisions that change what gets done. A line in prose scrolls by unread; a dialog gets an explicit answer.
+
+| Decision | Short title | Options, "no" first | Details below the title |
+| --- | --- | --- | --- |
+| Work beyond the request (CTX-007, AGENT-012) | ➕ Mở rộng phạm vi · <area> | `Chỉ làm đúng yêu cầu` / `Làm thêm: <exact extra work>` | files and behavior it adds, why it is needed, risk of leaving it |
+| Data repair script for damage a bug left (local DB) | 🛠️ Sửa dữ liệu · local | `Chỉ chạy dry-run` / `Chạy thật trên DB local` | the script, the rows it changes (dry-run count), backup or undo |
+| Closeout of task artifacts (CLOSE-001) | 🧹 Dọn dẹp · local | `Keep everything` / one option per category | checklist of every path and size, why each category is safe |
+| Context budget (CTX-010) | 🧠 Context · <N>k tokens | continue / `I will run /compact` / `I will run /clear` | why: every call re-sends the context |
+
+- A repair script on a non-local database stays OPS-012 + OPS-013 (`🗄️ Sửa dữ liệu · STG`).
+- No answer: continue only the work already in scope; never start the extra work or the real run.
+- Suggestions that change nothing now (a theme, a library, a convention doc) stay in the report's next actions, not in a dialog.
+
 ## Example tool payload
 
 Synthetic example only; the command is not executed. For `request_user_input_async` the title belongs inside the question string:

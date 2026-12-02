@@ -253,6 +253,7 @@ Old backups are removed automatically:
 - Every install or update also prunes the backups of the other targets (for example `~/.agents/skills`) to the same count.
 - Handoff files keep the newest **10** in `~/.devskills/handoff/`; `DEVSKILLS_HANDOFF_KEEP=20` keeps more.
 - Skill-gate session state keeps the newest **20** files in `~/.claude/state/skill-gate/`, pruned when a session starts; `SKILL_GATE_STATE_KEEP=50` keeps more.
+- Project task artifacts are not pruned silently: `ds.py closeout` lists old versions, artifacts unchanged for **7** days and caches, and deletes only what the user picks. A session-start note asks for it when `.devskills/` and evidence folders pass **500 MB**; `DEVSKILLS_CLOSEOUT_AT_MB=1000` changes the threshold, `0` turns the note off.
 
 ### Sharing a release ZIP
 

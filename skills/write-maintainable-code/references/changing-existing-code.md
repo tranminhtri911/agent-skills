@@ -26,7 +26,7 @@ When in doubt on a money or calculation path: separate, compare, then switch.
 
 ## Rules
 
-- **CHG-001 plan the footprint.** Before editing, list the files/symbols you will change and why (in the plan or context map). `DS footprint --scope '<glob>' …` flags edits outside it; if findings require work beyond the user's request, propose it and wait for approval (CTX-007, AGENT-012). Review behavior inside planned files too; a matching path does not authorize unrelated changes.
+- **CHG-001 plan the footprint.** Before editing, list the files/symbols you will change and why (in the plan or context map). `DS footprint --scope '<glob>' …` flags edits outside it; if findings require work beyond the user's request, ask in a dialog and wait (CTX-007, AGENT-012, dev-orchestrate OPS-015). Review behavior inside planned files too; a matching path does not authorize unrelated changes.
 - **CHG-002 add, don't rewrite.** Extend through the project's existing extension points first (new handler in the dispatch map, new enum case, subclass, event listener, config); otherwise one of the seams below. Running logic is edited only at the single connection point.
 - **CHG-003 protected paths.** Code listed in `.devskills.toml` `[change] protected_paths` (e.g. `app/Services/Booking/BookingAmountCalculator.php`, `billing/**`) changes only with the user's explicit approval for this change, plus characterization tests; `footprint` fails otherwise (`--allow-protected` records the approval).
 - **CHG-004 keep contracts.** Public function signatures, API fields, DB columns, events and queue payloads stay compatible: add optional parameters with defaults or a new function/field; deprecate before removing; never change the meaning of an existing name.

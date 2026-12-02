@@ -2,6 +2,24 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.29 (2026-12-02)
+
+- Closeout to free disk after finished tasks (CLOSE-001):
+  - New `DS closeout` lists what tasks left behind and deletes nothing by default.
+  - Older versions of any family with two or more versions, newest kept (`--keep`, default 1).
+  - Families: evidence runs, check logs, `name-<stamp>.ext`, `name_v2.ext`, plus the plain `name.ext` when a newer version exists.
+  - Artifacts unchanged for 7+ days: runs, check logs, E2E task folders (`--older-than-days`, `0` = off).
+  - Regenerable caches: `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`.
+  - The E2E evidence root is scanned automatically; `--path` adds other folders.
+  - Never: git-tracked files, symlinks, paths outside the scanned roots, `node_modules`, `.venv`.
+  - JSON carries a checklist (every path and size), totals per category and a ready dialog: "keep everything" first, largest category first, at most four options.
+  - `--delete <ids>` removes only the picked ids and reports the MB freed.
+- Session start: a `CLOSEOUT:` note when `.devskills/` and evidence folders pass 500 MB (`DEVSKILLS_CLOSEOUT_AT_MB`, `0` = off).
+- dev-orchestrate: CLOSE-001 with its priority (long or large task, E2E, size note, other artifacts), step G7, `references/closeout.md`.
+- Agent rules and the plan carry the same rule.
+- Context hint (CTX-010) becomes a popup: at each 200k-token step Claude asks with the interactive question tool (`🧠 Context · <N>k tokens`: continue / I will run `/compact` / I will run `/clear`) and stops on compact or clear, since it cannot run either command.
+- Decisions in a dialog (OPS-015): work beyond the request (`➕ Mở rộng phạm vi`, "only the request" first) and a real data-repair run on a local DB (`🛠️ Sửa dữ liệu · local`, dry-run first) are asked with the OPS-013 dialog instead of prose. Suggestions that change nothing now stay in the report.
+
 ## 1.0.28 (2026-12-02)
 
 Token savings from measured sessions: subagents started at about 37k tokens and loaded 4–18 skills (about 2k each); main sessions ran to 800–930k tokens, and idle cache expiries re-wrote up to 892k at once.

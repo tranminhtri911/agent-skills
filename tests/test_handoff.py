@@ -108,6 +108,20 @@ class HandoffHookTest(HandoffCase):
         self.assertLessEqual(len(context), 600, "the reminder stays a few lines; the file is read only on demand")
         self.assertIsNone(self.hook("handoff-start", session="s1", source="resume"), "the writing session knows it")
 
+    def test_large_task_artifacts_ask_for_closeout_at_session_start(self):
+        write(self.repo, ".devskills/logs/tests.e2e-20260101-000000/out.log", b"x" * (2 * 1024 * 1024))
+        small = {"DEVSKILLS_CLOSEOUT_AT_MB": "1", "DEVSKILLS_HANDOFF": "off"}
+
+        context = self.hook("handoff-start", session="s2", source="startup",
+                            env_extra=small)["hookSpecificOutput"]["additionalContext"]
+
+        self.assertIn("CLOSEOUT", context)
+        self.assertIn("2 MB", context)
+        self.assertIn("DS closeout --json", context)
+        self.assertIsNone(self.hook("handoff-start", session="s3", source="startup"), "below the default 500 MB")
+        self.assertIsNone(self.hook("handoff-start", session="s4", source="startup",
+                                    env_extra={"DEVSKILLS_CLOSEOUT_AT_MB": "0"}), "0 turns the note off")
+
     def test_outside_a_repository_or_when_turned_off_nothing_is_written(self):
         write(self.repo, "app/save.py", "changed\n")
         self.hook("handoff-save", env_extra={"DEVSKILLS_HANDOFF": "off"})

@@ -32,7 +32,7 @@ After each step: run the focused tests. Commit-sized steps make a failing step e
 - Touch only what the goal needs; note other smells for later instead of fixing them in passing.
 - No formatting sweeps, renames or dependency upgrades mixed into a refactor diff (CODE-009); they hide real changes from review.
 - Keep the project's patterns (CTX-009): a refactor is not the place to introduce a new architecture.
-- When the call-site map reveals work beyond the user's request, propose the expansion and wait for approval (CTX-007, AGENT-012); `DS footprint --scope '<glob>'` shows file edits outside the plan, while behavior changes inside planned files still need review.
+- When the call-site map reveals work beyond the user's request, ask in a dialog and wait (CTX-007, AGENT-012, dev-orchestrate OPS-015); `DS footprint --scope '<glob>'` shows file edits outside the plan, while behavior changes inside planned files still need review.
 - On complex running logic, decide refactor vs leaving it and adding beside it (changing-existing-code.md): a refactor is justified by the change it enables, not by taste.
 
 ## 5. Prove it

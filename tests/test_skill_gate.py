@@ -404,6 +404,8 @@ class HookEndToEndTest(unittest.TestCase):
         self.assertIn("/clear", hint)
         self.assertIn("200k", hint)
         self.assertIn("stepping away", hint)
+        self.assertIn("interactive question tool", hint, "the user picks in a popup, not a line that scrolls by")
+        self.assertIn("stop and wait", hint, "Claude cannot run /compact or /clear itself")
         self.call(399_999)
         self.assertNotIn("/compact", self.context_of("tiếp"))
         self.call(400_000)
