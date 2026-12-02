@@ -2,7 +2,7 @@
 name: discover-codebase
 description: "Use when tracing existing repository code, callers, data flow or the impact of a proposed change. Triggers (vi): đọc code, tìm code, code này chạy thế nào, luồng hiện tại, ảnh hưởng file nào, bảng nào bị tác động."
 metadata:
-  version: "1.0.25"
+  version: "1.0.26"
   suite: devskills
 ---
 
@@ -17,16 +17,17 @@ Build an evidence-based picture of a feature before editing: screens, routes, cl
 1. **Project knowledge first.** If `.knowledge/INDEX.md` exists: run `python3 .knowledge/build.py --check` (rebuild when `STALE`), find passages with `python3 .knowledge/build.py --search "<terms>"` and read only the listed mirror lines (`rg` for exact strings), and verify exact wording, PDF pages and spreadsheet cells in the linked originals. If the project has documents (`docs/`, `specs/`, tickets, Office/PDF files) but no index, create one with index-project-knowledge.
 2. **Repository instructions.** Read `CLAUDE.md`, `AGENTS.md`, `.claude/rules/`, `CONTRIBUTING`, lint and editor configs. They define conventions you must keep.
 3. **Inventory.** `DS inspect --feature <keywords> [--run <id>]` writes `context-map.json` and `context-map.md`: stack and versions from manifests, test commands, DB engines, feature files with roles, symbols and their callers, DB entities, secret files (never read), and uncommitted changes to preserve.
-5. **Code graph (optional, CodeGraph).** `inspect` reports `code_graph` in the context map. The flag is `--codegraph auto|on|off` (default: env `DEVSKILLS_CODEGRAPH`, then `.devskills.toml [integrations] codegraph`, then `auto`).
-   - When `code_graph.available` is true, use the read-only CLI instead of grep + read loops: `codegraph explore "<feature words>"`, `codegraph callers <Symbol> --json`, `codegraph impact <Symbol> --depth 2 --json`. `inspect` already saved an exploration (`codegraph-explore.md`) and the tests affected by current changes.
+4. **Code graph (optional, CodeGraph, CTX-005).** `inspect` reports `code_graph` in the context map. The flag is `--codegraph auto|on|off` (default: env `DEVSKILLS_CODEGRAPH`, then `.devskills.toml [integrations] codegraph`, then `auto`).
+   - With `codegraph_*` MCP tools in the session, use them first: one `codegraph_explore` with the feature words or symbol names, then `codegraph_callers`, `codegraph_impact` or `codegraph_node` for one symbol.
+   - Otherwise, when `code_graph.available` is true, use the read-only CLI instead of grep + read loops: `codegraph explore "<feature words>"`, `codegraph callers <Symbol> --json`, `codegraph impact <Symbol> --depth 2 --json`. `inspect` already saved an exploration (`codegraph-explore.md`) and the tests affected by current changes.
    - Read a file directly when CodeGraph prints a ⚠️ pending-sync banner for it, and always before editing the exact lines.
    - Not indexed or `off`: continue with `inspect` + reading. Never run `codegraph init`/`index` yourself — tell the user it is available (`codegraph init` creates `.codegraph/` and a file watcher).
-6. **Read along the call chain**, in the suggested order: route/screen → service/use case → repository/model → migration/schema → jobs/webhooks → tests. Read callers of anything you will change (CTX-001), including generated clients, serializers, reflection and string-based references (CTX-002).
-7. **Data and side effects.** For every table touched: transaction boundary and every writer of that table — API, admin, workers, batch, imports, migrations (CTX-003). For multi-tenant code trace tenant identity through UI → API → query → cache → job (CTX-004). List external effects: payments, email/SMS, queues, files, third-party APIs.
-8. **Fill the context map** (`agent_must_fill`): confirmed entry points, call chain, invariants, transaction boundaries, other writers, external side effects, trust boundaries, facts seen in code vs assumptions vs unknowns, risk level.
+5. **Read along the call chain**, in the suggested order: route/screen → service/use case → repository/model → migration/schema → jobs/webhooks → tests. Read callers of anything you will change (CTX-001), including generated clients, serializers, reflection and string-based references (CTX-002).
+6. **Data and side effects.** For every table touched: transaction boundary and every writer of that table — API, admin, workers, batch, imports, migrations (CTX-003). For multi-tenant code trace tenant identity through UI → API → query → cache → job (CTX-004). List external effects: payments, email/SMS, queues, files, third-party APIs.
+7. **Fill the context map** (`agent_must_fill`): confirmed entry points, call chain, invariants, transaction boundaries, other writers, external side effects, trust boundaries, facts seen in code vs assumptions vs unknowns, risk level.
    For maintenance/update/refactor, also identify the full old commit and working-tree snapshot, read the old implementations/callers, and record preserved cases versus requested differences (CHG-004/005). Specs support this comparison; report conflicts with observed old behavior before treating them as a change requirement. Details when write-maintainable-code is available: its `references/changing-existing-code.md`, preservation contract.
-9. **Decide the scope.** Files to change, files affected, confidence. If new findings require work beyond the user's request, explain the proposed expansion and wait for approval; continue the work already in scope (CTX-007, AGENT-012). A revised plan alone does not authorize unrelated changes.
-10. **Route the next skills.** Use the confirmed behavior, risk and requested next step with dev-orchestrate's ROUTE-001. Load each owner before working in its area and name the owners in the output.
+8. **Decide the scope.** Files to change, files affected, confidence. If new findings require work beyond the user's request, explain the proposed expansion and wait for approval; continue the work already in scope (CTX-007, AGENT-012). A revised plan alone does not authorize unrelated changes.
+9. **Route the next skills.** Use the confirmed behavior, risk and requested next step with dev-orchestrate's ROUTE-001. Load each owner before working in its area and name the owners in the output.
 
 ## Rules
 
@@ -40,7 +41,7 @@ Build an evidence-based picture of a feature before editing: screens, routes, cl
 
 ## Output to the user (short)
 
-Conventions to follow (reference module + bases/helpers to reuse), entry points, the call chain in one or two lines, data touched and other writers, invariants, side effects, tests that cover it, unknowns that change the design, the proposed scope, and the skills routed next (step 10). Example invariants: "one successful charge per payment request", "stock never negative", "tenant A never reads tenant B's orders".
+Conventions to follow (reference module + bases/helpers to reuse), entry points, the call chain in one or two lines, data touched and other writers, invariants, side effects, tests that cover it, unknowns that change the design, the proposed scope, and the skills routed next (step 9). Example invariants: "one successful charge per payment request", "stock never negative", "tenant A never reads tenant B's orders".
 
 ## Common mistakes
 
@@ -50,6 +51,6 @@ Conventions to follow (reference module + bases/helpers to reuse), entry points,
 | Ignoring the batch job that writes the same table | Search for the table name and model across jobs/commands |
 | Trusting the ORM model over the migrations | Read the actual migrations/schema in the repo |
 | Treating `inspect` hits as understanding | Hits are leads; confirm by reading the code |
-| Mapping a delete/lock/transaction flow, then specifying it without change-database | Step 10: the tables in the map route to change-database before any spec or edit |
+| Mapping a delete/lock/transaction flow, then specifying it without change-database | Step 9: the tables in the map route to change-database before any spec or edit |
 | Writing a new API client, error class or base model next to the existing one | Reuse the project's base listed in "Project conventions"; extend it if it lacks something |
 | Copying a pattern from the internet instead of from the repo | Imitate the reference module's structure, naming and tests |

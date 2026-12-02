@@ -123,6 +123,20 @@ class DelegateSubagentRoutingTest(unittest.TestCase):
         self.assertIn("A read-only task", hook)
         self.assertIn("needs none", hook)
 
+    def test_subagents_load_only_the_skills_of_their_work(self):
+        # Routing, planning and delegation happened in the main thread; a subagent loading them pays tokens twice.
+        source = read(REPO_ROOT / "tools" / "skill-gate" / "skill-gate.py")
+        hook = source.split("def cmd_subagent", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("brainstorming", hook)
+        self.assertIn("stay with the main thread", hook)
+        self.assertIn("process skills", rule_text("DLG-003"))
+        templates = read(SKILL_DIR / "references" / "brief-templates.md")
+        self.assertIn("## Skills by kind of work", templates)
+        for number, title in enumerate(TEMPLATES, start=1):
+            body = templates.split(f"## {number}. {title}", 1)[1].split("\n## ", 1)[0]
+            with self.subTest(template=title):
+                self.assertIn("Skills:", body, f"{title} does not say which skills the subagent loads")
+
     def test_requests_that_read_new_material_or_run_in_parallel_get_the_hint(self):
         gate = load_gate()
         delegating = ("Đọc toàn bộ folder deploy/evidence/no63_5 rồi tóm tắt case nào OK, case nào NG",

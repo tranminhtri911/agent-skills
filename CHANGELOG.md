@@ -2,6 +2,17 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.26 (2026-12-02)
+
+- Code lookup starts from the code graph (CTX-005) in the main thread and in subagents:
+  - The always-loaded agent rule, dev-orchestrate and discover-codebase prefer one `codegraph_explore` (MCP, else the CLI) when a `.codegraph/` index exists; grep/Read confirm details and the exact lines before an edit.
+  - The SubagentStart hint and the code-reading brief templates carry the same lookup line.
+- Subagents load only the skills of what they touch:
+  - Process skills (brainstorming, writing-plans, delegate-subagent) stay with the main thread.
+  - Every brief template has a `Skills:` line, and a "Skills by kind of work" table lists them.
+- discover-codebase procedure steps are numbered 1–9 without a gap.
+- The Stop check reads only the last `Skills applied` section, so skill names mentioned earlier in the reply no longer block finishing and cost an extra turn.
+
 ## 1.0.25 (2026-12-02)
 
 - Treat Claude log analysis and explicit read-only wording as inspection. Keep routing for actual edits, database work and authentication.

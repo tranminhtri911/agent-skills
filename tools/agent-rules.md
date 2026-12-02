@@ -12,6 +12,7 @@ Context (DLG-001..004):
 - Use one runner per batch for long E2E (E2E-016).
 - Keep decisions, edits and approvals in the main thread.
 - Search project documents with `python3 .knowledge/build.py --search "<terms>"` before opening whole files.
+- Code lookup (CTX-005), main thread and subagents: with `codegraph_*` MCP tools or a `.codegraph/` index, start with one `codegraph_explore` (CLI `codegraph explore`); use `codegraph_callers`/`codegraph_impact` for callers and blast radius. Grep/Read only to confirm a detail, for files under a pending-sync banner, and before editing exact lines. No index: grep and read; never run `codegraph init` or `index` yourself.
 
 Documents use lists or check items, one fact per line. Bold values and verdicts. Use `>` for NG, risks and open questions. Keep product terms in the system's language. In Vietnamese add the translation on first use, e.g. `終日料金 (giá cả ngày)`. HTML documents use full desktop width, a folding left menu and blocks, searchable dropdown filters, pagination for long lists, and embedded images. Phone-width checks apply to product screens.
 

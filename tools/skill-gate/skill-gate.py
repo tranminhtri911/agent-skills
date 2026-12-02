@@ -873,7 +873,11 @@ def cmd_subagent(p):
         "edits nothing and runs no test, database or commit command needs none: keep your context for the task. "
         "Otherwise decide what it touches (data, screens, endpoints, external calls, auth, tests...) and load "
         "dev-orchestrate plus those domain skills with the Skill tool before working. Code edits and "
-        "test/DB/commit commands are blocked until they are loaded. Report only skills you actually loaded.")}})
+        "test/DB/commit commands are blocked until they are loaded. "
+        "Routing, planning and delegation stay with the main thread: "
+        "skip process skills such as brainstorming, writing-plans and delegate-subagent. "
+        "Code lookup (CTX-005): with codegraph_* MCP tools or a .codegraph/ index, start with one codegraph_explore; "
+        "grep/Read only to confirm a detail or before editing exact lines. Report only skills you actually loaded.")}})
 
 
 def cmd_compact(p):
@@ -979,9 +983,10 @@ def cmd_stop(p):
             "against their rules. For an inapplicable inferred skill, use 'Skipped skill: <skill> — <reason>'"
             % ", ".join(unrouted))
     text = SKIPPED_SKILL_RE.sub("", text)
-    m = re.search(r"skills applied", text, re.I)
-    if m:
-        tail = text[m.end():]
+    # The report section is the last mention; an earlier one in the body would turn example skill names into claims.
+    mentions = list(re.finditer(r"skills applied", text, re.I))
+    if mentions:
+        tail = text[mentions[-1].end():]
         claimed = [s for s in ALL_SKILLS if re.search(r"(?<![\w:-])%s(?![\w-])" % re.escape(s), tail)]
         claimed += ["superpowers:" + s for s in re.findall(r"superpowers:([a-z-]+)", tail)]
         ghost = dedupe(s for s in claimed if norm(s) not in loaded)

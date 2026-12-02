@@ -2,7 +2,7 @@
 name: dev-orchestrate
 description: "Use when a repository task needs routing, from a question about its code to a ticket, fix, test, review or commit. Start here, then apply the skills for the requested work. Triggers (vi): làm task, sửa lỗi, tính năng, test, review, commit. General programming questions can be answered directly."
 metadata:
-  version: "1.0.25"
+  version: "1.0.26"
   suite: devskills
 ---
 
@@ -53,6 +53,7 @@ Risk comes from side effects, not diff size. `DS risk` suggests; you may raise i
 ## Core rules (every task)
 
 - Trace entry points, callers, data and side effects before editing. Reuse project conventions and keep the diff in scope (CTX-009, CHG-001..006, AGENT-012).
+- CTX-005: when `codegraph_*` MCP tools or a `.codegraph/` index exist, look code up with `codegraph_explore` first (callers/impact for blast radius), in the main thread and in subagent briefs; grep/Read confirm details and the exact lines before an edit.
 - Verify claims against inspected source or captured output. Mark assumptions, mocks and verification that could not run (AGENT-006, AGENT-011).
 - Read [core rules](references/core-rules.md) for architecture, resources and dependencies when those areas apply.
 - Before committing, verify the user's author and committer identity and exclude AI attribution (AGENT-013). [Commit identity](references/commit-identity.md).

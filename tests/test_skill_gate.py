@@ -493,6 +493,13 @@ class HookEndToEndTest(unittest.TestCase):
         self.assertIn("change-database", reason)
         self.assertIn(SP + "brainstorming", reason)
 
+    def test_only_the_last_skills_applied_section_is_checked(self):
+        # Mentioning "Skills applied" in the body used to turn every later example skill name into a claim.
+        self.load("dev-orchestrate")
+        self.say("Main ends with `Skills applied`; a subagent loads e.g. implement-backend or test-safely.\n\n"
+                 "Skills applied\n- dev-orchestrate: ROUTE-001")
+        self.assertIsNone(self.hook("stop"))
+
     def test_stop_accepts_an_explained_skip_for_an_inferred_non_safety_skill(self):
         self.hook("prompt", prompt="phân tích lỗi app bị treo")
         self.load("dev-orchestrate", "review-performance")

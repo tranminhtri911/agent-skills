@@ -2,12 +2,27 @@
 
 Fill the angle brackets; delete lines that do not apply. Keep the brief short: the inputs and the return contract matter more than background.
 
+## Skills by kind of work
+
+The main thread already routed and planned, so a subagent loads only the skills of what it touches (DLG-003).
+
+| Subagent work | `Skills:` line in the brief |
+| --- | --- |
+| Read, search, trace or summarize; no edits, tests, DB or commits | none |
+| Run tests or a build and interpret failures | test-safely |
+| UI E2E or checklist run with evidence | test-safely, e2e-evidence, verify-ui (+ ui-ux-pro-max) |
+| Implement a plan's sub tasks | dev-orchestrate, write-maintainable-code, code-style + the domain owners of its files (implement-backend, change-database, design-api, implement-frontend …) |
+
+- Never in a subagent: brainstorming, writing-plans, delegate-subagent, task-spec planning. They belong to the main thread.
+- Code lookup when the project has `codegraph_*` MCP tools or a `.codegraph/` index (CTX-005): put the `Look up code with` line of template 2 in every brief that reads code.
+
 ## 1. Read and summarize a document (sonnet)
 
 ```
 Goal: <question the summary must answer>, used to <decision or edit it feeds>.
 Read: <path or URL>, <pages / sheets / sections>. Skip <parts already known>.
 Already known: <facts from this session; do not repeat them>.
+Skills: none (read-only).
 Scope: read-only. Do not open .env, keys or credential files.
 Return (max 15 bullets):
 - the answer to the goal first;
@@ -23,6 +38,8 @@ Return (max 15 bullets):
 Goal: how <behavior> works today in <module>, to decide <change>.
 Start at: <entry point: route, screen, command, function>.
 Already known: <files read in the main thread, ruled-out paths>.
+Look up code with: one codegraph_explore "<behavior or symbol names>" (MCP; CLI `codegraph explore`), then codegraph_callers / codegraph_impact; grep/Read only to confirm a line. <Drop this line when the project has no code graph.>
+Skills: none (read-only).
 Scope: read-only; no edits, no test runs, no database connections.
 Return (max 300 words):
 - call chain entry → service → data, one line per hop with path:line;
@@ -38,6 +55,8 @@ Use `rg` or a script for literal matches and extraction from known formats. Use 
 ```
 Goal: list every <definition / use / file / endpoint / value> of <X> in <folders>.
 Search with: <names, patterns>; ignore <vendor, build, generated folders>.
+Symbols and callers: codegraph_search / codegraph_callers when the project has a code graph; `rg` for literal text.
+Skills: none (read-only).
 Scope: read-only.
 Return: a table <path:line | match | one-line context>, then the total count.
 If there are more than 50 matches, return the first 50 and the count.
@@ -51,7 +70,7 @@ When the result is an exit status, counts and error lines, run a background comm
 Goal: run <build / test suite / lint / E2E checklist for task X> and report the outcome.
 Command or procedure: <exact command, working directory> (or: e2e-evidence for <task>).
 Target: <local URL / disposable stack>. Approved by the user: "<quoted approval, if any>".
-Load these skills first: <test-safely, e2e-evidence, verify-ui …>.
+Skills: <test-safely, e2e-evidence, verify-ui … per "Skills by kind of work">; load them first.
 Scope: may write only <report folder / evidence folder>; no source edits, no push.
 Return (max 20 lines):
 - verdict: pass / fail / blocked, with counts;
