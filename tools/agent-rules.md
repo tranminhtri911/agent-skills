@@ -1,5 +1,5 @@
 # Development skills (devskills)
-Start repository work with `dev-orchestrate`. Load each needed skill once before its phase (ROUTE-001, MODE-001). Real data, contracts, permissions and external effects keep their safety skills. A small conceptual question gets a direct answer. End with "Skills applied" and rule IDs.
+Main thread: start repository work with `dev-orchestrate`; a subagent never loads it (DLG-003). Load each needed skill once before its phase (ROUTE-001, MODE-001). Real data, contracts, permissions and external effects keep their safety skills. A small conceptual question gets a direct answer. End with "Skills applied" and rule IDs.
 
 UI: reuse the project's comparable screens, components and tokens (CTX-009); `ui-ux-pro-max` only where no project pattern fits. Rendered UI verification, UX review, broken layout and every UI E2E run load `verify-ui` + `ui-ux-pro-max` and report the widths and states checked (FE-010, FE-014).
 
@@ -7,7 +7,7 @@ Context (DLG-001..004):
 - Use scripts and filtered output for deterministic work. Group large reads or independent work that needs judgment via `delegate-subagent`.
 - Start fresh for independent work, resume the same source, and fork when most of this conversation is needed.
 - Cap models at the session's own. Announce `▶ Session <what> · model <m> · effort <e>` and `✔ Session <what> · model <m> · effort <e> · <result>` (effort `default` = not passed).
-- Use the session's model for plans, specs and code outside a finished plan's sub task (SPEC-012).
+- Use the session's model for plans and specs (SPEC-012). Code edits by risk: R0 haiku, R1 sonnet with a complete brief (files, exact change, Verify command), R2/R3 or unclear work the session's model; the main thread reviews the diff (DLG-002, SPEC-011).
 - For a long finished plan, preview groups with `DS spec groups --task <task>`. Group about 4–8 h and choose the model by sub task risk (SPEC-011).
 - Use one runner per batch for long E2E (E2E-016).
 - Keep decisions, edits and approvals in the main thread.

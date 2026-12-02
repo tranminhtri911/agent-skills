@@ -2,7 +2,7 @@
 name: verify-ui
 description: "Use when inspecting rendered web or mobile UI, diagnosing layout defects, capturing screenshots or running UI E2E. Triggers (vi): kiểm tra UI, review giao diện, kiểm tra responsive, vỡ layout, tràn chữ, chụp màn hình."
 metadata:
-  version: "1.0.32"
+  version: "1.0.33"
   suite: devskills
 ---
 
@@ -22,7 +22,7 @@ Themes: when the app supports light/dark, capture each changed screen with `--co
 
 ## Hand-offs — load these too when the condition holds
 
-Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task.
+Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task in the main thread.
 
 - Fixing what the capture shows → **REQUIRED:** implement-frontend.
 - Test data, seeds or a test server for the capture → **REQUIRED:** test-safely.

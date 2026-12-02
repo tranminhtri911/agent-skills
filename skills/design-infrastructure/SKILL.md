@@ -2,7 +2,7 @@
 name: design-infrastructure
 description: "Use when reviewing or changing cloud infrastructure or infrastructure code, including networks, compute, storage, managed databases or IAM. Triggers (vi): hạ tầng, AWS, GCP, Terraform, VPC, Cloud Run, security group."
 metadata:
-  version: "1.0.32"
+  version: "1.0.33"
   suite: devskills
 ---
 
@@ -16,7 +16,7 @@ Private by default, least privilege always, everything in code, and nothing appl
 
 ## Hand-offs — load these too when the condition holds
 
-Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task.
+Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task in the main thread.
 
 - New or widened access, public exposure, secrets → **REQUIRED:** review-security.
 - More than one reasonable topology, or production impact → **REQUIRED:** design-change.

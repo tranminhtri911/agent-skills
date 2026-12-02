@@ -2,7 +2,7 @@
 name: review-performance
 description: "Use when diagnosing slow code, resource growth or bottlenecks in threads, queries, caches, workers or large streams. Triggers (vi): chạy chậm, lag, treo, tối ưu hiệu năng, rò rỉ bộ nhớ, N+1, cache."
 metadata:
-  version: "1.0.32"
+  version: "1.0.33"
   suite: devskills
 ---
 
@@ -14,7 +14,7 @@ Measure first, pick the concurrency model by workload, bound every resource, and
 
 ## Hand-offs — load these too when the condition holds
 
-Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task.
+Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task in the main thread.
 
 - N+1, missing indexes, slow queries on large tables (query plans, IDX-008/009), long transactions, pool exhaustion → **REQUIRED:** change-database.
 - Timeouts, queues, retries or back-pressure → **REQUIRED:** design-reliability.

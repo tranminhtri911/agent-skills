@@ -54,6 +54,10 @@ class PromptRoutingTest(unittest.TestCase):
          ["write-maintainable-code", "review-code", SP + "test-driven-development"]),
         ("nghiên cứu lỗi chậm rồi sửa luôn", ["review-performance", "write-maintainable-code", "review-code"], []),
         ("tối ưu bảo mật đăng nhập bằng token", ["review-security"], []),
+        # "token" alone is the LLM's; next to an auth word it is security work.
+        ("flow này Ok đảm bảo chất lượng nhung ôtis ưu token chư", [], ["review-security"]),
+        ("refresh token hết hạn thì app bị logout, sửa đi", ["review-security"], []),
+        ("token của API bị lộ trong log", ["review-security"], []),
     ]
 
     def test_requests_route_to_the_skills_their_work_touches(self):
@@ -690,7 +694,8 @@ class HookEndToEndTest(unittest.TestCase):
         output = self.hook("agent-diff", tool_response={"content": [{"type": "text", "text": "done"}]}, **call)
         text = output["hookSpecificOutput"]["additionalContext"]
         self.assertIn("SUBAGENT DIFF", text)
-        self.assertIn("`git diff -- app/fee.py`", text)
+        self.assertIn("R0/R1 `git diff --stat`", text)
+        self.assertIn("R2/R3 the full `git diff -- app/fee.py`", text)
         self.assertIn("Read the new files: app/fee_test.py", text)
         self.assertNotIn("other.py", text, "the main thread's earlier change is not the subagent's")
 
@@ -705,7 +710,7 @@ class HookEndToEndTest(unittest.TestCase):
         notification = ("<task-notification><task-id>a1</task-id><tool-use-id>toolu_bg</tool-use-id>"
                         "<status>completed</status></task-notification>")
         text = self.context_of(notification)
-        self.assertIn("It also committed: review `git diff ", text)
+        self.assertIn("It also committed: `git diff --stat ", text)
         self.assertEqual(self.context_of(notification), "", "a repeated notification without new changes adds nothing")
 
     def test_a_subagent_that_changed_nothing_or_ran_outside_a_repository_adds_nothing(self):
@@ -715,6 +720,28 @@ class HookEndToEndTest(unittest.TestCase):
                 call = {"cwd": cwd, "tool_name": "Agent", "tool_use_id": "toolu_ro"}
                 self.hook("agent-start", tool_input={"prompt": "read the spec"}, **call)
                 self.assertIsNone(self.hook("agent-diff", tool_response={"content": []}, **call))
+
+    def test_a_subagent_cannot_load_the_skills_that_route_plan_or_delegate(self):
+        for skill in ("dev-orchestrate", "delegate-subagent", "superpowers:brainstorming", "writing-plans"):
+            with self.subTest(skill=skill):
+                denied = self.hook("skill", agent_id="a9", tool_name="Skill", tool_input={"skill": skill})
+                reason = denied["hookSpecificOutput"]["permissionDecisionReason"]
+                self.assertIn("never loads", reason)
+                self.assertIn("DLG-003", reason)
+        self.assertIsNone(self.hook("skill", agent_id="a9", tool_name="Skill", tool_input={"skill": "code-style"}))
+        self.assertIsNone(self.hook("skill", tool_name="Skill", tool_input={"skill": "dev-orchestrate"}),
+                          "the main thread routes with it")
+
+    def test_a_long_subagent_result_gets_one_size_line(self):
+        long_result = "fact\n" * 1500
+        output = self.hook("agent-diff", cwd=str(self.home), tool_name="Agent", tool_use_id="toolu_x",
+                           tool_response={"content": [{"type": "text", "text": long_result}]})
+        self.assertIn("SUBAGENT RESULT: this result is 7k characters", output["hookSpecificOutput"]["additionalContext"])
+        self.assertIsNone(self.hook("agent-diff", cwd=str(self.home), tool_name="Agent", tool_use_id="toolu_y",
+                                    tool_response={"content": [{"type": "text", "text": "short"}]}))
+        notification = ("<task-notification><tool-use-id>toolu_z</tool-use-id><status>completed</status>"
+                        "<result>%s</result></task-notification>" % long_result)
+        self.assertIn("SUBAGENT RESULT", self.context_of(notification))
 
     def test_page_hints_stop_after_three_per_session(self):
         page = {"tool_name": "Bash", "tool_input": {"command": "sed -n '1,500p' app.py"}}

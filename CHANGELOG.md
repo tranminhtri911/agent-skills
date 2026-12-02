@@ -2,6 +2,22 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.33 (2026-12-02)
+
+Subagent token cost (measured since 2026-11-02: 126 subagents, 918M input tokens; sonnet 543M, session-model 339M).
+
+- A subagent can no longer load dev-orchestrate, delegate-subagent, brainstorming or writing-plans (new PreToolUse hook on Skill, DLG-003):
+  - measured: 30 of 32 implementer subagents loaded dev-orchestrate today, because the always-loaded rule starts with it;
+  - the rule now reads "Main thread: start repository work with dev-orchestrate; a subagent never loads it";
+  - domain skills say dev-orchestrate routes the whole task "in the main thread".
+- Code edits pick the model by risk (DLG-002, the user's choice):
+  - R0 mechanical → haiku; R1 local logic → sonnet, only with a complete brief (files, exact change, Verify command);
+  - R2/R3 and unclear work → the session's model; the main thread reviews the diff on the session's model.
+- `SUBAGENT DIFF` reviews by risk, as SPEC-011: R0/R1 `git diff --stat` plus Verify and tests, R2/R3 the full diff.
+- `SUBAGENT RESULT` line when a subagent's result is over 4k characters (measured median 3.2k, p90 12.5k), at most 3 per session.
+- "token" alone no longer routes to review-security; it needs an auth word nearby (login, đăng nhập, auth, JWT, session, refresh, API, cookie, CSRF).
+- New eval scenario EV63.
+
 ## 1.0.32 (2026-12-02)
 
 - The main thread reviews a subagent by its diff only (DLG-005, REV-009):

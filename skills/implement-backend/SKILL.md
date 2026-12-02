@@ -2,7 +2,7 @@
 name: implement-backend
 description: "Use when analyzing or implementing server-side logic, including handlers, services, jobs, uploads and external clients. Triggers (vi): backend, xử lý nghiệp vụ, controller, service, job nền, batch, upload file."
 metadata:
-  version: "1.0.32"
+  version: "1.0.33"
   suite: devskills
 ---
 
@@ -16,7 +16,7 @@ Follow the existing module layout and framework conventions, and make every requ
 
 ## Hand-offs — load these too when the condition holds
 
-Backend work almost always crosses another skill's area. Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task.
+Backend work almost always crosses another skill's area. Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task in the main thread.
 
 - Any query, repository, ORM model, stored procedure, transaction, lock or delete → **REQUIRED:** change-database.
 - A new or changed endpoint, request/response or error format → **REQUIRED:** design-api.

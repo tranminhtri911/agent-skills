@@ -2,7 +2,7 @@
 name: review-security
 description: "Use when code crosses a trust boundary or handles authentication, authorization, tenants, user input, uploads, payments or secrets. Triggers (vi): bảo mật, đăng nhập, phân quyền, token, dữ liệu cá nhân, XSS, lộ secret."
 metadata:
-  version: "1.0.32"
+  version: "1.0.33"
   suite: devskills
 ---
 
@@ -14,7 +14,7 @@ Find the trust boundaries, check each attack class that applies, prove the impor
 
 ## Hand-offs — load these too when the condition holds
 
-Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task.
+Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task in the main thread.
 
 - SQL injection, tenant filters in queries, who may delete which rows → **REQUIRED:** change-database.
 - Endpoint auth, error leakage, rate limits → **REQUIRED:** design-api.

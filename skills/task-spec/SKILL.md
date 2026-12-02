@@ -2,7 +2,7 @@
 name: task-spec
 description: "Use when producing a written ticket spec or task plan with plan.html, subtasks and a test checklist. Triggers (vi): viết spec, lên plan cho ticket, chia task, estimate task, require.md, plan.html."
 metadata:
-  version: "1.0.32"
+  version: "1.0.33"
   suite: devskills
 ---
 
@@ -14,7 +14,7 @@ One folder per task turns a raw requirement into a plan people can review and wo
 
 ## Hand-offs — load these too when the condition holds
 
-Load each with the Skill tool before writing that part; dev-orchestrate routes the whole task.
+Load each with the Skill tool before writing that part; dev-orchestrate routes the whole task in the main thread.
 
 - Reading the code the task touches (current flow, callers, data) → **REQUIRED:** discover-codebase.
 - Options, tradeoffs, risks and rollout → **REQUIRED:** design-change; and the domain skill of every area the plan changes (change-database, design-api, implement-backend, implement-frontend, design-reliability, review-security, review-performance).

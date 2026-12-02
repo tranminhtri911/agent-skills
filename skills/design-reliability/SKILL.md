@@ -2,7 +2,7 @@
 name: design-reliability
 description: "Use when handling duplicate effects, partial failures, retries, timeouts, recovery or delivery across jobs and external systems. Triggers (vi): gửi trùng, job chạy trùng, thử lại, mất mạng, timeout, đồng bộ, sao lưu lên Drive."
 metadata:
-  version: "1.0.32"
+  version: "1.0.33"
   suite: devskills
 ---
 
@@ -14,7 +14,7 @@ Failures are normal: design what happens on timeout, duplicate, partial completi
 
 ## Hand-offs — load these too when the condition holds
 
-Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task.
+Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task in the main thread.
 
 - Transactions, row/advisory locks, outbox or idempotency tables → **REQUIRED:** change-database.
 - Proving failure paths with simulators or fault injection → **REQUIRED:** test-safely.

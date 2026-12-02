@@ -169,16 +169,23 @@ class ModelCapTest(unittest.TestCase):
         self.assertIn("one writer per file", code_row)
         self.assertIn("SPEC-011", code_row)
 
-    def test_code_without_a_plan_runs_on_the_session_model(self):
+    def test_code_edits_pick_the_model_by_risk_and_the_main_thread_reviews_the_diff(self):
+        # The user's choice (12/2026): R0/R1 edits with a complete brief run on haiku/sonnet; R2/R3 and unclear work
+        # stay on the session's model; quality is kept by the main thread's diff review on the session's model.
         text = read(SKILLS / "delegate-subagent" / "SKILL.md")
         table = text.split("(DLG-001)\n", 1)[1].split("\n## ", 1)[0]
         code_row = next(line for line in table.splitlines() if line.startswith("| Code edits"))
+        self.assertIn("R1 sonnet with a complete brief", code_row)
         self.assertIn("session's own model", code_row)
         self.assertIn("without a `model` override", code_row)
         model_rule = text.split("(DLG-002)\n", 1)[1].split("\n## ", 1)[0]
         code_line = next(line for line in model_rule.splitlines() if line.startswith("- **Code edits**"))
-        self.assertIn("SPEC-011", code_line, "smaller models write code only for sub tasks of a finished plan")
-        self.assertIn("SPEC-011", read(REPO_ROOT / "tools" / "agent-rules.md"))
+        for phrase in ("R0 mechanical → haiku", "R1 local logic → sonnet, only with a complete brief", "R2/R3",
+                       "never above the session's model", "`SUBAGENT DIFF`", "SPEC-011"):
+            self.assertIn(phrase, code_line)
+        rules = read(REPO_ROOT / "tools" / "agent-rules.md")
+        self.assertIn("Code edits by risk", rules)
+        self.assertIn("SPEC-011", rules)
 
     def test_main_model_means_no_model_override(self):
         """`main model` is inherited, never named: naming `opus` on a Sonnet session would exceed the user's choice."""

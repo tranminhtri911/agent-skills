@@ -2,7 +2,7 @@
 name: design-api
 description: "Use when analyzing or changing an HTTP API, webhook or event contract, including payloads, pagination, errors, compatibility and endpoint idempotency. Triggers (vi): thêm API, sửa endpoint, request/response, webhook, phân trang API, mã lỗi."
 metadata:
-  version: "1.0.32"
+  version: "1.0.33"
   suite: devskills
 ---
 
@@ -14,7 +14,7 @@ An API is a contract other code depends on. Describe it explicitly, validate and
 
 ## Hand-offs — load these too when the condition holds
 
-Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task.
+Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task in the main thread.
 
 - Handler, service or job code behind the endpoint → **REQUIRED:** implement-backend.
 - The endpoint reads or writes the database → **REQUIRED:** change-database.

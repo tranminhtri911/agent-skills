@@ -13,9 +13,11 @@ Subcommands (hook payload JSON on stdin):
   gate      PreToolUse        -> deny code edits / test, DB, commit commands until routed skills are loaded; a
                                  shell command that prints a large page, file or diff gets a one-line read hint
   read      PreToolUse Read   -> read hint for a whole large file, a saved tool output or a file read again
+  skill     PreToolUse Skill  -> deny a subagent dev-orchestrate, delegate-subagent and the planning skills
   agent-start PreToolUse Agent/Task -> record the repository state a subagent starts from
-  agent-diff  PostToolUse Agent/Task -> name the files a foreground subagent changed and the diff to review; a
-                                 background subagent's changes are named when its <task-notification> arrives
+  agent-diff  PostToolUse Agent/Task -> name the files a foreground subagent changed and the diff to review by risk,
+                                 and flag a result over 4k characters; a background subagent gets the same when its
+                                 <task-notification> arrives
   subagent  SubagentStart     -> tell a subagent to load its own skills
   compact   SessionStart      -> after compaction: soft reminder (loaded skills stay valid)
   stop      Stop              -> block finishing a request whose skills were neither loaded nor validly skipped, or a
@@ -162,7 +164,11 @@ PROMPT_AREAS = {
         "partial failure", "compensation", "dead letter",
     ],
     "review-security": [
-        "bao mat", "security", "dang nhap", "login", "logout", "dang ky", "signup", "auth", "token", "mat khau",
+        "bao mat", "security", "dang nhap", "login", "logout", "dang ky", "signup", "auth", "mat khau",
+        # "token" alone is usually the LLM's ("ôtis ưu token"): it counts only next to an auth word.
+        "access token", "refresh token", "api token", "bearer token",
+        "re:tokens?\\b.*\\b(?:dang\\s+nhap|login|auth\\w*|xac\\s+thuc|jwt|bearer|oauth|refresh|api|session|phien|csrf|cookie)",
+        "re:(?:dang\\s+nhap|login|auth\\w*|xac\\s+thuc|jwt|bearer|oauth|refresh|api|session|phien|csrf|cookie)\\b.*\\btokens?",
         "password", "phan quyen", "quyen", "permission", "role", "phien dang nhap", "session token", "cookie", "cors", "xss",
         "injection", "secret", "api key", "ma hoa", "encrypt", "du lieu ca nhan", "privacy", "oauth", "jwt",
         "xac thuc", "xac quyen", "kiem soat truy cap", "authorization", "authentication", "csrf",
@@ -1090,7 +1096,14 @@ AGENT_TOOLS = ("Agent", "Task")
 AGENT_SNAPSHOTS_KEPT = 10
 SNAPSHOT_FILES_MAX = 2000
 DIFF_FILES_SHOWN = 15
-NOTIFIED_TOOL_USE_RE = re.compile(r"<task-notification>.*?<tool-use-id>([^<\s]+)</tool-use-id>.*?</task-notification>", re.S)
+NOTIFICATION_RE = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
+NOTIFIED_TOOL_USE_RE = re.compile(r"<tool-use-id>([^<\s]+)</tool-use-id>")
+NOTIFIED_RESULT_RE = re.compile(r"<result>(.*?)</result>", re.S)
+# Measured: background results returned to the main thread had a median of 3.2k characters, p90 12.5k, max 26k,
+# against a return contract of about 300 words; each stays in the main context for every later call.
+RESULT_HINT_CHARS = 4000
+RESULT_HINT = ("SUBAGENT RESULT: this result is %dk characters and stays in the context for every later call. Note only "
+               "its conclusion and sources, and brief later subagents for at most 300 words (DLG-003).")
 
 
 def repository_state(cwd):
@@ -1156,36 +1169,76 @@ def subagent_diff_text(snapshot):
         more = " (+%d more, see `git status`)" % (len(changed) - len(shown)) if len(changed) > len(shown) else ""
         text += " Changed since it started: %s%s." % (", ".join(shown), more)
         if tracked:
-            text += " Review `git diff -- %s`." % " ".join(shlex.quote(path) for path in tracked)
+            text += (" Review by risk: R0/R1 `git diff --stat`, then the task's Verify and tests, the full diff only on "
+                     "a mismatch; R2/R3 the full `git diff -- %s`." % " ".join(shlex.quote(path) for path in tracked))
         if new:
             text += " Read the new files: %s." % ", ".join(new)
     if committed:
-        text += " It also committed: review `git diff %s..%s`." % (head_before[:12], head[:12])
+        text += " It also committed: `git diff --stat %s..%s` (the full diff for R2/R3)." % (head_before[:12], head[:12])
     return text + " Use review-code before relying on it or continuing (DLG-005, REV-009)."
 
 
+def response_text(response):
+    """The text a foreground Agent/Task call returned to the main thread."""
+    if isinstance(response, str):
+        return response
+    if isinstance(response, dict):
+        response = response.get("content") or response.get("result") or ""
+        if isinstance(response, str):
+            return response
+    if isinstance(response, list):
+        return "\n".join(item.get("text", "") for item in response if isinstance(item, dict))
+    return ""
+
+
+def finished_agent_notes(tool_use_id, result, st):
+    """The diff line and, for a long result, the size line of one finished subagent; [] when neither applies."""
+    notes = []
+    snapshot = st.get("agent_snapshots", {}).get(tool_use_id or "")
+    if snapshot:
+        notes.append(subagent_diff_text(snapshot))
+    if len(result) > RESULT_HINT_CHARS and take_read_hint(st, "result"):
+        notes.append(RESULT_HINT % (len(result) // 1000))
+    return [note for note in notes if note]
+
+
 def cmd_agent_diff(p):
-    """PostToolUse Agent/Task: name a foreground subagent's changes; a background one is checked on its notification."""
+    """PostToolUse Agent/Task: notes on a foreground subagent; a background one is checked on its notification."""
     response = p.get("tool_response")
     if isinstance(response, dict) and (response.get("isAsync") or response.get("status") == "async_launched"):
         return
     sid = p.get("session_id") or ""
     st = load_state(sid)
-    snapshot = st.get("agent_snapshots", {}).get(p.get("tool_use_id") or "")
-    if not snapshot:
-        return
-    text = subagent_diff_text(snapshot)
+    notes = finished_agent_notes(p.get("tool_use_id"), response_text(response), st)
     save_state(sid, st)
-    if text:
-        emit({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}})
+    if notes:
+        emit({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "\n".join(notes)}})
 
 
 def notified_subagent_diffs(prompt, st):
-    """Diff lines for background subagents whose <task-notification> is in this prompt."""
-    snapshots = st.get("agent_snapshots", {})
-    texts = [subagent_diff_text(snapshots[tool_use_id]) for tool_use_id in NOTIFIED_TOOL_USE_RE.findall(prompt)
-             if tool_use_id in snapshots]
-    return "\n".join(text for text in texts if text)
+    """Notes for the background subagents whose <task-notification> is in this prompt."""
+    notes = []
+    for block in NOTIFICATION_RE.findall(prompt):
+        tool_use_id = NOTIFIED_TOOL_USE_RE.search(block)
+        result = NOTIFIED_RESULT_RE.search(block)
+        notes += finished_agent_notes(tool_use_id and tool_use_id.group(1), result.group(1) if result else "", st)
+    return "\n".join(notes)
+
+
+# Routing, planning and delegation stay with the main thread (DLG-003). Measured on 12/2026: 30 of 32 implementer
+# subagents loaded dev-orchestrate although their brief and the gate said not to, because the always-loaded rule
+# starts with it; each load stays in the subagent's context for about 30 calls.
+NEVER_IN_SUBAGENT = {"dev-orchestrate", "delegate-subagent", "brainstorming", "writing-plans"}
+
+
+def cmd_skill(p):
+    """PreToolUse Skill: deny a subagent the skills that route, plan or delegate."""
+    if not p.get("agent_id"):
+        return
+    skill = norm((p.get("tool_input") or {}).get("skill"))
+    if skill in NEVER_IN_SUBAGENT:
+        deny("SKILL GATE: a subagent never loads %s: the main thread already routed, planned and delegated this work "
+             "(DLG-003). Load only the skills your brief's `Skills:` line names, or those the gate asks for." % skill)
 
 
 def cmd_subagent(p):
@@ -1690,9 +1743,9 @@ def cmd_handoff_start(p):
         emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(notes)}})
 
 
-GATE_COMMANDS = {"prompt": cmd_prompt, "gate": cmd_gate, "read": cmd_read, "agent-start": cmd_agent_start,
-                 "agent-diff": cmd_agent_diff, "subagent": cmd_subagent, "compact": cmd_compact, "stop": cmd_stop,
-                 "codex-style": cmd_codex_style}
+GATE_COMMANDS = {"prompt": cmd_prompt, "gate": cmd_gate, "read": cmd_read, "skill": cmd_skill,
+                 "agent-start": cmd_agent_start, "agent-diff": cmd_agent_diff, "subagent": cmd_subagent,
+                 "compact": cmd_compact, "stop": cmd_stop, "codex-style": cmd_codex_style}
 # The handoff is not part of the gate: SKILL_GATE=off leaves it on; DEVSKILLS_HANDOFF=off turns it off.
 HANDOFF_COMMANDS = {"handoff-prompt": cmd_handoff_prompt, "handoff-save": cmd_handoff_save,
                     "handoff-start": cmd_handoff_start}

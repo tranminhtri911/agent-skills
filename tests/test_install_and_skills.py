@@ -302,8 +302,8 @@ class InstallerTest(unittest.TestCase):
         first = run("install", "--skills", "dev-orchestrate", "--with-skill-gate")
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
         data = json.loads(settings_path.read_text(encoding="utf-8"))
-        self.assertEqual(len(gate_commands(data)), 13,
-                         "prompt, gate, read, agent-start, agent-diff, subagent, compact and stop hooks, plus 5 handoff hooks")
+        self.assertEqual(len(gate_commands(data)), 14,
+                         "prompt, gate, read, skill, agent-start, agent-diff, subagent, compact and stop hooks, plus 5 handoff hooks")
         self.assertIn(other_hook, data["hooks"]["PreToolUse"][0]["hooks"], "existing hooks are kept")
         self.assertEqual(data["model"], "sonnet")
         self.assertTrue((claude_dir / "hooks" / "skill-gate.py").is_file())

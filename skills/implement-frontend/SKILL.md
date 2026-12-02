@@ -2,7 +2,7 @@
 name: implement-frontend
 description: "Use when specifying, building or fixing web or mobile UI, including forms, state, navigation, layout and themes. Triggers (vi): làm giao diện, sửa màn hình, form, nút, widget, dark mode, sửa vỡ layout. Rendered review is handled by verify-ui."
 metadata:
-  version: "1.0.32"
+  version: "1.0.33"
   suite: devskills
 ---
 
@@ -24,7 +24,7 @@ One folder per feature/screen, components split by responsibility, every UI stat
 
 ## Hand-offs — load these too when the condition holds
 
-Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task.
+Load each with the Skill tool before working on that part; dev-orchestrate routes the whole task in the main thread.
 
 - Any visible change → **REQUIRED:** verify-ui before handing over.
 - The screen needs a new or changed endpoint or field → **REQUIRED:** design-api.

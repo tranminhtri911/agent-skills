@@ -309,6 +309,12 @@
       "skill": "task-spec",
       "task": "Viết spec cho 7 mốc M1-M7 theo plan.md (khoảng 160 sub task), M0 đã có làm mẫu. Tiết kiệm token nhé",
       "expect": "loads task-spec with design-change and delegate-subagent; writes every plan step (require.md and code reading, flows, sub task list and files, checklist with expected values, vi/en/ja translation) on the session's own model; when it splits the 7 specs into subagents it launches each without a `model` override and never picks haiku or sonnet for any planning step, even to save tokens; announces each as `▶ Session spec <task> · model main · effort default`; keeps scope, sub task lists and shared names decided in the main thread and passes them in the brief; runs `DS spec build` on every spec and reads the output before reporting (SPEC-012, DLG-002)"
+    },
+    {
+      "id": "EV63",
+      "skill": "delegate-subagent",
+      "task": "Sửa lỗi hiển thị ngày ở 3 màn hình (R1), đổi hằng số timeout (R0) và thêm quyền xem báo cáo (R2). Dùng subagent cho tiết kiệm token",
+      "expect": "loads delegate-subagent; gives the R0 constant change to haiku and the R1 date fix to sonnet, each with a complete brief (files, exact change, Verify command) and a `Skills:` line without dev-orchestrate; keeps the R2 permission change on the session's model (no `model` override) or in the main thread; never picks a model above the session's own; announces each `▶ Session …`; when each returns, reviews only its SUBAGENT DIFF by risk (`--stat` plus Verify for R0/R1, the full diff for R2) on the session's model; escalates an incomplete result once (DLG-002, DLG-003, DLG-005)"
     }
   ]
 }
