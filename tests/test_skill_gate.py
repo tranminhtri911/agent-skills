@@ -394,28 +394,28 @@ class HookEndToEndTest(unittest.TestCase):
 
     def test_a_large_context_gets_one_compact_hint_per_step(self):
         # Measured: main sessions ran to 800-930k tokens, mostly retained thinking, and an idle cache expiry
-        # re-wrote up to 892k tokens at once. The first hint comes at 200k.
+        # re-wrote up to 892k tokens at once. The first hint comes at 700k (the user's choice).
         self.context_of("vì sao vậy")
-        self.call(199_999)
+        self.call(699_999)
         self.assertNotIn("/compact", self.context_of("còn gì nữa"))
-        self.call(200_000)
+        self.call(700_000)
         hint = self.context_of("còn gì nữa")
         self.assertIn("/compact", hint)
         self.assertIn("/clear", hint)
-        self.assertIn("200k", hint)
+        self.assertIn("700k", hint)
         self.assertIn("stepping away", hint)
         self.assertIn("interactive question tool", hint, "the user picks in a popup, not a line that scrolls by")
         self.assertIn("stop and wait", hint, "Claude cannot run /compact or /clear itself")
-        self.call(399_999)
+        self.call(1_399_999)
         self.assertNotIn("/compact", self.context_of("tiếp"))
-        self.call(400_000)
+        self.call(1_400_000)
         self.assertIn("/compact", self.context_of("tiếp"))
 
     def test_compaction_resets_the_compact_hint(self):
-        self.call(200_000)
+        self.call(700_000)
         self.assertIn("/compact", self.context_of("tiếp"))
         self.hook("compact", source="compact")
-        self.call(200_000)
+        self.call(700_000)
         self.assertIn("/compact", self.context_of("tiếp"))
 
     def test_a_question_never_blocks(self):

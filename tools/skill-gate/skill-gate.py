@@ -21,7 +21,7 @@ Subcommands (hook payload JSON on stdin):
   The handoff commands run even with SKILL_GATE=off; DEVSKILLS_HANDOFF=off turns them off.
 
 The prompt hook also asks Claude to offer /compact or /clear once each time the context passes another
-200k tokens; env SKILL_GATE_COMPACT_AT=<tokens> changes the step, 0 turns the hint off.
+700k tokens; env SKILL_GATE_COMPACT_AT=<tokens> changes the step, 0 turns the hint off.
 
 Inside a subagent (payload with agent_id) the gate asks only for the skills of the action itself: routing and the
 main request's areas were handled by the main thread, whose brief names the domain skills (DLG-003). Only the
@@ -947,8 +947,8 @@ def cmd_compact(p):
 # Every model call re-sends the whole conversation, so a long session costs more per call than the work it does:
 # The hint offers /compact or /clear at each threshold step. The hook cannot run either command.
 # Measured on long main sessions: 800-930k tokens, mostly retained thinking; an idle cache expiry re-wrote up to
-# 892k tokens in one call. CTX-010 asks for compaction at about 150-200k.
-COMPACT_HINT_STEP_TOKENS = 200_000
+# 892k tokens in one call. The user chose one hint per 700k tokens (CTX-010).
+COMPACT_HINT_STEP_TOKENS = 700_000
 TRANSCRIPT_TAIL_BYTES = 400_000
 
 
@@ -986,7 +986,8 @@ def compact_hint(tp, st):
         return ""
     st["compact_hint_step"] = step
     return ("\nCONTEXT: about %dk tokens are re-sent on every call. Before other work, ask the user with the "
-            "interactive question tool (title `🧠 Context · %dk tokens`), options in this order: continue; "
+            "interactive question tool. Question: one line, `🧠 Context · %dk tokens: what next?`; put the reason as a "
+            "`-` list in the option previews, never in the question line. Options in this order: continue; "
             "\"I will run `/compact`\" to keep working on this task; \"I will run `/clear`\" before a new one. Say "
             "that one of them helps before stepping away (an idle cache expiry writes the whole context again). "
             "You cannot run either command: on compact or clear, stop and wait for the user. No such tool: "
@@ -1255,42 +1256,82 @@ def handoff_note(facts, sid):
 
 
 # CLOSE-001: task artifacts (evidence runs, logs, E2E screenshots) grow with long tasks and E2E runs.
-# At session start the hook measures them and, above the threshold, asks Claude to offer `DS closeout`.
+# At session start the hook measures them and asks Claude to offer `DS closeout` when EITHER the folders pass
+# the size threshold OR some run, check log or E2E task folder has not changed for the given number of days.
 CLOSEOUT_AT_ENV = "DEVSKILLS_CLOSEOUT_AT_MB"
 DEFAULT_CLOSEOUT_AT_MB = 500
-CLOSEOUT_ARTIFACT_DIRS = (".devskills", "evidence", "deploy/evidence", "docs/evidence", "tests/evidence",
-                          "e2e/evidence")
+CLOSEOUT_AFTER_DAYS_ENV = "DEVSKILLS_CLOSEOUT_AFTER_DAYS"
+DEFAULT_CLOSEOUT_AFTER_DAYS = 7
+STATE_ARTIFACT_DIR = ".devskills"
+EVIDENCE_ARTIFACT_DIRS = ("evidence", "deploy/evidence", "docs/evidence", "tests/evidence", "e2e/evidence")
+# Same unit names as `ds.py closeout`: generated run ids and `<check>-<stamp>` logs; hand-named runs never age out.
+STATE_UNIT_PATTERNS = {"runs": re.compile(r"\d{8}-\d{6}-[0-9a-f]{4}"), "logs": re.compile(r".+-\d{8}-\d{6}")}
 CLOSEOUT_SCAN_FILE_LIMIT = 200_000  # bounds the walk on huge folders; the estimate is then a lower bound
 BYTES_PER_MB = 1024 * 1024
+SECONDS_PER_DAY = 86400
 
 
-def artifact_megabytes(top):
-    """Approximate size of the project's task artifact folders, in MB; stops counting after the file limit."""
-    total, counted = 0, 0
-    for name in CLOSEOUT_ARTIFACT_DIRS:
-        for current, _, files in os.walk(os.path.join(top, name)):
+def artifact_unit(base, relative_parts):
+    """The unit a file belongs to for the age rule, or None: `.devskills/runs/<id>`, `<evidence>/<task>`."""
+    if base == STATE_ARTIFACT_DIR:
+        if len(relative_parts) < 3:
+            return None
+        pattern = STATE_UNIT_PATTERNS.get(relative_parts[0])
+        return "/".join((base, *relative_parts[:2])) if pattern and pattern.fullmatch(relative_parts[1]) else None
+    return "/".join((base, relative_parts[0])) if relative_parts else None
+
+
+def artifact_usage(top):
+    """`(MB, {unit: newest mtime})` of the project's artifact folders; stops after the file limit."""
+    total, counted, newest = 0, 0, {}
+    for base in (STATE_ARTIFACT_DIR, *EVIDENCE_ARTIFACT_DIRS):
+        root = os.path.join(top, base)
+        for current, _, files in os.walk(root):
+            parent_parts = os.path.relpath(current, root).split(os.sep) if current != root else []
             for file_name in files:
                 try:
-                    total += os.lstat(os.path.join(current, file_name)).st_size
+                    info = os.lstat(os.path.join(current, file_name))
                 except OSError:
                     continue
+                total += info.st_size
+                unit = artifact_unit(base, [*parent_parts, file_name])
+                if unit:
+                    newest[unit] = max(newest.get(unit, 0), info.st_mtime)
                 counted += 1
                 if counted >= CLOSEOUT_SCAN_FILE_LIMIT:
-                    return total // BYTES_PER_MB
-    return total // BYTES_PER_MB
+                    return total // BYTES_PER_MB, newest
+    return total // BYTES_PER_MB, newest
 
 
-def closeout_note(top):
-    """One line asking Claude to offer closeout when artifacts exceed the threshold; "" otherwise or when off."""
-    if not top or os.environ.get(CLOSEOUT_AT_ENV, "").strip() == "0":
+def closeout_setting(env_name, default):
+    """Threshold from the environment; 0 turns that trigger off, anything invalid gives the default."""
+    raw = os.environ.get(env_name, "").strip()
+    return int(raw) if raw.isdigit() else default
+
+
+def closeout_note(top, now=None):
+    """One line asking Claude to offer closeout when artifacts pass the size OR the age threshold; "" otherwise."""
+    if not top:
         return ""
-    threshold = keep_count(CLOSEOUT_AT_ENV, DEFAULT_CLOSEOUT_AT_MB)
-    megabytes = artifact_megabytes(top)
-    if megabytes < threshold:
+    size_limit = closeout_setting(CLOSEOUT_AT_ENV, DEFAULT_CLOSEOUT_AT_MB)
+    age_limit = closeout_setting(CLOSEOUT_AFTER_DAYS_ENV, DEFAULT_CLOSEOUT_AFTER_DAYS)
+    if size_limit == 0 and age_limit == 0:
         return ""
-    return ("CLOSEOUT: task artifacts in this project (.devskills, evidence) take about %d MB. Before new work, "
-            "offer CLOSE-001 in one line; if the user agrees, run `DS closeout --json`, show its checklist "
-            "(every path and size), then its dialog, and delete only the ids the user picks." % megabytes)
+    megabytes, newest = artifact_usage(top)
+    cutoff = (now if now is not None else time.time()) - age_limit * SECONDS_PER_DAY
+    stale = [unit for unit, modified in newest.items() if modified < cutoff] if age_limit else []
+    too_large = size_limit and megabytes >= size_limit
+    if not too_large and not stale:
+        return ""
+    reasons = []
+    if too_large:
+        reasons.append("take about %d MB (limit %d MB)" % (megabytes, size_limit))
+    if stale:
+        reasons.append("include %d run/log/E2E folder(s) unchanged for %d+ days" % (len(stale), age_limit))
+    return ("CLOSEOUT: task artifacts in this project (.devskills, evidence) %s. Before new work, ask in a dialog "
+            "whether to clean up (OPS-015, \"not now\" first); if the user agrees, run `DS closeout --json`, show "
+            "its checklist (every path and size), then its dialog, and delete only the ids the user picks."
+            % " and ".join(reasons))
 
 
 def cmd_handoff_start(p):

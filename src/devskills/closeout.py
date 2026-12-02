@@ -139,44 +139,58 @@ def is_tracked(path: Path, root: Path, tracked: set[str]) -> bool:
         return False  # Outside the repository: git knows nothing about it.
 
 
-def _split_version(name: str) -> tuple[str, str] | None:
-    """`(family base, extension)` for a versioned name, else None."""
+def _split_version(name: str) -> tuple[re.Pattern[str], str, str, str] | None:
+    """`(pattern, family base, extension, version text)` for a versioned name, else None."""
     for pattern in _VERSION_PATTERNS:
         match = pattern.fullmatch(name)
         if match is not None:
-            return match.group("base"), match.group("ext")
+            return pattern, match.group("base"), match.group("ext"), match.group("stamp")
     return None
 
 
-def _modified_key(path: Path) -> tuple[int, str]:
+def _version_value(pattern: re.Pattern[str], version_text: str | None) -> tuple[int, str]:
+    """Sortable value of the date or number in a name; the plain name (no version) sorts first.
+
+    Dates compare as digits (`20260101-120000` and `20260101_120000` are equal); `_v10` sorts after `_v9`.
+    """
+    if version_text is None:
+        return -1, ""
+    if pattern is _NUMBERED:
+        return int(version_text), ""
+    return 0, re.sub(r"[-_]", "", version_text)
+
+
+def _modified_ns(path: Path) -> int:
     try:
-        return path.stat().st_mtime_ns, path.name
+        return path.stat().st_mtime_ns
     except OSError:
-        return 0, path.name
+        return 0
 
 
 def older_versions(directory: Path, names: list[str], keep: int) -> list[tuple[Path, Path]]:
     """`(older entry, newest kept entry)` pairs for each family in `directory` with more than `keep` versions.
 
-    A family is every name with the same base and extension (`shot-<stamp>.png`, `plan_v2.html`),
-    plus the plain `base.ext` when it exists. Order is by modification time, newest last.
+    A family is every name of one kind (run id, date stamp, `_vN`) with the same base and extension,
+    plus the plain `base.ext` when it exists. Newest = the latest date or highest number in the name;
+    the plain name counts as the oldest; modification time only breaks ties.
     """
-    families: dict[tuple[str, str], list[Path]] = {}
+    families: dict[tuple[re.Pattern[str], str, str], list[tuple[str | None, Path]]] = {}
     for name in names:
         split = _split_version(name)
         if split is None or (directory / name).is_symlink():
             continue
-        families.setdefault(split, []).append(directory / name)
+        pattern, base, extension, version_text = split
+        families.setdefault((pattern, base, extension), []).append((version_text, directory / name))
     pairs: list[tuple[Path, Path]] = []
-    for (base, extension), members in families.items():
+    for (pattern, base, extension), members in families.items():
         unversioned = directory / f"{base}{extension}"
         if base and unversioned.exists() and not unversioned.is_symlink():
-            members.append(unversioned)
+            members.append((None, unversioned))
         if len(members) <= keep:
             continue
-        members.sort(key=_modified_key)
-        newest = members[-1]
-        pairs.extend((older, newest) for older in members[:-keep])
+        members.sort(key=lambda member: (_version_value(pattern, member[0]), _modified_ns(member[1]), member[1].name))
+        newest = members[-1][1]
+        pairs.extend((older, newest) for _, older in members[:-keep])
     return pairs
 
 
@@ -320,18 +334,19 @@ def build_dialog(candidates: list[Candidate]) -> dict | None:
         size = sum(member.size_bytes for member in members)
         titles = [CATEGORIES[category]["title"] for category in group]
         title = titles[0] if len(titles) == 1 else "Other: " + ", ".join(titles)
-        listed = [f"{member.path} ({format_size(member.size_bytes)})" for member in members[:DIALOG_PATHS_PER_OPTION]]
-        hidden = len(members) - len(listed)
-        if hidden:
-            listed.append(f"… {hidden} more in the checklist")
-        why = " ".join(CATEGORIES[category]["why"] for category in group)
+        largest = members[0]
         options.append({"label": f"{title} · {format_size(size)}",
-                        "description": f"{len(members)} item(s): {'; '.join(listed)}. Why: {why}",
+                        "description": f"{len(members)} item(s), largest {largest.path} ({format_size(largest.size_bytes)})",
                         "ids": [member.id for member in members]})
     total = format_size(sum(totals.values()))
-    return {"title": DIALOG_TITLE, "multiSelect": True, "options": options,
-            "question": f"Delete these task leftovers to free up to {total}? Pick the groups to delete; "
-                        f"the checklist above lists every path and size."}
+    # The question field of a dialog renders as one line, and multi-select dialogs have no preview pane:
+    # the question stays short and the list goes into the reply right before the dialog (`summary`).
+    summary = [f"- Can be freed: **{total}**",
+               *(f"- {CATEGORIES[category]['title']}: {format_size(totals[category])}" for category in ordered),
+               "- Every path and size: the checklist",
+               "- Nothing is deleted without a pick"]
+    return {"title": DIALOG_TITLE, "multiSelect": True, "options": options, "summary": summary,
+            "question": f"{DIALOG_TITLE}: delete which groups (up to {total})?"}
 
 
 def delete_candidates(root: Path, artifact_roots: list[Path],

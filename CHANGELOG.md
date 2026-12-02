@@ -2,6 +2,22 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.30 (2026-12-02)
+
+- Closeout note at session start (CLOSE-001) needs either condition, not both:
+  - `.devskills/` and evidence folders pass 500 MB (`DEVSKILLS_CLOSEOUT_AT_MB`, `0` = off);
+  - a run, check log or E2E task folder is unchanged for 7 days (`DEVSKILLS_CLOSEOUT_AFTER_DAYS`, `0` = off).
+  - Hand-named runs (a baseline) never age out, as in `ds.py closeout`.
+- The note asks in a dialog first (OPS-015, "not now" first) instead of a line in the reply.
+- Context hint (CTX-010) every 700k tokens (was 200k), as the user chose; `SKILL_GATE_COMPACT_AT` still overrides.
+- `ds.py closeout` picks the newest version from the name, not the modification time:
+  - latest date or highest number wins (`_v10` after `_v9`); the plain `name.ext` is the oldest;
+  - families are split by kind (run id, date stamp, `_vN`); modification time only breaks ties.
+- Dialog layout (OPS-013): the question field renders as one line, so it holds only the short title and question.
+  - Details go as a `-` list, one fact per line, into the option previews or the reply right before the dialog.
+  - `ds.py closeout` returns a one-line question, one-line option descriptions and a `summary` list for the reply.
+  - The context hint and the agent rules ask for the same layout.
+
 ## 1.0.29 (2026-12-02)
 
 - Closeout to free disk after finished tasks (CLOSE-001):

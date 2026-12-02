@@ -2,7 +2,7 @@
 name: dev-orchestrate
 description: "Use when a repository task needs routing, from a question about its code to a ticket, fix, test, review or commit. Start here, then apply the skills for the requested work. Triggers (vi): làm task, sửa lỗi, tính năng, test, review, commit. General programming questions can be answered directly."
 metadata:
-  version: "1.0.29"
+  version: "1.0.30"
   suite: devskills
 ---
 
@@ -62,7 +62,7 @@ Risk comes from side effects, not diff size. `DS risk` suggests; you may raise i
 
 Every model call re-sends the whole context. Retained thinking, images and long outputs grow it each turn.
 
-- **Compact early.** Offer `/compact` at about 150–200k tokens to keep working, `/clear` before an unrelated task. Offer one of them before the user steps away, because an idle cache expiry writes the whole context again (400–900k tokens measured).
+- **Compact early.** Offer `/compact` at about 700k tokens to keep working (the hook asks at each 700k step), `/clear` before an unrelated task. Offer one of them before the user steps away, because an idle cache expiry writes the whole context again (400–900k tokens measured).
 - **Ask in a popup.** When the `CONTEXT:` hint arrives, ask with the interactive question tool (`🧠 Context · <N>k tokens`): continue / "I will run `/compact`" / "I will run `/clear`". Claude cannot run either command: on compact or clear, stop and wait. No such tool: one line at the start of the reply.
 - **Long chains run in fresh contexts.** Split E2E runs with many screenshots and long plans into subagent batches (E2E-016, SPEC-011), each with its own context.
 - **Images cost about 1.4–1.8k tokens each.** Open only the image that proves a step, cropped to the element or region, at most 1280 px wide. Check text and structure from the DOM or accessibility snapshot instead. Never re-open an image you already judged. After about 40 images in one context, continue in a fresh runner.
@@ -92,7 +92,7 @@ Short, linked to evidence: what changed and why; behavior and blast radius; key 
 **CLOSE-001 Closeout.** Free disk after the report. Priority:
 - after a long or large task (R2/R3, several runs, spec groups);
 - after an E2E run;
-- when a `CLOSEOUT:` session note says artifacts passed 500 MB;
+- when a `CLOSEOUT:` session note says artifacts passed 500 MB **or** some are unchanged for 7+ days (either is enough);
 - after any other task that created artifacts.
 
 Procedure:

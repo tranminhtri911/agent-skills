@@ -49,6 +49,22 @@ class CloseoutTest(unittest.TestCase):
         self.assertTrue((evidence / "step01-20260101-100000.png").exists(), "a listing never deletes")
         self.assertIn("why", payload["categories"]["old_versions"])
 
+    def test_newest_comes_from_the_name_not_the_modification_time(self):
+        evidence = self.repo / "evidence"
+        write_aged(evidence, "shot-20260102-100000.png", 1)
+        write_aged(evidence, "shot-20260101-100000.png", 2)
+        write_aged(evidence, "plan_v10.html", 1)
+        write_aged(evidence, "plan_v9.html", 2)
+        write_aged(evidence, "plan.html", 3)
+
+        payload = self.closeout("--older-than-days", "0")
+
+        kept = {item["path"]: item["kept"] for item in payload["candidates"]}
+        self.assertEqual(kept, {"evidence/shot-20260101-100000.png": "shot-20260102-100000.png",
+                                "evidence/plan_v9.html": "plan_v10.html",
+                                "evidence/plan.html": "plan_v10.html"},
+                         "a later date or higher number wins even when touched earlier; the plain name is the oldest")
+
     def test_runs_and_logs_keep_newest_and_hand_named_entries_stay(self):
         runs = self.repo / ".devskills" / "runs"
         logs = self.repo / ".devskills" / "logs"
@@ -125,7 +141,11 @@ class CloseoutTest(unittest.TestCase):
         self.assertEqual(dialog["options"][0]["ids"], [], "keep everything comes first and deletes nothing")
         labels = [option["label"] for option in dialog["options"][1:]]
         self.assertTrue(labels[0].startswith("Older versions of the same file · 4.0 KB"), labels)
-        self.assertIn("evidence/shot-20260101-100000.png (4.0 KB)", dialog["options"][1]["description"])
+        self.assertIn("largest evidence/shot-20260101-100000.png (4.0 KB)", dialog["options"][1]["description"])
+        self.assertNotIn("\n", dialog["question"], "the question field renders as one line: title and question only")
+        self.assertTrue(dialog["question"].startswith("🧹 Dọn dẹp · local"))
+        self.assertTrue(all(line.startswith("- ") for line in dialog["summary"]), "details go to the reply as a list")
+        self.assertIn("Can be freed", dialog["summary"][0])
         self.assertTrue(dialog["multiSelect"])
         self.assertEqual(sum(len(option["ids"]) for option in dialog["options"]), len(payload["candidates"]))
         self.assertTrue(all(line.startswith("- [ ] ") for line in payload["checklist"]))

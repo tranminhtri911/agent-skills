@@ -204,7 +204,7 @@ class DelegateSubagentRoutingTest(unittest.TestCase):
         self.assertIn("CTX-010", read(REPO_ROOT / "skills" / "verify-ui" / "SKILL.md"))
         self.assertIn("CTX-010", read(REPO_ROOT / "skills" / "task-spec" / "SKILL.md"))
         self.assertIn("**CTX-010", read(REPO_ROOT / "docs" / "developer_skills_python_plan.md"))
-        self.assertEqual(load_gate().COMPACT_HINT_STEP_TOKENS, 200_000)
+        self.assertEqual(load_gate().COMPACT_HINT_STEP_TOKENS, 700_000)
 
     def test_an_eval_scenario_covers_the_skill(self):
         scenarios = json.loads(read(REPO_ROOT / "evals" / "scenarios.json"))["scenarios"]

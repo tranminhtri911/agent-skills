@@ -17,7 +17,13 @@ Give the dialog a short title in the user's language: one Unicode icon, the acti
 | Configuration/write | ⚙️ Đổi cấu hình · DEV |
 | Deployment | 🚀 Deploy · STG |
 
-Below the title show the exact command/query or tool action, account/profile, server/environment, database/resource, purpose and risks/costs as applicable. Label unknown details; never connect to discover them before approval. Redact secrets. Keep one question for one action or an explicitly listed batch. Do not combine approval with unrelated preferences or offer blanket permission.
+Below the title show the exact command/query or tool action, account/profile, server/environment, database/resource, purpose and risks/costs as applicable.
+
+**Layout: the question is one line, the details are a list.** Question fields usually render as a single line (newlines collapse), so a list written there reads as one long line.
+- Question: the short title and one short question only, e.g. `🗄️ Đọc DB · STG: cho phép đúng thao tác này?`.
+- Details: a `-` list, one fact per line (`- Thao tác: …`, `- Đích: …`, `- Rủi ro: …`).
+- Where the details go: each option's `preview` when the tool has one (Claude Code `AskUserQuestion`, single-select); otherwise the reply text right before the dialog (multi-select, Codex, other hosts).
+- Option descriptions: one short line each. Label unknown details; never connect to discover them before approval. Redact secrets. Keep one question for one action or an explicitly listed batch. Do not combine approval with unrelated preferences or offer blanket permission.
 
 Offer a clear refusal and a scoped approval, such as `Từ chối` and `Cho phép đúng thao tác này`. Put refusal first when the UI preselects the first choice. Selection is not submission: only an explicit submitted answer, or a clear matching reply in chat, grants approval. Do not use a preselected approval or mark approval as recommended.
 
@@ -38,13 +44,22 @@ The same dialog rules (short title, details, "no" first, silence is no) apply to
 
 ## Example tool payload
 
-Synthetic example only; the command is not executed. For `request_user_input_async` the title belongs inside the question string:
+Synthetic example only; the command is not executed. The reply right before the dialog lists the details:
+
+```markdown
+- Thao tác: `psql --host db.stg.example.invalid --dbname demo --command 'SELECT 1;'`
+- Đích: STG / demo, database ngoài local
+- Mục đích: kiểm tra kết nối
+- Rủi ro: truy cập DB STG và tiêu thụ tài nguyên
+```
+
+For `request_user_input_async` the short title and question form the question string:
 
 ```json
 {
   "questions": [
     {
-      "title": "🗄️ Đọc DB · STG\n\nThao tác: psql --host db.stg.example.invalid --dbname demo --command 'SELECT 1;'\nĐích: STG / demo, database ngoài local.\nMục đích: kiểm tra kết nối.\nRủi ro: truy cập DB STG và tiêu thụ tài nguyên.\nBạn có cho phép đúng thao tác này không?",
+      "title": "🗄️ Đọc DB · STG: cho phép đúng thao tác này?",
       "options": ["Từ chối", "Cho phép đúng thao tác này"]
     }
   ]

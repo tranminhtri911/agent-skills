@@ -120,7 +120,27 @@ class HandoffHookTest(HandoffCase):
         self.assertIn("DS closeout --json", context)
         self.assertIsNone(self.hook("handoff-start", session="s3", source="startup"), "below the default 500 MB")
         self.assertIsNone(self.hook("handoff-start", session="s4", source="startup",
-                                    env_extra={"DEVSKILLS_CLOSEOUT_AT_MB": "0"}), "0 turns the note off")
+                                    env_extra={"DEVSKILLS_CLOSEOUT_AT_MB": "0"}), "0 turns the size trigger off")
+
+    def test_old_artifacts_alone_ask_for_closeout_even_when_small(self):
+        eight_days_ago = time.time() - 8 * 86400
+        for relative in (".devskills/runs/20260101-000000-abcd/run.json", "evidence/no61/case1/step01_open.png",
+                         ".devskills/runs/baseline/run.json"):
+            path = write(self.repo, relative, "small")
+            os.utime(path, (eight_days_ago, eight_days_ago))
+        handoff_off = {"DEVSKILLS_HANDOFF": "off"}
+
+        context = self.hook("handoff-start", session="s2", source="startup",
+                            env_extra=handoff_off)["hookSpecificOutput"]["additionalContext"]
+
+        self.assertIn("CLOSEOUT", context)
+        self.assertIn("2 run/log/E2E folder(s) unchanged for 7+ days", context, "the hand-named baseline never ages out")
+        self.assertNotIn("MB (limit", context, "either trigger is enough; size was not reached")
+        self.assertIsNone(self.hook("handoff-start", session="s3", source="startup",
+                                    env_extra={**handoff_off, "DEVSKILLS_CLOSEOUT_AFTER_DAYS": "10"}))
+        self.assertIsNone(self.hook("handoff-start", session="s4", source="startup",
+                                    env_extra={**handoff_off, "DEVSKILLS_CLOSEOUT_AFTER_DAYS": "0"}),
+                          "0 turns the age trigger off")
 
     def test_outside_a_repository_or_when_turned_off_nothing_is_written(self):
         write(self.repo, "app/save.py", "changed\n")
