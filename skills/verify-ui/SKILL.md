@@ -2,7 +2,7 @@
 name: verify-ui
 description: "Use when inspecting rendered web or mobile UI, diagnosing layout defects, capturing screenshots or running UI E2E. Triggers (vi): kiểm tra UI, review giao diện, kiểm tra responsive, vỡ layout, tràn chữ, chụp màn hình."
 metadata:
-  version: "1.0.27"
+  version: "1.0.28"
   suite: devskills
 ---
 
@@ -71,3 +71,10 @@ Baselines change only after a human reviewed the diff: `DS accept-baseline --cur
 9. Report behavior, visual and accessibility results separately. Include which screen/state, viewport, content cases and layout findings were actually inspected, with screenshot paths; mark uninspected layout as not checked. For UX/business findings, include evidence, affected user/task, impact, severity, confidence and a suggested improvement or clarification; distinguish confirmed defects from concerns needing confirmation and optional improvements. Screenshots and traces may contain personal data: keep them in the run folder; share only when the task allows.
 
 Checklist per state and common issues: [visual-checklist.md](references/visual-checklist.md).
+
+Images stay in the context for every later call, about 1.4–1.8k tokens each (CTX-010):
+
+- Assert text, values and structure from the DOM or the accessibility snapshot. Open an image only for layout and visual checks.
+- Capture the element or region under review at most 1280 px wide, not the full page at device resolution.
+- Open each image once; record the finding instead of re-opening it.
+- More than about 40 images for one task: split by screen into fresh runner subagents (E2E-016).

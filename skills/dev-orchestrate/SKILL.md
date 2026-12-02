@@ -2,7 +2,7 @@
 name: dev-orchestrate
 description: "Use when a repository task needs routing, from a question about its code to a ticket, fix, test, review or commit. Start here, then apply the skills for the requested work. Triggers (vi): làm task, sửa lỗi, tính năng, test, review, commit. General programming questions can be answered directly."
 metadata:
-  version: "1.0.27"
+  version: "1.0.28"
   suite: devskills
 ---
 
@@ -57,6 +57,15 @@ Risk comes from side effects, not diff size. `DS risk` suggests; you may raise i
 - Verify claims against inspected source or captured output. Mark assumptions, mocks and verification that could not run (AGENT-006, AGENT-011).
 - Read [core rules](references/core-rules.md) for architecture, resources and dependencies when those areas apply.
 - Before committing, verify the user's author and committer identity and exclude AI attribution (AGENT-013). [Commit identity](references/commit-identity.md).
+
+## Context budget (CTX-010)
+
+Every model call re-sends the whole context. Retained thinking, images and long outputs grow it each turn.
+
+- **Compact early.** Offer `/compact` at about 150–200k tokens to keep working, `/clear` before an unrelated task. Offer one of them before the user steps away, because an idle cache expiry writes the whole context again (400–900k tokens measured).
+- **Long chains run in fresh contexts.** Split E2E runs with many screenshots and long plans into subagent batches (E2E-016, SPEC-011), each with its own context.
+- **Images cost about 1.4–1.8k tokens each.** Open only the image that proves a step, cropped to the element or region, at most 1280 px wide. Check text and structure from the DOM or accessibility snapshot instead. Never re-open an image you already judged. After about 40 images in one context, continue in a fresh runner.
+- **Large documents by search.** Find passages in a long plan, spec or `plan.md` with `python3 .knowledge/build.py --search "<terms>"` or open the sub task file. Read only the listed lines; never page through a large file in many reads.
 
 ## Authorization (OPS-011..014)
 

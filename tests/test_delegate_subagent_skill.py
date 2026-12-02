@@ -137,6 +137,22 @@ class DelegateSubagentRoutingTest(unittest.TestCase):
             with self.subTest(template=title):
                 self.assertIn("Skills:", body, f"{title} does not say which skills the subagent loads")
 
+    def test_no_subagent_brief_or_hint_asks_for_routing(self):
+        # Measured: subagents loaded dev-orchestrate and the main request's skills, about 2k tokens each.
+        templates = read(SKILL_DIR / "references" / "brief-templates.md")
+        table = templates.split("## Skills by kind of work", 1)[1].split("\n## ", 1)[0]
+        rows = [line for line in table.splitlines() if line.startswith("| ") and "Subagent work" not in line]
+        for row in rows:
+            with self.subTest(row=row):
+                self.assertNotIn("dev-orchestrate", row.split("|")[2])
+        self.assertIn("Never in a subagent: dev-orchestrate", table)
+        self.assertIn("loads exactly the skills", table)
+        source = read(REPO_ROOT / "tools" / "skill-gate" / "skill-gate.py")
+        hook = source.split("def cmd_subagent", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("never load dev-orchestrate", hook)
+        self.assertIn("`Skills:` line", hook)
+        self.assertIn("never dev-orchestrate", read(REPO_ROOT / "tools" / "agent-rules.md"))
+
     def test_requests_that_read_new_material_or_run_in_parallel_get_the_hint(self):
         gate = load_gate()
         delegating = ("Đọc toàn bộ folder deploy/evidence/no63_5 rồi tóm tắt case nào OK, case nào NG",
@@ -175,6 +191,20 @@ class DelegateSubagentRoutingTest(unittest.TestCase):
         self.assertIn("resume the same agent for follow-up", gate.DELEGATION_HINT)
         self.assertIn("fork only when most of the parent conversation is needed", gate.DELEGATION_HINT)
         self.assertNotIn("whatever their size", gate.DELEGATION_HINT)
+
+    def test_the_context_budget_rule_reaches_every_place_that_grows_the_context(self):
+        # Measured on long sessions: retained thinking, screenshots (55-106 per runner) and 374 paged reads of one
+        # plan grew contexts to 800-930k tokens; idle cache expiries re-wrote up to 892k at once.
+        router = read(REPO_ROOT / "skills" / "dev-orchestrate" / "SKILL.md")
+        budget = router.split("## Context budget (CTX-010)", 1)[1].split("\n## ", 1)[0]
+        for phrase in ("`/compact`", "`/clear`", "steps away", "1280 px", "about 40 images", "--search"):
+            self.assertIn(phrase, budget)
+        rules = read(REPO_ROOT / "tools" / "agent-rules.md")
+        self.assertIn("Context budget (CTX-010)", rules)
+        self.assertIn("CTX-010", read(REPO_ROOT / "skills" / "verify-ui" / "SKILL.md"))
+        self.assertIn("CTX-010", read(REPO_ROOT / "skills" / "task-spec" / "SKILL.md"))
+        self.assertIn("**CTX-010", read(REPO_ROOT / "docs" / "developer_skills_python_plan.md"))
+        self.assertEqual(load_gate().COMPACT_HINT_STEP_TOKENS, 200_000)
 
     def test_an_eval_scenario_covers_the_skill(self):
         scenarios = json.loads(read(REPO_ROOT / "evals" / "scenarios.json"))["scenarios"]

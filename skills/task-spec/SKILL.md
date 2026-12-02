@@ -2,7 +2,7 @@
 name: task-spec
 description: "Use when producing a written ticket spec or task plan with plan.html, subtasks and a test checklist. Triggers (vi): viết spec, lên plan cho ticket, chia task, estimate task, require.md, plan.html."
 metadata:
-  version: "1.0.27"
+  version: "1.0.28"
   suite: devskills
 ---
 
@@ -68,6 +68,7 @@ DLG-002's smaller models apply again once the plan is done: implementing sub tas
 ## Implement from the plan (SPEC-011)
 
 - Preview open work and runner briefs with `DS spec groups --task <task>`.
+- Each runner reads its sub task files and the plan sections its brief names. Find anything else in `plan.html` or `plan.md` with `python3 .knowledge/build.py --search "<terms>"`; never page through the whole plan (CTX-010).
 - Read [implement-from-plan.md](references/implement-from-plan.md) for grouping, model selection and handoffs before starting implementation.
 - Use `--main-only` when the host has no subagent tool.
 

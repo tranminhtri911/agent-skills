@@ -243,6 +243,43 @@ class HookEndToEndTest(unittest.TestCase):
         with self.transcript.open("a") as handle:
             handle.write(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}) + "\n")
 
+    def load_in_subagent(self, agent_id, *skills):
+        """Skill calls in a subagent's own transcript, where Claude Code keeps it next to the main one."""
+        path = self.transcript.parent / "s1" / "subagents" / f"agent-{agent_id}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a") as handle:
+            for skill in skills:
+                handle.write(json.dumps({"type": "assistant", "message": {"content": [
+                    {"type": "tool_use", "name": "Skill", "input": {"skill": skill}}]}}) + "\n")
+
+    def test_a_subagent_needs_only_the_skills_of_its_own_action(self):
+        # Measured: subagents loaded 4-18 skills (about 2k tokens each) because the gate asked them for the
+        # main request's areas and dev-orchestrate, although the main thread had already routed the work.
+        self.hook("prompt", prompt="Sửa lỗi truy vấn xóa dữ liệu và thêm test")
+        self.load_in_subagent("a1")
+        edit = {"file_path": "app/service.py", "new_string": "return []"}
+        denied = self.hook("gate", agent_id="a1", tool_name="Edit", tool_input=edit)
+        reason = denied["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("write-maintainable-code, code-style", reason)
+        for routed_by_main in ("dev-orchestrate", "discover-codebase", "change-database"):
+            self.assertNotIn(routed_by_main, reason)
+        self.load_in_subagent("a1", "write-maintainable-code", "code-style")
+        self.assertIsNone(self.hook("gate", agent_id="a1", tool_name="Edit", tool_input=edit))
+        tests = self.hook("gate", agent_id="a1", tool_name="Bash", tool_input={"command": "python -m pytest -q"})
+        reason = tests["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertIn("test-safely", reason)
+        self.assertNotIn("dev-orchestrate", reason)
+
+    def test_a_subagent_does_not_count_the_main_threads_skills(self):
+        # A fresh subagent never holds the skill content the main thread loaded.
+        self.hook("prompt", prompt="đổi tên một biến nội bộ")
+        self.load("dev-orchestrate", "discover-codebase", "write-maintainable-code", "code-style")
+        self.load_in_subagent("a2")
+        edit = {"file_path": "app/service.py", "new_string": "return []"}
+        self.assertIsNotNone(self.hook("gate", agent_id="a2", tool_name="Edit", tool_input=edit))
+        # Without the subagent's transcript the gate cannot see its calls and falls back to the session's skills.
+        self.assertIsNone(self.hook("gate", agent_id="unknown", tool_name="Edit", tool_input=edit))
+
     def test_request_is_routed_and_finishing_without_its_skills_is_blocked_once(self):
         self.enable_superpowers(True)
         context = self.hook("prompt", prompt="Xóa các khảo sát test khỏi danh sách kết quả")
@@ -356,24 +393,27 @@ class HookEndToEndTest(unittest.TestCase):
         return output["hookSpecificOutput"]["additionalContext"] if output else ""
 
     def test_a_large_context_gets_one_compact_hint_per_step(self):
+        # Measured: main sessions ran to 800-930k tokens, mostly retained thinking, and an idle cache expiry
+        # re-wrote up to 892k tokens at once. The first hint comes at 200k.
         self.context_of("vì sao vậy")
-        self.call(499_999)
+        self.call(199_999)
         self.assertNotIn("/compact", self.context_of("còn gì nữa"))
-        self.call(500_000)
+        self.call(200_000)
         hint = self.context_of("còn gì nữa")
         self.assertIn("/compact", hint)
         self.assertIn("/clear", hint)
-        self.assertIn("500k", hint)
-        self.call(999_999)
+        self.assertIn("200k", hint)
+        self.assertIn("stepping away", hint)
+        self.call(399_999)
         self.assertNotIn("/compact", self.context_of("tiếp"))
-        self.call(1_000_000)
+        self.call(400_000)
         self.assertIn("/compact", self.context_of("tiếp"))
 
     def test_compaction_resets_the_compact_hint(self):
-        self.call(500_000)
+        self.call(200_000)
         self.assertIn("/compact", self.context_of("tiếp"))
         self.hook("compact", source="compact")
-        self.call(500_000)
+        self.call(200_000)
         self.assertIn("/compact", self.context_of("tiếp"))
 
     def test_a_question_never_blocks(self):

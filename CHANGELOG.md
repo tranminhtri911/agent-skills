@@ -2,6 +2,21 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.28 (2026-12-02)
+
+Token savings from measured sessions: subagents started at about 37k tokens and loaded 4–18 skills (about 2k each); main sessions ran to 800–930k tokens, and idle cache expiries re-wrote up to 892k at once.
+
+- Subagents load only the skills of their own work (DLG-003):
+  - The skill gate asks a subagent (payload with `agent_id`) only for the skills of its action: write-maintainable-code and code-style for edits, test-safely for tests, change-database for database commands. It no longer asks for dev-orchestrate, discover-codebase or the main request's areas.
+  - Only the subagent's own Skill calls count; without its transcript the gate falls back to the session's skills.
+  - The SubagentStart hint and the brief templates say: load exactly the brief's `Skills:` line, all in one message, never dev-orchestrate.
+- Context budget (CTX-010) in dev-orchestrate, agent rules and the plan:
+  - Offer `/compact` at about 150–200k tokens, `/clear` before an unrelated task, and one of them before the user steps away.
+  - Long image-heavy chains run in fresh subagent batches.
+  - Images: cropped, at most 1280 px, opened once, about 40 per context; verify-ui checks text from the DOM or accessibility snapshot.
+  - Large plans and specs are searched with `.knowledge/build.py --search`; task-spec runners never page through the whole plan.
+- The prompt hook offers compaction every 200k tokens (was 500k); `SKILL_GATE_COMPACT_AT` still overrides.
+
 ## 1.0.27 (2026-12-02)
 
 - Handoff of unfinished work (HANDOFF-001):

@@ -4,16 +4,18 @@ Fill the angle brackets; delete lines that do not apply. Keep the brief short: t
 
 ## Skills by kind of work
 
-The main thread already routed and planned, so a subagent loads only the skills of what it touches (DLG-003).
+The main thread already routed and planned, so a subagent loads only the skills of what it touches (DLG-003). It loads exactly the skills of its `Skills:` line, all in one message; each costs about 2k tokens in its context.
 
 | Subagent work | `Skills:` line in the brief |
 | --- | --- |
 | Read, search, trace or summarize; no edits, tests, DB or commits | none |
 | Run tests or a build and interpret failures | test-safely |
 | UI E2E or checklist run with evidence | test-safely, e2e-evidence, verify-ui (+ ui-ux-pro-max) |
-| Implement a plan's sub tasks | dev-orchestrate, write-maintainable-code, code-style + the domain owners of its files (implement-backend, change-database, design-api, implement-frontend …) |
+| Fix or change code in named files | write-maintainable-code, code-style + the domain owner of those files when it has rules for the change (change-database, design-api, implement-backend, implement-frontend …) |
+| Implement a plan's sub tasks | write-maintainable-code, code-style + the domain owners of its files; test-safely when it runs the tests |
 
-- Never in a subagent: brainstorming, writing-plans, delegate-subagent, task-spec planning. They belong to the main thread.
+- Never in a subagent: dev-orchestrate, brainstorming, writing-plans, delegate-subagent, task-spec planning. They belong to the main thread, which already routed and planned; safety rules reach the subagent through the agent rules it reads at start.
+- The skill gate asks a subagent only for the skills of its own action (edits: write-maintainable-code and code-style; tests: test-safely; database: change-database), never for the main request's areas.
 - Code lookup when the project has `codegraph_*` MCP tools or a `.codegraph/` index (CTX-005): put the `Look up code with` line of template 2 in every brief that reads code.
 
 ## 1. Read and summarize a document (sonnet)

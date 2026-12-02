@@ -12,6 +12,8 @@ Context (DLG-001..004):
 - Use one runner per batch for long E2E (E2E-016).
 - Keep decisions, edits and approvals in the main thread.
 - Search project documents with `python3 .knowledge/build.py --search "<terms>"` before opening whole files.
+- Context budget (CTX-010): offer `/compact` at about 150–200k tokens, `/clear` before an unrelated task, and one of them before the user steps away. Open images cropped, at most 1280 px, once each, about 40 per context. Find passages in a large plan by search, never in many paged reads.
+- Subagents load only the skills of their brief's `Skills:` line, never dev-orchestrate (DLG-003).
 - Handoff (HANDOFF-001): hooks keep the key points of unfinished work in `~/.devskills/handoff/<project>__<branch>.md` (requests, uncommitted files, skills, the last reply's key lines; newest 10 kept). When a session starts with a `HANDOFF:` note and the user continues that work, read that file instead of re-exploring. End replies on repository work with the next step and open questions as bullets: they are what the next session gets.
 - Code lookup (CTX-005), main thread and subagents: with `codegraph_*` MCP tools or a `.codegraph/` index, start with one `codegraph_explore` (CLI `codegraph explore`); use `codegraph_callers`/`codegraph_impact` for callers and blast radius. Grep/Read only to confirm a detail, for files under a pending-sync banner, and before editing exact lines. No index: grep and read; never run `codegraph init` or `index` yourself.
 

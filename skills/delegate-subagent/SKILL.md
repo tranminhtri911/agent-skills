@@ -2,7 +2,7 @@
 name: delegate-subagent
 description: "Use when a task needs to read a new document, source tree or reference beyond what this session already holds, or has independent long-running work (build, test suite, E2E run, log analysis) that can run beside the main thread. Keeps the main context small by delegating to subagents with their own context. Triggers (vi): subagent, tách agent, chạy song song, chạy nền, đọc tài liệu khác, tóm tắt tài liệu, tiết kiệm context, tràn context."
 metadata:
-  version: "1.0.27"
+  version: "1.0.28"
   suite: devskills
 ---
 
@@ -51,7 +51,7 @@ A fresh subagent starts with the brief you give it. Every brief states:
 1. **Goal**: one sentence, and what the answer is for (the decision or edit it feeds).
 2. **Inputs**: exact paths, URLs, pages, sheets, commands; what is already known or ruled out, so it is not repeated.
 3. **Scope**: read-only, or exactly what it may create or change; nothing outside.
-4. **Safety**: no `.env`, keys or credential files; no cloud, non-local database, push or external sends unless the brief quotes the user's approval for that exact action. List the skills needed for the delegated work. Fresh subagents start without the parent's loaded skill content. Read-only analysis alone needs no skill gate loading. Name only the domain skills of what it touches; process skills (brainstorming, writing-plans, delegate-subagent) stay in the main thread, which already routed and planned. Table: [brief-templates.md](references/brief-templates.md) "Skills by kind of work".
+4. **Safety**: no `.env`, keys or credential files; no cloud, non-local database, push or external sends unless the brief quotes the user's approval for that exact action. List the skills needed for the delegated work in a `Skills:` line; the subagent loads exactly those, all in one message. Fresh subagents start without the parent's loaded skill content. Read-only analysis alone needs no skill gate loading: `Skills: none`. Work that edits, tests or touches data names only the domain skills of what it touches. dev-orchestrate and the process skills (brainstorming, writing-plans, delegate-subagent) stay in the main thread, which already routed and planned. Each skill costs about 2k tokens in every subagent that loads it. Table: [brief-templates.md](references/brief-templates.md) "Skills by kind of work".
 5. **Return contract**: format and length limit (e.g. at most 15 bullets or 300 words), each fact with its source (`path:line`, page, `Sheet!A1`), exact quotes for wording that matters (requirements, amounts, messages), `unknown` instead of a guess, no file dumps.
 
 Ask a question; do not hand over your hypothesis to be confirmed, or it comes back confirmed. Templates per kind of work: [brief-templates.md](references/brief-templates.md).

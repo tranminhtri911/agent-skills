@@ -352,6 +352,7 @@ Save `run_id`, task state, repository revision, working-diff digest, policy vers
 - **CTX-006 MUST:** Do not import application modules for discovery when imports can cause side effects; prefer static parsing.
 - **CTX-007 MUST:** Budget reading; unexpected scope expansion updates risk/plan instead of continuing indefinitely.
 - **CTX-008 MUST:** Claim sufficient understanding for the scoped decision, not the entire system after reading one feature.
+- **CTX-010 SHOULD:** Keep the session context small, because every model call re-sends it: offer `/compact` at about 150–200k tokens, `/clear` before an unrelated task and before the user steps away (an idle cache expiry writes the whole context again); run long image-heavy chains in fresh subagent batches; open images cropped, at most 1280 px, once each, about 40 per context; find passages of large documents by search instead of paged reads. The skill gate's prompt hook offers compaction every 200k tokens (`SKILL_GATE_COMPACT_AT`).
 
 ### 7.4 Minimum output
 

@@ -21,7 +21,11 @@ Subcommands (hook payload JSON on stdin):
   The handoff commands run even with SKILL_GATE=off; DEVSKILLS_HANDOFF=off turns them off.
 
 The prompt hook also asks Claude to offer /compact or /clear once each time the context passes another
-500k tokens; env SKILL_GATE_COMPACT_AT=<tokens> changes the step, 0 turns the hint off.
+200k tokens; env SKILL_GATE_COMPACT_AT=<tokens> changes the step, 0 turns the hint off.
+
+Inside a subagent (payload with agent_id) the gate asks only for the skills of the action itself: routing and the
+main request's areas were handled by the main thread, whose brief names the domain skills (DLG-003). Only the
+subagent's own Skill calls count, because a fresh subagent never holds the main thread's skill content.
 
 Escape hatch: env SKILL_GATE=off, or `touch ~/.claude/state/skill-gate/disabled`.
 Every error path fails open (never blocks the user because the hook itself broke).
@@ -613,6 +617,26 @@ def scan_file(path, offsets, loaded):
         offsets[path] = fh.tell()
 
 
+def subagent_loaded_skills(p):
+    """Skills a subagent loaded in its own transcript; None when that transcript cannot be found.
+
+    Nothing is saved to the session state: the main thread's state must not gain skills only a subagent holds.
+    """
+    tp = p.get("transcript_path")
+    sid = p.get("session_id") or ""
+    if not tp:
+        return None
+    path = os.path.join(os.path.dirname(tp), sid, "subagents", "agent-%s.jsonl" % p.get("agent_id"))
+    if not os.path.exists(path):
+        return None
+    loaded = set()
+    try:
+        scan_file(path, {}, loaded)
+    except Exception:
+        return None
+    return loaded
+
+
 def loaded_skills(p, st=None):
     sid = p.get("session_id") or ""
     st = st if st is not None else load_state(sid)
@@ -640,6 +664,11 @@ def required_for(path, task=()):
     """
     deferred = AFTER_WORK | {"delegate-subagent"}
     return dedupe(["dev-orchestrate"] + [s for s in task if s not in deferred] + BASE_EDIT[1:])
+
+
+# Routing and tracing happened in the main thread before it delegated; a subagent repeating them pays the
+# skills' tokens again in its own context (measured: 4-18 skill loads per subagent, about 2k tokens each).
+MAIN_THREAD_ONLY = {"dev-orchestrate", "discover-codebase"}
 
 
 def required_for_command(command, task=()):
@@ -844,9 +873,16 @@ def deny(reason):
 
 
 def cmd_gate(p):
+    """PreToolUse: deny a code edit or a test/DB/commit command until its skills are loaded.
+
+    The main thread needs the skills of its request plus those of the action. A subagent needs only the action's
+    skills, loaded in its own transcript (falls back to the session's skills when that cannot be found).
+    """
     ti = p.get("tool_input") or {}
     st = load_state(p.get("session_id") or "")
-    task = st.get("request_required", [])
+    in_subagent = bool(p.get("agent_id"))
+    # A subagent's domain skills come from its brief (DLG-003), not from the main request's routing.
+    task = () if in_subagent else st.get("request_required", [])
     if p.get("tool_name") in SHELL_TOOLS:
         command = ti.get("command") or ""
         req = required_for_command(command, task)
@@ -858,9 +894,14 @@ def cmd_gate(p):
             return
         req = required_for(path, task)
         what = "editing " + os.path.basename(path)
+    loaded = None
+    if in_subagent:
+        req = [skill for skill in req if skill not in MAIN_THREAD_ONLY]
+        loaded = subagent_loaded_skills(p)
     if not req:
         return
-    loaded = loaded_skills(p, st)
+    if loaded is None:
+        loaded = loaded_skills(p, st)
     missing = [s for s in req if norm(s) not in loaded]
     if missing:
         deny("SKILL GATE: your request touches %s. Before %s, load with the Skill tool, all in one message, in this order: "
@@ -877,11 +918,12 @@ def cmd_subagent(p):
     emit({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": (
         "SKILL GATE: fresh subagents do not inherit loaded skill content. A read-only task (read, search, summarize) that "
         "edits nothing and runs no test, database or commit command needs none: keep your context for the task. "
-        "Otherwise decide what it touches (data, screens, endpoints, external calls, auth, tests...) and load "
-        "dev-orchestrate plus those domain skills with the Skill tool before working. Code edits and "
-        "test/DB/commit commands are blocked until they are loaded. "
-        "Routing, planning and delegation stay with the main thread: "
-        "skip process skills such as brainstorming, writing-plans and delegate-subagent. "
+        "Otherwise load, all in one message before working, exactly the skills your brief's `Skills:` line names; "
+        "without that line, only the domain skills of what you touch (code edits: write-maintainable-code and "
+        "code-style; tests: test-safely; database: change-database). Code edits and test/DB/commit commands are "
+        "blocked until they are loaded. "
+        "Routing, planning and delegation stay with the main thread: never load dev-orchestrate or "
+        "process skills such as brainstorming, writing-plans and delegate-subagent. "
         "Code lookup (CTX-005): with codegraph_* MCP tools or a .codegraph/ index, start with one codegraph_explore; "
         "grep/Read only to confirm a detail or before editing exact lines. Report only skills you actually loaded.")}})
 
@@ -904,7 +946,9 @@ def cmd_compact(p):
 
 # Every model call re-sends the whole conversation, so a long session costs more per call than the work it does:
 # The hint offers /compact or /clear at each threshold step. The hook cannot run either command.
-COMPACT_HINT_STEP_TOKENS = 500_000
+# Measured on long main sessions: 800-930k tokens, mostly retained thinking; an idle cache expiry re-wrote up to
+# 892k tokens in one call. CTX-010 asks for compaction at about 150-200k.
+COMPACT_HINT_STEP_TOKENS = 200_000
 TRANSCRIPT_TAIL_BYTES = 400_000
 
 
@@ -942,7 +986,9 @@ def compact_hint(tp, st):
         return ""
     st["compact_hint_step"] = step
     return ("\nCONTEXT: about %dk tokens are re-sent on every call. Tell the user in one line, at the start of "
-            "your reply: `/compact` to keep working on this task, `/clear` before a new one." % (tokens // 1000))
+            "your reply: `/compact` to keep working on this task, `/clear` before a new one, and one of them "
+            "before stepping away (an idle cache expiry writes the whole context again) (CTX-010)."
+            % (tokens // 1000))
 
 
 def last_assistant_text(tp):
