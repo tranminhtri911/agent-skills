@@ -54,6 +54,18 @@ class InstallerBackupRetentionTest(unittest.TestCase):
         self.assertIn("keep-me", remaining, "folders that are not backup stamps are never removed")
         self.assertIn("removed 3 old backup(s)", completed.stdout)
 
+    def test_an_update_also_prunes_targets_that_were_not_updated(self):
+        # A target updated less often (e.g. ~/.agents/skills) used to keep every backup it ever had.
+        other = self.backups / "Users_someone_other_skills"
+        for stamp in OLD_BACKUP_STAMPS:
+            write(other, f"{stamp}/test-safely/SKILL.md", f"old {stamp}")
+        self.assertEqual(self.installer("install", "--skills", "test-safely").returncode, 0)
+
+        completed = self.installer("update", "--skills", "test-safely", "--force")
+
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertEqual(sorted(path.name for path in other.iterdir()), OLD_BACKUP_STAMPS[-3:])
+
     def test_keep_count_comes_from_environment(self):
         self.assertEqual(self.installer("install", "--skills", "test-safely").returncode, 0)
         self.seed_old_backups()

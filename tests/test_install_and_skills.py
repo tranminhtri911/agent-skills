@@ -302,7 +302,8 @@ class InstallerTest(unittest.TestCase):
         first = run("install", "--skills", "dev-orchestrate", "--with-skill-gate")
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
         data = json.loads(settings_path.read_text(encoding="utf-8"))
-        self.assertEqual(len(gate_commands(data)), 5, "prompt, gate, subagent, compact and stop hooks")
+        self.assertEqual(len(gate_commands(data)), 10,
+                         "prompt, gate, subagent, compact and stop hooks, plus 5 handoff hooks (HANDOFF-001)")
         self.assertIn(other_hook, data["hooks"]["PreToolUse"][0]["hooks"], "existing hooks are kept")
         self.assertEqual(data["model"], "sonnet")
         self.assertTrue((claude_dir / "hooks" / "skill-gate.py").is_file())
@@ -364,16 +365,18 @@ class InstallerTest(unittest.TestCase):
         first = run("install", "--skills", "dev-orchestrate")
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
         groups = gate_groups()
-        self.assertEqual(len(groups), 1, "one hook: the style hint on apply_patch")
+        self.assertEqual(len(groups), 4, "the style hint on apply_patch plus 3 handoff hooks (HANDOFF-001)")
         self.assertEqual(groups[0][0], "^apply_patch$")
         self.assertTrue(groups[0][1].endswith(" codex-style"), groups[0][1])
+        self.assertEqual(sorted(command.rsplit(" ", 1)[1] for _, command in groups[1:]),
+                         ["handoff-prompt", "handoff-save", "handoff-start"])
         self.assertIn(other_hook, json.loads(hooks_path.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]["hooks"])
         self.assertTrue((home / ".codex" / "hooks" / "skill-gate.py").is_file())
         self.assertFalse((home / ".claude").exists(), "Codex installs never touch Claude settings")
         self.assertIn("/hooks", first.stdout, "Codex asks the user to trust a new hook")
 
         run("update", "--skills", "dev-orchestrate")
-        self.assertEqual(len(gate_groups()), 1, "installing or updating again does not duplicate the hook")
+        self.assertEqual(len(gate_groups()), 4, "installing or updating again does not duplicate the hooks")
 
         removed = run("uninstall", "--skills", "dev-orchestrate")
         self.assertEqual(removed.returncode, 0, removed.stdout + removed.stderr)

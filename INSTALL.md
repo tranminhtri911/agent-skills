@@ -116,6 +116,17 @@ Existing hooks in `~/.claude/settings.json` are kept; the first install writes a
 
 Then open `/hooks` once or restart Claude Code. Debug escape hatch: `SKILL_GATE=off` or `touch ~/.claude/state/skill-gate/disabled`. Re-run the installer after editing `tools/skill-gate/skill-gate.py`.
 
+### Handoff of unfinished work (HANDOFF-001)
+
+The same hook script keeps one short file per project branch in `~/.devskills/handoff/`, so a session stopped by a usage limit, crash or closed window can be resumed without re-reading everything:
+
+- Written by hooks, no model tokens: the user's request (UserPromptSubmit), then Stop, PreCompact and SessionEnd.
+- Holds key points only (about 30–45 lines): status, the last 3 requests, up to 10 uncommitted paths, loaded skills, the last reply's key lines. Never code blocks, logs or file contents.
+- **Status** is `open` while there are uncommitted or unpushed changes, otherwise `done`.
+- A new session on a branch with `open` work gets a short `HANDOFF:` note (SessionStart) with the file path; the agent reads the file only when the user continues that work.
+- Codex gets the same hooks in `~/.codex/hooks.json`; trust them once in `/hooks`.
+- `DEVSKILLS_HANDOFF=off` turns it off. `SKILL_GATE=off` does not.
+
 ## 4. Remove the legacy guard
 
 The automatic approval guard is retired. **Cloud access still requires an agent warning and explicit user approval (OPS-011)** before any connection or use of a profile, secret/access key, token, service account, SSO session or ambient credentials, including read-only, identity/login/connection checks and remote plans/dry runs on every environment. The agent must show exact actions, account/profile, environment, target and risks/costs, then wait for approval covering those actions. This covers CLI, SDK, scripts, Terraform and MCP; available credentials or a general request to inspect/test never grant access. The always-loaded rule and skills carry this requirement; the retired guard does not enforce it or create a native approval dialog.
@@ -239,6 +250,9 @@ Old backups are removed automatically:
 - `DS run-tests` without `--run` keeps the newest **3** log folders per check id in `.devskills/logs/`.
 - `DEVSKILLS_STATE_KEEP=5` keeps more, for example when a preservation baseline run must outlive several later runs.
 - Runs started with a hand-picked id are never removed.
+- Every install or update also prunes the backups of the other targets (for example `~/.agents/skills`) to the same count.
+- Handoff files keep the newest **10** in `~/.devskills/handoff/`; `DEVSKILLS_HANDOFF_KEEP=20` keeps more.
+- Skill-gate session state keeps the newest **20** files in `~/.claude/state/skill-gate/`, pruned when a session starts; `SKILL_GATE_STATE_KEEP=50` keeps more.
 
 ### Sharing a release ZIP
 

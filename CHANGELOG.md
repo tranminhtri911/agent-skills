@@ -2,6 +2,18 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.27 (2026-12-02)
+
+- Handoff of unfinished work (HANDOFF-001):
+  - Hooks keep one short file per project branch in `~/.devskills/handoff/`: requests, uncommitted paths, loaded skills and the last reply's key lines. No model tokens, no code blocks or logs.
+  - Written on UserPromptSubmit, Stop, PreCompact and SessionEnd; Codex gets the prompt, Stop and SessionStart hooks.
+  - A new session on a branch with open work gets a short `HANDOFF:` note with the file path.
+  - Runs with `SKILL_GATE=off`; `DEVSKILLS_HANDOFF=off` turns it off.
+- Retention everywhere the suite writes repeatedly:
+  - Handoff files keep the newest 10 (`DEVSKILLS_HANDOFF_KEEP`).
+  - Skill-gate session state keeps the newest 20 (`SKILL_GATE_STATE_KEEP`); it used to grow by one file per session.
+  - Every install or update prunes the backups of all targets, not only the one updated.
+
 ## 1.0.26 (2026-12-02)
 
 - Code lookup starts from the code graph (CTX-005) in the main thread and in subagents:

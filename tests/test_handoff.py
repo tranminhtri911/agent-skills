@@ -1,0 +1,188 @@
+"""Handoff: hooks keep the key points of unfinished work per project branch, so a new session resumes cheaply."""
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import time
+import unittest
+
+from tests._support import REPO_ROOT, commit_all, home_env, init_git_repo, make_temp_dir, write
+
+GATE = REPO_ROOT / "tools" / "skill-gate" / "skill-gate.py"
+INSTALL = REPO_ROOT / "tools" / "skill-gate" / "install.py"
+install_spec = importlib.util.spec_from_file_location("skill_gate_install_handoff", INSTALL)
+install_module = importlib.util.module_from_spec(install_spec)
+install_spec.loader.exec_module(install_module)
+
+REPORT = """Đã sửa nút lưu.
+
+- **Changed:** `app/save.py` validates the title
+- Tests: 12 pass
+
+```python
+print("code blocks never reach the handoff")
+```
+
+> Open question: keep the old endpoint?
+"""
+
+
+class HandoffCase(unittest.TestCase):
+    """A committed repository, a temporary home and the hook run as the host runs it."""
+
+    def setUp(self):
+        self.home = make_temp_dir(self)
+        self.repo = make_temp_dir(self) / "shop"
+        self.repo.mkdir()
+        init_git_repo(self.repo)
+        write(self.repo, "app/save.py", "def save():\n    return 1\n")
+        commit_all(self.repo)
+        self.transcript = write(self.home, "session.jsonl", "")
+
+    def hook(self, sub, session="s1", env_extra=None, **payload):
+        env = home_env(self.home)
+        env.pop("SKILL_GATE", None)
+        env.pop("DEVSKILLS_HANDOFF", None)
+        env.update(env_extra or {})
+        body = dict({"session_id": session, "transcript_path": str(self.transcript), "cwd": str(self.repo)}, **payload)
+        completed = subprocess.run([sys.executable, str(GATE), sub], input=json.dumps(body), capture_output=True,
+                                   text=True, encoding="utf-8", env=env, check=False, timeout=30)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        return json.loads(completed.stdout) if completed.stdout.strip() else None
+
+    def transcript_lines(self, *entries):
+        with self.transcript.open("a", encoding="utf-8") as handle:
+            for entry in entries:
+                handle.write(json.dumps(entry) + "\n")
+
+    def handoff_files(self):
+        folder = self.home / ".devskills" / "handoff"
+        return sorted(folder.glob("*.md")) if folder.is_dir() else []
+
+
+class HandoffHookTest(HandoffCase):
+    def test_prompt_and_stop_keep_only_the_key_points(self):
+        write(self.repo, "app/save.py", "def save():\n    return 2\n")
+        self.hook("handoff-prompt", prompt="sửa nút lưu ở màn hình đơn hàng")
+        self.transcript_lines(
+            {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Skill",
+                                                            "input": {"skill": "dev-orchestrate"}}]}},
+            {"type": "assistant", "message": {"content": [{"type": "text", "text": REPORT}]}})
+        self.hook("handoff-save")
+
+        files = self.handoff_files()
+        self.assertEqual(len(files), 1)
+        self.assertIn("shop", files[0].name)
+        self.assertIn("main", files[0].name)
+        text = files[0].read_text(encoding="utf-8")
+        self.assertIn("Status: **open**", text)
+        self.assertIn("sửa nút lưu ở màn hình đơn hàng", text)
+        self.assertIn("app/save.py", text)
+        self.assertIn("dev-orchestrate", text)
+        self.assertIn("validates the title", text)
+        self.assertIn("Open question", text)
+        self.assertNotIn("code blocks never reach", text)
+        self.assertLessEqual(len(text.splitlines()), 45, "the handoff holds key points only")
+
+    def test_codex_reply_comes_from_the_payload(self):
+        write(self.repo, "app/new.py", "x = 1\n")
+        self.hook("handoff-save", last_assistant_message="- Next: add the migration")
+        self.assertIn("add the migration", self.handoff_files()[0].read_text(encoding="utf-8"))
+
+    def test_a_clean_tree_is_done_and_no_session_is_reminded(self):
+        self.hook("handoff-prompt", prompt="giải thích luồng lưu")
+        self.hook("handoff-save")
+        self.assertIn("Status: **done**", self.handoff_files()[0].read_text(encoding="utf-8"))
+        self.assertIsNone(self.hook("handoff-start", session="s2", source="startup"))
+
+    def test_a_new_session_is_pointed_to_open_work_once(self):
+        write(self.repo, "app/save.py", "def save():\n    return 3\n")
+        self.hook("handoff-prompt", prompt="thêm validate tiêu đề")
+        self.hook("handoff-save")
+        context = self.hook("handoff-start", session="s2", source="startup")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("HANDOFF", context)
+        self.assertIn("thêm validate tiêu đề", context)
+        self.assertIn(str(self.handoff_files()[0]), context)
+        self.assertLessEqual(len(context), 600, "the reminder stays a few lines; the file is read only on demand")
+        self.assertIsNone(self.hook("handoff-start", session="s1", source="resume"), "the writing session knows it")
+
+    def test_outside_a_repository_or_when_turned_off_nothing_is_written(self):
+        write(self.repo, "app/save.py", "changed\n")
+        self.hook("handoff-save", env_extra={"DEVSKILLS_HANDOFF": "off"})
+        self.assertEqual(self.handoff_files(), [])
+        self.hook("handoff-save", cwd=str(self.home))
+        self.assertEqual(self.handoff_files(), [])
+
+    def test_handoff_runs_while_the_gate_is_switched_off(self):
+        write(self.repo, "app/save.py", "changed\n")
+        self.hook("handoff-save", env_extra={"SKILL_GATE": "off"})
+        self.assertEqual(len(self.handoff_files()), 1)
+
+
+class HandoffRetentionTest(HandoffCase):
+    def make_old(self, folder, names, suffix):
+        folder.mkdir(parents=True, exist_ok=True)
+        old = time.time() - 86400
+        for index, name in enumerate(names):
+            path = folder / f"{name}{suffix}"
+            path.write_text("{}", encoding="utf-8")
+            os.utime(path, (old + index, old + index))
+
+    def test_handoff_files_keep_the_newest(self):
+        self.make_old(self.home / ".devskills" / "handoff", ["a__main", "b__main", "c__main"], ".md")
+        write(self.repo, "app/save.py", "changed\n")
+        self.hook("handoff-save", env_extra={"DEVSKILLS_HANDOFF_KEEP": "2"})
+        names = [path.name for path in self.handoff_files()]
+        self.assertEqual(len(names), 2)
+        self.assertTrue(any("shop" in name for name in names), "the file just written is always kept")
+        self.assertIn("c__main.md", names)
+
+    def test_gate_session_state_keeps_the_newest(self):
+        state = self.home / ".claude" / "state" / "skill-gate"
+        self.make_old(state, [f"session-{index:02d}" for index in range(30)], ".json")
+        (state / "disabled").write_text("", encoding="utf-8")
+        self.hook("handoff-start", session="s9", source="startup", env_extra={"SKILL_GATE_STATE_KEEP": "5"})
+        self.assertEqual(len(list(state.glob("*.json"))), 5)
+        self.assertTrue((state / "disabled").exists(), "only session state files are pruned")
+
+
+class HandoffRuleTest(unittest.TestCase):
+    def test_agents_read_the_handoff_instead_of_re_exploring(self):
+        for relative in ("tools/agent-rules.md", "skills/dev-orchestrate/SKILL.md"):
+            with self.subTest(source=relative):
+                text = (REPO_ROOT / relative).read_text(encoding="utf-8")
+                self.assertIn("HANDOFF-001", text)
+                self.assertIn("~/.devskills/handoff/", text)
+
+    def test_every_retention_setting_is_documented(self):
+        install_doc = (REPO_ROOT / "INSTALL.md").read_text(encoding="utf-8")
+        for setting in ("DEVSKILLS_BACKUP_KEEP", "DEVSKILLS_STATE_KEEP", "DEVSKILLS_HANDOFF_KEEP", "SKILL_GATE_STATE_KEEP",
+                        "DEVSKILLS_HANDOFF=off"):
+            self.assertIn(setting, install_doc)
+
+
+class HandoffInstallTest(unittest.TestCase):
+    def test_claude_hooks_save_on_stop_compaction_and_session_end(self):
+        entries = install_module.hook_entries("/h/skill-gate.py")
+        commands = {event: " ".join(hook["command"] for group in groups for hook in group["hooks"])
+                    for event, groups in entries.items()}
+        self.assertIn("handoff-prompt", commands["UserPromptSubmit"])
+        self.assertIn("handoff-save", commands["Stop"])
+        self.assertIn("handoff-save", commands["PreCompact"])
+        self.assertIn("handoff-save", commands["SessionEnd"])
+        self.assertIn("handoff-start", commands["SessionStart"])
+
+    def test_codex_hooks_save_and_remind_too(self):
+        entries = install_module.codex_hook_entries("/h/skill-gate.py")
+        commands = {event: " ".join(hook["command"] for group in groups for hook in group["hooks"])
+                    for event, groups in entries.items()}
+        self.assertIn("codex-style", commands["PreToolUse"])
+        self.assertIn("handoff-prompt", commands["UserPromptSubmit"])
+        self.assertIn("handoff-save", commands["Stop"])
+        self.assertIn("handoff-start", commands["SessionStart"])
+
+
+if __name__ == "__main__":
+    unittest.main()

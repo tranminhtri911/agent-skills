@@ -416,6 +416,21 @@ def prune_skill_backups(target_root: Path, keep: int | None = None) -> list[Path
     return remove_entries(stamped[:-(keep or backup_keep_count())])
 
 
+def prune_every_target_backup(target_root: Path, keep: int | None = None) -> list[Path]:
+    """Prune `target_root` and every other target's backups, so a target updated rarely does not keep them all."""
+    removed = prune_skill_backups(target_root, keep)
+    if not BACKUP_ROOT.is_dir():
+        return removed
+    own = backup_dir_for(target_root)
+    for folder in sorted(BACKUP_ROOT.iterdir()):
+        if folder == own or not folder.is_dir() or folder.is_symlink():
+            continue
+        stamped = sorted(path for path in folder.iterdir()
+                         if path.is_dir() and not path.is_symlink() and _BACKUP_STAMP.fullmatch(path.name))
+        removed += remove_entries(stamped[:-(keep or backup_keep_count())])
+    return removed
+
+
 def prune_agent_rules_backups(rules_dir: Path, keep: int | None = None) -> list[Path]:
     """Keep the newest `keep` backups of each rules file (CLAUDE.md, AGENTS.md…) in `rules_dir`."""
     if not rules_dir.is_dir():
@@ -703,7 +718,7 @@ def install_or_update(args: argparse.Namespace, update_only: bool) -> int:
         installed.append(name)
     if installed and not args.dry_run:
         print(f"backups (if any): {backup_dir_for(target_root) / stamp}")
-        report_pruned_backups(prune_skill_backups(target_root))
+        report_pruned_backups(prune_every_target_backup(target_root))
         if not verify_installation(target_root, installed):
             return 1
         if args.target in CLAUDE_TARGETS and not args.target_dir:
@@ -875,7 +890,7 @@ def cmd_rollback(args: argparse.Namespace) -> int:
             make_directory_link(destination, Path(link_file.read_text(encoding="utf-8").strip()))
     if not args.dry_run:
         print(f"the replaced version is backed up as {stamp}")
-        report_pruned_backups(prune_skill_backups(target_root))
+        report_pruned_backups(prune_every_target_backup(target_root))
     return 0
 
 
@@ -895,7 +910,7 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
             remove_path(destination)
     if not args.dry_run:
         print(f"backup: {backup_dir_for(target_root) / stamp} (python3 agent-skills.py rollback restores it)")
-        report_pruned_backups(prune_skill_backups(target_root))
+        report_pruned_backups(prune_every_target_backup(target_root))
     if "dev-orchestrate" in selected_skills(args):
         apply_agent_rules(args, remove=True)
         apply_skill_gate(args, remove=True)

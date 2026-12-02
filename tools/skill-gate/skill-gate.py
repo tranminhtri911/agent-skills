@@ -15,6 +15,10 @@ Subcommands (hook payload JSON on stdin):
   compact   SessionStart      -> after compaction: soft reminder (loaded skills stay valid)
   stop      Stop              -> block finishing a request whose skills were neither loaded nor validly skipped, or a
                                  "Skills applied" list naming skills that were never loaded (once per stop)
+  handoff-prompt UserPromptSubmit           -> record the request in ~/.devskills/handoff/<project>__<branch>.md
+  handoff-save   Stop, PreCompact, SessionEnd -> refresh that file: git state, skills, the reply's key lines
+  handoff-start  SessionStart               -> prune old gate state; point a new session at open work on the branch
+  The handoff commands run even with SKILL_GATE=off; DEVSKILLS_HANDOFF=off turns them off.
 
 The prompt hook also asks Claude to offer /compact or /clear once each time the context passes another
 500k tokens; env SKILL_GATE_COMPACT_AT=<tokens> changes the step, 0 turns the hint off.
@@ -22,11 +26,13 @@ The prompt hook also asks Claude to offer /compact or /clear once each time the 
 Escape hatch: env SKILL_GATE=off, or `touch ~/.claude/state/skill-gate/disabled`.
 Every error path fails open (never blocks the user because the hook itself broke).
 """
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 import unicodedata
 
 HOME = os.path.expanduser("~")
@@ -997,13 +1003,232 @@ def cmd_stop(p):
         emit({"decision": "block", "reason": "SKILL GATE: " + "; ".join(problems) + "."})
 
 
+# --------------------------------------------------------------------------- handoff of unfinished work
+# One small Markdown file per project branch with the key points a new session needs after an abrupt stop
+# (usage limit, crash, closed window). Hooks write it, so it costs no model tokens; old files are pruned.
+HANDOFF_KEEP_ENV, DEFAULT_HANDOFF_KEEP = "DEVSKILLS_HANDOFF_KEEP", 10
+STATE_KEEP_ENV, DEFAULT_STATE_KEEP = "SKILL_GATE_STATE_KEEP", 20
+HANDOFF_REQUESTS = 3
+HANDOFF_REQUEST_CHARS = 300
+HANDOFF_FILES_SHOWN = 10
+HANDOFF_REPORT_LINES = 15
+HANDOFF_LINE_CHARS = 200
+HANDOFF_REMINDER_REQUEST_CHARS = 150
+GIT_TIMEOUT_SECONDS = 5
+
+
+def handoff_dir():
+    return os.path.join(HOME, ".devskills", "handoff")
+
+
+def handoff_enabled():
+    return os.environ.get("DEVSKILLS_HANDOFF") != "off"
+
+
+def keep_count(env_name, default):
+    raw = os.environ.get(env_name, "").strip()
+    return int(raw) if raw.isdigit() and int(raw) > 0 else default
+
+
+def prune_newest(folder, suffix, keep, protected=None):
+    """Delete the oldest `suffix` files in `folder` beyond `keep`; `protected` is never deleted."""
+    try:
+        paths = [os.path.join(folder, name) for name in os.listdir(folder) if name.endswith(suffix)]
+    except OSError:
+        return
+    paths = [path for path in paths if os.path.isfile(path) and path != protected]
+    paths.sort(key=os.path.getmtime, reverse=True)
+    keep_others = keep - 1 if protected and os.path.isfile(protected) else keep
+    for path in paths[max(keep_others, 0):]:
+        try:
+            os.remove(path)
+        except OSError:
+            continue
+
+
+def git_output(cwd, *args):
+    try:
+        completed = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, encoding="utf-8",
+                                   errors="replace", timeout=GIT_TIMEOUT_SECONDS, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return completed.stdout.rstrip("\n") if completed.returncode == 0 else None
+
+
+def repo_facts(cwd):
+    """Branch, HEAD, uncommitted paths and unpushed count of the repository at `cwd`; None outside one."""
+    top = git_output(cwd, "rev-parse", "--show-toplevel") if cwd and os.path.isdir(cwd) else None
+    if not top:
+        return None
+    ahead = git_output(top, "rev-list", "--count", "@{u}..HEAD")
+    return {
+        "top": top,
+        "branch": git_output(top, "rev-parse", "--abbrev-ref", "HEAD") or "detached",
+        "head": git_output(top, "log", "-1", "--format=%h %s") or "(no commit)",
+        "changes": [line for line in (git_output(top, "status", "--porcelain") or "").splitlines() if line.strip()],
+        "ahead": int(ahead) if ahead and ahead.isdigit() else 0,
+    }
+
+
+def handoff_path(facts):
+    def slug(text):
+        return re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-") or "x"
+
+    digest = hashlib.sha1(facts["top"].encode("utf-8")).hexdigest()[:6]
+    name = "%s-%s__%s.md" % (slug(os.path.basename(facts["top"])), digest, slug(facts["branch"]))
+    return os.path.join(handoff_dir(), name)
+
+
+def read_sections(path):
+    """`## Heading` -> list of `- ` items, plus the `- Key: value` header fields under the title."""
+    sections, current = {"": []}, ""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError:
+        return sections
+    for line in lines:
+        if line.startswith("## "):
+            current = line[3:].strip()
+            sections[current] = []
+        elif line.startswith(("- ", "> ")):
+            sections[current].append(line[2:])
+    return sections
+
+
+def header_field(sections, key):
+    prefix = key + ": "
+    return next((item[len(prefix):] for item in sections.get("", []) if item.startswith(prefix)), "")
+
+
+def one_line(text, limit):
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def report_key_lines(text):
+    """The reply's key lines: no code blocks, tables or Skills applied section; at most HANDOFF_REPORT_LINES."""
+    mentions = list(re.finditer(r"skills applied", text, re.I))
+    if mentions:
+        text = text[:mentions[-1].start()]
+    text = re.sub(r"```.*?(```|$)", "", text, flags=re.S)
+    lines = []
+    for raw in text.splitlines():
+        line = raw.strip().lstrip("#").strip()
+        if not line or line.startswith("|") or set(line) <= set("-*_ "):
+            continue
+        lines.append(line if line.startswith(("- ", "> ")) else "- " + line.lstrip("*- ").strip())
+        if len(lines) == HANDOFF_REPORT_LINES:
+            break
+    return [line[:2] + one_line(line[2:], HANDOFF_LINE_CHARS) for line in lines]
+
+
+def render_handoff(facts, session, requests, skills, report):
+    changes, ahead = facts["changes"], facts["ahead"]
+    is_open = bool(changes) or ahead > 0
+    status = "**open** (%d uncommitted, %d unpushed)" % (len(changes), ahead) if is_open else "**done**"
+    lines = [
+        "# Handoff · %s · %s" % (os.path.basename(facts["top"]), facts["branch"]),
+        "",
+        "- Status: " + status,
+        "- Updated: " + time.strftime("%Y-%m-%d %H:%M"),
+        "- Session: " + session,
+        "- Repo: " + facts["top"],
+        "- HEAD: " + facts["head"],
+        "",
+        "## Requests (newest first)",
+        *("- " + request for request in requests),
+        "",
+        "## Uncommitted",
+        *("- " + change.strip() for change in changes[:HANDOFF_FILES_SHOWN]),
+    ]
+    if len(changes) > HANDOFF_FILES_SHOWN:
+        lines.append("- … %d more" % (len(changes) - HANDOFF_FILES_SHOWN))
+    lines += ["", "## Skills loaded", "- " + (", ".join(skills) or "none"), "", "## Last report",
+              *(report or ["- none yet"]), ""]
+    return "\n".join(lines)
+
+
+def write_handoff(p, new_request=None):
+    facts = repo_facts(p.get("cwd") or os.getcwd())
+    if not facts:
+        return
+    path = handoff_path(facts)
+    old = read_sections(path)
+    requests = old.get("Requests (newest first)", [])
+    if new_request:
+        requests = [new_request] + [request for request in requests if request != new_request]
+    skills = [item for item in old.get("Skills loaded", [""])[0].split(", ") if item and item != "none"]
+    report = ["- " + item for item in old.get("Last report", []) if item != "none yet"]
+    if new_request is None:
+        tp = p.get("transcript_path")
+        reply = p.get("last_assistant_message") or (last_assistant_text(tp) if tp and os.path.exists(tp) else "")
+        report = report_key_lines(reply) or report
+        # Read-only scan: the gate's Stop hook runs in parallel and owns the session state file.
+        st = load_state(p.get("session_id") or "")
+        loaded = set(st.get("loaded", []))
+        try:
+            scan_file(tp, dict(st.get("offsets", {})), loaded)
+        except Exception:
+            pass
+        skills = sorted(loaded) or skills
+    content = render_handoff(facts, p.get("session_id") or "unknown", requests[:HANDOFF_REQUESTS], skills, report)
+    os.makedirs(handoff_dir(), exist_ok=True)
+    temporary = path + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as fh:
+        fh.write(content)
+    os.replace(temporary, path)
+    prune_newest(handoff_dir(), ".md", keep_count(HANDOFF_KEEP_ENV, DEFAULT_HANDOFF_KEEP), protected=path)
+
+
+def cmd_handoff_prompt(p):
+    own = without_system_blocks(p.get("prompt") or "").strip()
+    if own and handoff_enabled():
+        write_handoff(p, one_line(own, HANDOFF_REQUEST_CHARS))
+
+
+def cmd_handoff_save(p):
+    if handoff_enabled():
+        write_handoff(p)
+
+
+def cmd_handoff_start(p):
+    """Prune old gate state; point a new session at open work on this branch in a few lines."""
+    sid = p.get("session_id") or ""
+    prune_newest(STATE_DIR, ".json", keep_count(STATE_KEEP_ENV, DEFAULT_STATE_KEEP), protected=state_path(sid))
+    facts = repo_facts(p.get("cwd") or os.getcwd()) if handoff_enabled() else None
+    if not facts:
+        return
+    path = handoff_path(facts)
+    sections = read_sections(path)
+    status = header_field(sections, "Status")
+    if not status.startswith("**open**") or header_field(sections, "Session") == sid:
+        return
+    request = (sections.get("Requests (newest first)") or ["(unknown)"])[0]
+    emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": (
+        "HANDOFF: unfinished work on %s, %s, updated %s: \"%s\". If the user continues it, read %s "
+        "instead of re-exploring; otherwise ignore it." % (
+            facts["branch"], status.replace("**", ""), header_field(sections, "Updated"),
+            one_line(request, HANDOFF_REMINDER_REQUEST_CHARS), path))}})
+
+
+GATE_COMMANDS = {"prompt": cmd_prompt, "gate": cmd_gate, "subagent": cmd_subagent, "compact": cmd_compact,
+                 "stop": cmd_stop, "codex-style": cmd_codex_style}
+# The handoff is not part of the gate: SKILL_GATE=off leaves it on; DEVSKILLS_HANDOFF=off turns it off.
+HANDOFF_COMMANDS = {"handoff-prompt": cmd_handoff_prompt, "handoff-save": cmd_handoff_save,
+                    "handoff-start": cmd_handoff_start}
+
+
 def main():
-    if len(sys.argv) < 2 or disabled():
+    if len(sys.argv) < 2:
+        return
+    command = sys.argv[1]
+    handler = HANDOFF_COMMANDS.get(command) or (None if disabled() else GATE_COMMANDS.get(command))
+    if handler is None:
         return
     p = read_payload()
     try:
-        {"prompt": cmd_prompt, "gate": cmd_gate, "subagent": cmd_subagent,
-         "compact": cmd_compact, "stop": cmd_stop, "codex-style": cmd_codex_style}.get(sys.argv[1], lambda _p: None)(p)
+        handler(p)
     except SystemExit:
         raise
     except Exception:

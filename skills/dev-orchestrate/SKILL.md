@@ -2,7 +2,7 @@
 name: dev-orchestrate
 description: "Use when a repository task needs routing, from a question about its code to a ticket, fix, test, review or commit. Start here, then apply the skills for the requested work. Triggers (vi): làm task, sửa lỗi, tính năng, test, review, commit. General programming questions can be answered directly."
 metadata:
-  version: "1.0.26"
+  version: "1.0.27"
   suite: devskills
 ---
 
@@ -77,6 +77,8 @@ Business behavior changes load test-safely during scoping (TEST-013). Maintenanc
 ## Final report
 
 Short, linked to evidence: what changed and why; behavior and blast radius; key files/contracts/schema; tests run with results and tests not run with reason; screenshot/performance/security evidence; residual risks and next actions; release/recovery notes when relevant; `Skills applied` with rule IDs.
+
+**HANDOFF-001.** Hooks copy the last reply's key lines, the requests, uncommitted files and loaded skills into `~/.devskills/handoff/<project>__<branch>.md` at every stop, compaction and session end. Keep the next step and open questions as bullets in the report so an abrupt stop loses nothing. A new session that starts with a `HANDOFF:` note reads that file, not the whole history, when the user continues the work.
 
 ## Red flags — stop and correct course
 

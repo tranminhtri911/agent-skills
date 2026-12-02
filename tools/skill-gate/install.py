@@ -14,8 +14,8 @@ Does three things, each reversible:
   3. maintains one marked block in ~/.claude/CLAUDE.md
 
 For Codex (`agent-skills.py install --target codex`) apply_codex() copies the script to ~/.codex/hooks/ and merges
-one PreToolUse hook on apply_patch into ~/.codex/hooks.json. It only adds style context; Codex has no Skill tool
-to enforce loading, so nothing is blocked there.
+a PreToolUse hook on apply_patch plus the handoff hooks into ~/.codex/hooks.json. It only adds style context and
+the handoff; Codex has no Skill tool to enforce loading, so nothing is blocked there.
 """
 import argparse
 import json
@@ -65,12 +65,15 @@ def hook_entries(hook_path):
     def cmd(sub, timeout=15):
         return {"type": "command", "command": f"{base} {sub}", "timeout": timeout}
 
+    # handoff-* keep ~/.devskills/handoff current without model tokens; they run even when the gate is off.
     return {
-        "UserPromptSubmit": [{"hooks": [cmd("prompt")]}],
+        "UserPromptSubmit": [{"hooks": [cmd("prompt"), cmd("handoff-prompt")]}],
         "PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell", "hooks": [cmd("gate", 30)]}],
         "SubagentStart": [{"hooks": [cmd("subagent")]}],
-        "SessionStart": [{"matcher": "compact", "hooks": [cmd("compact")]}],
-        "Stop": [{"hooks": [cmd("stop", 30)]}],
+        "SessionStart": [{"matcher": "compact", "hooks": [cmd("compact")]}, {"hooks": [cmd("handoff-start")]}],
+        "Stop": [{"hooks": [cmd("stop", 30), cmd("handoff-save")]}],
+        "PreCompact": [{"hooks": [cmd("handoff-save")]}],
+        "SessionEnd": [{"hooks": [cmd("handoff-save")]}],
     }
 
 
@@ -84,10 +87,19 @@ def strip_ours(groups):
 
 
 def codex_hook_entries(hook_path):
-    """The one Codex hook group: style context after apply_patch is about to run."""
-    command = hook_command(hook_path) + " codex-style"
-    hook = {"type": "command", "command": command, "timeout": 30, "statusMessage": "Looking up code style"}
-    return {"PreToolUse": [{"matcher": "^apply_patch$", "hooks": [hook]}]}
+    """Codex hooks: style context before apply_patch runs, and the handoff of unfinished work."""
+    base = hook_command(hook_path)
+    style = {"type": "command", "command": base + " codex-style", "timeout": 30, "statusMessage": "Looking up code style"}
+
+    def handoff(sub):
+        return {"hooks": [{"type": "command", "command": f"{base} {sub}", "timeout": 15}]}
+
+    return {
+        "PreToolUse": [{"matcher": "^apply_patch$", "hooks": [style]}],
+        "UserPromptSubmit": [handoff("handoff-prompt")],
+        "Stop": [handoff("handoff-save")],
+        "SessionStart": [handoff("handoff-start")],
+    }
 
 
 def merge_settings(data, install, hook_path, entries=None):
