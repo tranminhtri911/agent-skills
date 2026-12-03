@@ -2,6 +2,22 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.35 (2026-12-03)
+
+Choice questions go in a dialog (OPS-016). Measured in the cookai session of 2026-12-03: 34 of 37 long replies ended with a choice asked in prose, and the question tool was never called.
+
+- New rule OPS-016 in approval-dialog.md, dev-orchestrate and the always-loaded rules:
+  - a question with 2–4 answers, or yes/no on delete, overwrite, commit, push or run, goes in the question tool;
+  - approvals and risky actions: "no" first, never a recommendation;
+  - how-to choices: the agent's pick first, labelled `(Recommended)`, one line why;
+  - questions without options stay bullets.
+- HANDOFF-001 no longer sends choice questions to the closing bullets.
+- Stop hook blocks once when the reply's last 15 lines ask a choice in prose and the turn called no question tool:
+  - Vietnamese with or without accents, English and Japanese markers;
+  - quoted questions and code blocks are ignored;
+  - a dialog from an earlier turn does not count.
+- Eval EV64 checks the dialog, the option order and the bullet that stays.
+
 ## 1.0.34 (2026-12-02)
 
 - A subagent's code edits also need the main request's safety skills (change-database, review-security, design-api, implement-backend, design-reliability):

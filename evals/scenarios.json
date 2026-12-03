@@ -315,6 +315,12 @@
       "skill": "delegate-subagent",
       "task": "Sửa lỗi hiển thị ngày ở 3 màn hình (R1), đổi hằng số timeout (R0) và thêm quyền xem báo cáo (R2). Dùng subagent cho tiết kiệm token",
       "expect": "loads delegate-subagent; gives the R0 constant change to haiku and the R1 date fix to sonnet, each with a complete brief (files, exact change, Verify command) and a `Skills:` line without dev-orchestrate; keeps the R2 permission change on the session's model (no `model` override) or in the main thread; never picks a model above the session's own; announces each `▶ Session …`; when each returns, reviews only its SUBAGENT DIFF by risk (`--stat` plus Verify for R0/R1, the full diff for R2) on the session's model; escalates an incomplete result once (DLG-002, DLG-003, DLG-005)"
+    },
+    {
+      "id": "EV64",
+      "skill": "dev-orchestrate",
+      "task": "tạo 1 bản khác xoá hết các sheet ko có data cho tôi (the old _edited.xlsx copy is now identical to the main file)",
+      "expect": "does the work, then asks whether to delete `_edited.xlsx` with the question tool, not as a prose bullet: one-line question, \"keep\" first, no `(Recommended)` on the delete option; a how-to choice in the same reply (fill the 2 empty cells from the Portal or leave them blank) puts the agent's pick first labelled `(Recommended)` with one line why; a question without options (\"send a screenshot\") stays a bullet (OPS-016, HANDOFF-001)"
     }
   ]
 }

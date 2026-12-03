@@ -2,7 +2,7 @@
 name: dev-orchestrate
 description: "Use when a repository task needs routing, from a question about its code to a ticket, fix, test, review or commit. Start here, then apply the skills for the requested work. Triggers (vi): làm task, sửa lỗi, tính năng, test, review, commit. General programming questions can be answered directly."
 metadata:
-  version: "1.0.34"
+  version: "1.0.35"
   suite: devskills
 ---
 
@@ -64,6 +64,7 @@ Local task work (read, edit, build, test, clean artifacts, in-scope local DB) ne
 - **Dialog (OPS-013)**: question tool, short title (`🗄️ Đọc DB · STG`), refusal first; silence is not consent ([approval-dialog.md](references/approval-dialog.md)).
 - **Target (OPS-014)**: judge the affected resource; unknown is treated as non-local.
 - **Decisions (OPS-015)**: work beyond the request, a real data-repair run on a local DB, closeout and the context hint are asked in the same dialog, "no" first.
+- **Choices (OPS-016)**: a question with 2–4 answers or a yes/no on an action (delete, overwrite, commit, push, run) goes in the question tool, never only in prose. Approvals: "no" first, no recommendation; how-to choices: the agent's pick first as `(Recommended)`. Questions without options stay bullets.
 
 Full rules and the target table: [dangerous-operations.md](references/dangerous-operations.md).
 
@@ -76,7 +77,7 @@ Business behavior changes load test-safely (TEST-013). Maintenance keeps behavio
 Short, with evidence: what changed and why, blast radius, tests run and not run, risks, next actions, `Skills applied`.
 
 - **CLOSE-001**: after a long task, an E2E run, a `CLOSEOUT:` note or any task that created artifacts, run `DS closeout --json` (deletes nothing), show its checklist, then one dialog (`🧹 Dọn dẹp · local`, "keep everything" first), then `DS closeout --delete <picked ids>` ([closeout.md](references/closeout.md)).
-- **HANDOFF-001**: hooks keep unfinished work in `~/.devskills/handoff/<project>__<branch>.md`; end with the next step and open questions as bullets. On a `HANDOFF:` note, read that file instead of re-exploring.
+- **HANDOFF-001**: hooks keep unfinished work in `~/.devskills/handoff/<project>__<branch>.md`; end with the next step and open questions as bullets; a question with options goes in the question tool instead (OPS-016). On a `HANDOFF:` note, read that file instead of re-exploring.
 
 ## Red flags — stop and correct course
 

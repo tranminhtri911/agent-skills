@@ -42,6 +42,26 @@ The same dialog rules (short title, details, "no" first, silence is no) apply to
 - No answer: continue only the work already in scope; never start the extra work or the real run.
 - Suggestions that change nothing now (a theme, a library, a convention doc) stay in the report's next actions, not in a dialog.
 
+## Choice questions asked in a dialog (OPS-016)
+
+A question the user answers by picking goes in the question tool, never only in prose. This adds no questions: only the ones a reply would end with anyway move into the dialog.
+
+- **Choice:** 2–4 concrete answers, e.g. "fill the 2 cells from the Portal or leave them blank?", "Japanese time or device time?".
+- **Yes/no on an action:** delete, overwrite, commit, push, run a command, keep or drop a file.
+- One dialog per reply, at most 4 questions; the question line stays one line, details go in option previews.
+
+Two kinds, by what the answer does:
+
+| Kind | Examples | Order of options | Recommendation |
+| --- | --- | --- | --- |
+| Approval or risk | delete, overwrite, commit, push, cloud, DB, scope (OPS-013/015) | "no" first | **never**: no `(Recommended)` on the approving option |
+| How to do it | which format, which value source, which order | the agent's pick first, labelled `(Đề xuất)` / `(Recommended)` | **yes**: one line why, `preview` shows the difference |
+
+- The host adds a free-text "Other" answer, so the options need not cover everything.
+- Stays a prose bullet: a question without options ("send a screenshot", "what is the value on the Portal?") and information the user needs no answer for.
+- Never invent options to fit the tool; never ask what the request, the code or a sensible default already answers.
+- Claude Code's Stop hook blocks once a final reply whose last lines ask a choice question in prose while the turn called no question tool.
+
 ## Example tool payload
 
 Synthetic example only; the command is not executed. The reply right before the dialog lists the details:

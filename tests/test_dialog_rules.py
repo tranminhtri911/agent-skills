@@ -33,6 +33,20 @@ class DialogRulesTest(unittest.TestCase):
             self.assertIn("OPS-015", text, relative)
             self.assertIn("CLOSE-001", text, relative)
 
+    def test_choice_questions_go_in_the_dialog_with_a_recommendation_only_for_how_to(self):
+        dialog = read("skills/dev-orchestrate/references/approval-dialog.md")
+        section = dialog.split("## Choice questions asked in a dialog (OPS-016)", 1)[1].split("\n## ", 1)[0]
+        approval_row = next(line for line in section.splitlines() if line.startswith("| Approval or risk"))
+        how_to_row = next(line for line in section.splitlines() if line.startswith("| How to do it"))
+        self.assertIn('"no" first', approval_row)
+        self.assertIn("**never**", approval_row)
+        self.assertIn("(Recommended)", how_to_row)
+        for relative in ("skills/dev-orchestrate/SKILL.md", "tools/agent-rules.md"):
+            text = read(relative)
+            self.assertIn("OPS-016", text, relative)
+            handoff = next(line for line in text.splitlines() if "HANDOFF-001" in line)
+            self.assertIn("question tool", handoff, "open-question bullets must not replace the dialog")
+
     def test_closeout_checklist_comes_before_the_dialog(self):
         closeout = read("skills/dev-orchestrate/references/closeout.md")
         self.assertLess(closeout.index("**checklist**"), closeout.index("**dialog**"))

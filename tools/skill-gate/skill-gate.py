@@ -1406,27 +1406,77 @@ def turn_records_newest_first(tp, size, scan_bytes):
             continue
 
 
-def turn_changed_code(tp):
-    """Whether the turn since the user's last prompt changed code; True when the transcript cannot tell (fail safe)."""
+def turn_has(tp, record_matches):
+    """Whether a record of the turn since the user's last prompt matches; True when the transcript cannot tell.
+
+    Both callers read True as the safe answer: keep the code-change requirements, or skip the dialog block.
+    """
     try:
         size = os.path.getsize(tp)
         for scan_bytes in TURN_SCAN_BYTES:
             for record in turn_records_newest_first(tp, size, scan_bytes):
                 if is_turn_start(record):
                     return False
-                if record_changes_code(record):
+                if record_matches(record):
                     return True
             if scan_bytes >= size:
-                return False  # the whole transcript is one turn without a change
+                return False  # the whole transcript is one turn without a match
     except OSError:
-        return True  # unreadable transcript: keep every requirement rather than wave the turn through
-    return True  # the turn is longer than the largest scan: keep every requirement
+        return True  # unreadable transcript
+    return True  # the turn is longer than the largest scan
+
+
+def turn_changed_code(tp):
+    """Whether the turn since the user's last prompt changed code; True when the transcript cannot tell (fail safe)."""
+    return turn_has(tp, record_changes_code)
 
 
 SKIPPED_SKILL_RE = re.compile(
     r"^[ \t]*(?:[-*][ \t]+)?Skipped skill:[ \t]*(`?)([a-z][a-z-]*(?::[a-z][a-z-]*)?)\1"
     r"[ \t]+(?:—|-)[ \t]+\S[^\r\n]*$", re.I | re.M,
 )
+
+
+# OPS-016: a question the user answers by picking goes in the question tool. A prose question at the end of a
+# reply scrolls by unread and is lost to the next session; a dialog gets an explicit answer.
+QUESTION_TOOLS = ("AskUserQuestion", "request_user_input", "request_user_input_async")
+CHOICE_TAIL_LINES = 15  # the open-questions bullets close a reply; earlier questions are part of the explanation
+CHOICE_SENTENCE_CHARS = 160
+CODE_FENCE_RE = re.compile(r"```.*?(?:```|\Z)", re.S)
+QUOTED_RE = re.compile(r"`[^`\n]*`|\"[^\"\n]*\"|“[^”\n]*”")  # a quoted question is reported, not asked
+QUESTION_SENTENCE_RE = re.compile(r"(?:[^.!?？。\n]|\.(?=\S))*[?？]")  # "1.0.35" does not end a sentence
+# Matched on fold(): lowercase, no accents, so "không"/"ko"/"khong" read the same.
+CHOICE_MARKERS_RE = re.compile(
+    r"\b(?:hay|hoac|or|which (?:one|option|way|approach)|should i|shall i|do you want|would you like|want me to"
+    r"|co muon|co can|co nen|(?:cach|phuong an|lua chon|huong|ban|loai|option) nao)\b"
+    r"|\b(?:khong|ko|k|chua|nhe)\s*[?？]\s*$")
+JAPANESE_CHOICE_MARKERS = ("どちら", "ますか", "よろしいですか")  # not folded: fold() strips dakuten
+
+
+def prose_choice_question(text):
+    """The first question in the reply's closing lines that offers the user a choice, or "" when there is none."""
+    text = QUOTED_RE.sub("", CODE_FENCE_RE.sub("", text or ""))
+    lines = [line for line in text.splitlines() if line.strip()][-CHOICE_TAIL_LINES:]
+    for line in lines:
+        for match in QUESTION_SENTENCE_RE.finditer(line):
+            sentence = match.group(0).strip(" -*>\t")
+            is_japanese_choice = any(marker in sentence for marker in JAPANESE_CHOICE_MARKERS)
+            if is_japanese_choice or CHOICE_MARKERS_RE.search(fold(sentence)):
+                return sentence[:CHOICE_SENTENCE_CHARS]
+    return ""
+
+
+def record_asks_question(record):
+    """True when an assistant record calls a question tool (a dialog the user answers)."""
+    if record.get("type") != "assistant":
+        return False
+    return any(isinstance(item, dict) and item.get("type") == "tool_use" and item.get("name") in QUESTION_TOOLS
+               for item in (record.get("message") or {}).get("content") or [])
+
+
+def turn_asked_question(tp):
+    """Whether the turn since the user's last prompt called a question tool; True when it cannot tell (never block)."""
+    return turn_has(tp, record_asks_question)
 
 
 def cmd_stop(p):
@@ -1441,6 +1491,13 @@ def cmd_stop(p):
     text = p.get("last_assistant_message") or last_assistant_text(tp)
     skipped = {name.lower() for _, name in SKIPPED_SKILL_RE.findall(text)} - STOP_REQUIRED
     problems = []
+    choice = prose_choice_question(text)
+    if choice and not turn_asked_question(tp):
+        problems.append(
+            "your reply asks the user to choose in prose (\"%s\"). Ask it with the AskUserQuestion tool (OPS-016): "
+            "a one-line question, 2-4 options; approvals and deletes put \"no\" first with no recommendation, "
+            "how-to choices put your pick first as (Recommended). A question without options may stay a bullet"
+            % choice)
     unrouted = [s for s in st.get("request_required", []) if norm(s) not in loaded and s not in skipped]
     if any(s in CHANGE_ONLY for s in unrouted) and not turn_changed_code(tp):
         unrouted = [s for s in unrouted if s not in CHANGE_ONLY]

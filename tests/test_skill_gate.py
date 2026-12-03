@@ -608,6 +608,7 @@ class HookEndToEndTest(unittest.TestCase):
         self.load("dev-orchestrate", "discover-codebase")
         self.use_tool("Read", file_path="app/survey.py")
         self.use_tool("Edit", file_path="docs/notes.md", new_string="x")
+        self.use_tool("AskUserQuestion", questions=[{"question": "🗑️ Xóa dữ liệu · local: xóa cả dữ liệu cũ?"}])
         self.say("Bạn muốn xóa cả dữ liệu cũ không?")
         reason = self.hook("stop")["reason"]
         self.assertIn("change-database", reason, "safety skills stay required")
@@ -638,8 +639,56 @@ class HookEndToEndTest(unittest.TestCase):
         self.hook("prompt", prompt="sửa lỗi hiển thị ngày")
         self.user_prompt("sửa lỗi hiển thị ngày")
         self.load("dev-orchestrate", "discover-codebase", "implement-frontend", "verify-ui")
-        self.say("Lỗi nằm ở múi giờ; bạn muốn hiển thị theo giờ Nhật hay giờ máy?")
+        self.say("Lỗi nằm ở múi giờ.")
         self.assertIsNone(self.hook("stop"))
+
+    # The cookai session of 2026-12-03 asked every choice in prose and never opened a dialog.
+    CHOICE_QUESTIONS = [
+        "- Bạn có muốn xóa `_edited.xlsx` không?",
+        "- Bạn muốn mình điền 2 ô trống bằng cách nào? Mình không gọi Azure.",
+        "- Bạn có sửa tay sheet STG không? Nếu có thì mình chạy lại với `--out`.",
+        "Lỗi nằm ở múi giờ; bạn muốn hiển thị theo giờ Nhật hay giờ máy?",
+        "ban co muon xoa file cu ko?",
+        "Should I push the branch now?",
+        "Có commit bản 1.0.35 không?",
+        "STG と DEV のどちらを先に更新しますか？",
+    ]
+    NOT_CHOICE_QUESTIONS = [
+        "- Nếu vẫn không thấy, bạn gửi ảnh chụp chỗ đang xem để mình kiểm tra.",
+        "- Giá trị Microsoft Entra 認証のみ trên Portal là gì?",
+        "Câu \"Bạn có muốn xóa `_edited.xlsx` không?\" lẽ ra phải là popup.",
+        "```\nread -p 'Overwrite? [y/n] or skip?' answer\n```",
+        "Done. Skills applied: dev-orchestrate ROUTE-001",
+    ]
+
+    def test_prose_choice_questions_are_detected_and_other_questions_are_not(self):
+        for text in self.CHOICE_QUESTIONS:
+            with self.subTest(text=text):
+                self.assertTrue(skill_gate.prose_choice_question("Kết quả.\n\n" + text))
+        for text in self.NOT_CHOICE_QUESTIONS:
+            with self.subTest(text=text):
+                self.assertEqual(skill_gate.prose_choice_question(text), "")
+
+    def test_a_choice_asked_in_prose_is_blocked_once_and_a_dialog_passes(self):
+        self.hook("prompt", prompt="file report đâu rồi?")
+        self.user_prompt("file report đâu rồi?")
+        self.load("dev-orchestrate")
+        self.say("File nằm trong `stg/`.\n\n**Câu hỏi mở**\n- Bạn có muốn xóa `_edited.xlsx` không?")
+        reason = self.hook("stop")["reason"]
+        self.assertIn("OPS-016", reason)
+        self.assertIn("Bạn có muốn xóa", reason)
+        self.assertIsNone(self.hook("stop", stop_hook_active=True), "blocked once, never in a loop")
+        self.use_tool("AskUserQuestion", questions=[{"question": "🗑️ Dọn dẹp · local: xóa `_edited.xlsx`?"}])
+        self.say("Bạn có muốn xóa `_edited.xlsx` không?")
+        self.assertIsNone(self.hook("stop"))
+
+    def test_a_dialog_from_an_earlier_turn_does_not_cover_a_new_prose_choice(self):
+        self.user_prompt("dọn file thừa")
+        self.use_tool("AskUserQuestion", questions=[{"question": "🧹 Dọn dẹp · local: dọn gì?"}])
+        self.user_prompt("còn file nào nữa")
+        self.load("dev-orchestrate")
+        self.say("- Bạn muốn giữ bản STG hay bản DEV?")
+        self.assertIn("OPS-016", self.hook("stop")["reason"])
 
     def test_a_clarification_keeps_the_running_request(self):
         self.hook("prompt", prompt="trang danh sách tải chậm quá, tối ưu giúp")
