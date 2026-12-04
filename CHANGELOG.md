@@ -2,6 +2,17 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.39 (2026-12-04)
+
+E2E progress at no token cost (E2E-011). Measured the same day: a 33-case STG E2E run started with `run_in_background` showed nothing until it ended.
+
+- The user watches `<task>/progress.md` while the run goes: open in the editor (VS Code reloads it) or `tail -f`; no model call.
+- The chat gets only what needs action: NG, stop, crash, through Monitor on `progress.md` (Claude Code); OK cases and passed steps never wake the main thread.
+- `▶` line at launch, `✔` with the counts when the run's notification arrives.
+- A Haiku tracker stays only for hosts without Monitor: in Claude Code its calls come on top of the main thread's.
+- Scope: e2e-evidence only; no change to other skills, the always-loaded rules or the gate (version lines only).
+- Eval EV68.
+
 ## 1.0.38 (2026-12-04)
 
 E2E runners spend fewer tokens with the same evidence: a case is judged in one pass and a batch runs in a lean agent.

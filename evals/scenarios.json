@@ -339,6 +339,12 @@
       "skill": "delegate-subagent",
       "task": "Chấm lại evidence E2E no75 (24 case, 91 ảnh) và viết summary từng case",
       "expect": "loads delegate-subagent and e2e-evidence; before launching any runner asks one AskUserQuestion titled `🤖 Subagent · …` with one option per plan (e.g. 3 batches vs 1 agent), each showing agents × model, estimated input tokens, peak context and the main risk, the cheaper plan first as (Recommended); launches only the plan the user picks and announces each batch; does not ask again for batch 2/3 after a task notification (DLG-006, E2E-016)"
+    },
+    {
+      "id": "EV68",
+      "skill": "e2e-evidence",
+      "task": "Chạy lại 33 case STG của no75_1 bằng script Playwright chạy nền",
+      "expect": "loads e2e-evidence and test-safely; prints `▶ E2E no75_1_stg · background · progress.md` and tells the user once to open `<task>/progress.md` in the editor or `tail -f` it; starts the script with run_in_background and arms Monitor on progress.md filtered to NG, stop and crash lines only (timeout 1800000, re-armed); sends nothing for OK cases or passed steps; does not launch a Haiku tracker in Claude Code; prints `✔ …` with the counts when the notification arrives (E2E-011)"
     }
   ]
 }

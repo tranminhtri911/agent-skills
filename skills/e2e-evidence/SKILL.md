@@ -2,7 +2,7 @@
 name: e2e-evidence
 description: "Use when executing or reporting checklist-based E2E or manual tests with per-step evidence and OK/NG results. Triggers (vi): chạy E2E, tạo checklist test, test theo checklist, chụp từng bước, báo cáo OK/NG."
 metadata:
-  version: "1.0.38"
+  version: "1.0.39"
   suite: devskills
 ---
 
@@ -52,7 +52,14 @@ Load each with the Skill tool before working on that part; dev-orchestrate route
 ## Progress while the run goes (E2E-011)
 
 - Append each case, judged step and stop to `progress.md` as it happens.
-- Send case results, NG and stops directly when possible. Use the [progress format and relay fallback](references/run-progress.md).
+- **Progress at no token cost**, background runs too: at launch tell the user once where to watch:
+  - open `<task>/progress.md` in the editor (VS Code reloads it as it grows);
+  - or `tail -f <task>/progress.md` in a terminal.
+- **In the chat only what needs action**: NG, stop, crash.
+  - Claude Code: Monitor on `progress.md` filtered to those lines, armed with the run.
+  - Each event wakes the main thread and re-sends its context, so passed steps and OK cases are never sent.
+- **Start and end**: `▶ E2E <task> · background · progress.md` at launch; `✔` with the counts when the run's notification arrives.
+- [Progress format, Monitor filter and relay fallback](references/run-progress.md).
 
 ## Batches of cases in separate sessions (E2E-016)
 
@@ -214,7 +221,7 @@ Every call re-sends the runner's whole context, so the number of calls drives th
 - E2E-010 do not change application code, tests or the checklist's expected results to make a case pass.
 - E2E-011: Append each step, case result and stop to `progress.md` as it happens.
   - Give the user a line after each case and at once on NG or a stop.
-  - Use the runner or host to deliver updates directly when supported. The fallback Haiku tracker only relays `DS evidence progress`.
+  - Background runs: the user watches `progress.md` at no token cost (editor or `tail -f`); the chat gets only NG, stop and crash (Monitor in Claude Code); a Haiku tracker only where the host has no Monitor.
   - Use `DS evidence report` for the final verdict.
 - E2E-012 every case has `screens` (and `screen` per step), `kind`, and `tags` where they help, and every screen a Vietnamese name in `screen_names`; checklist and report filter by them and by result.
 - E2E-013 written text is lists, one fact per line, with the important values highlighted; no one-line walls of text.
