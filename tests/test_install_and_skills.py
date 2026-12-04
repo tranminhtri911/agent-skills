@@ -61,6 +61,44 @@ class InstallerTest(unittest.TestCase):
         return subprocess.run([sys.executable, str(INSTALLER), *args, "--target-dir", str(self.target)],
                               capture_output=True, text=True, encoding="utf-8", env=env, check=False, timeout=300)
 
+    def test_skill_agents_are_installed_beside_the_skills_and_removed(self):
+        """e2e-evidence ships the e2e-runner subagent; a Claude target gets it in `.claude/agents/` (E2E-016)."""
+        project = make_temp_dir(self)
+        home = make_temp_dir(self)
+        env = home_env(home, DEVSKILLS_BACKUP_DIR=str(self.backups), DEVSKILLS_VENV=str(self.backups / "no-venv-here"))
+
+        def run(*args):
+            return subprocess.run([sys.executable, str(INSTALLER), *args, "--target", "claude-project",
+                                   "--project", str(project), "--skills", "e2e-evidence"],
+                                  capture_output=True, text=True, encoding="utf-8", env=env, check=False, timeout=300)
+
+        agent = project / ".claude" / "agents" / "e2e-runner.md"
+        agent.parent.mkdir(parents=True)
+        agent.write_text("---\nname: e2e-runner\n---\nmine\n", encoding="utf-8")
+        foreign = run("install")
+        self.assertEqual(foreign.returncode, 1, foreign.stdout)
+        self.assertIn("skip agent e2e-runner", foreign.stdout)
+        self.assertEqual(agent.read_text(encoding="utf-8"), "---\nname: e2e-runner\n---\nmine\n", "a user's agent is kept")
+
+        forced = run("install", "--force")
+        self.assertEqual(forced.returncode, 0, forced.stdout + forced.stderr)
+        self.assertTrue(list((self.backups / "agents").glob("*-e2e-runner.md")), "the user's file is backed up")
+        text = agent.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith("---\nname: e2e-runner\n"), "frontmatter stays first")
+        self.assertIn("<!-- devskills:agent", text)
+        self.assertNotIn("${CLAUDE_SKILL_DIR}", text, "agent files do not expand the placeholder")
+        self.assertIn((project / ".claude" / "skills" / "e2e-evidence").resolve().as_posix() + "/scripts/ds.py", text)
+        self.assertIn("agent: up to date", run("update").stdout)
+
+        self.assertEqual(run("uninstall").returncode, 0)
+        self.assertFalse(agent.exists())
+
+    def test_target_dir_installs_no_agents(self):
+        completed = self.installer("install", "--skills", "e2e-evidence")
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertNotIn("agent:", completed.stdout)
+        self.assertFalse((self.target.parent / "agents").exists())
+
     def test_default_install_creates_no_venv(self):
         completed = self.installer("install", "--skills", "test-safely")
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)

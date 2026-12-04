@@ -2,6 +2,28 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.37 (2026-12-04)
+
+E2E runners spend fewer tokens with the same evidence: a case is judged in one pass and a batch runs in a lean agent.
+
+- Measured on three Sonnet runners (24–34 images each):
+  - about 3 images per call, so 9–12 calls each;
+  - every call re-sent about 45k tokens (34k base plus about 11k for the loaded skill);
+  - the base, not the images, was the largest share.
+- New rule E2E-019 in e2e-evidence:
+  - capture every step of a case in one script run, then `evidence prepare --case`;
+  - open every `ai/` image of the case in one message (groups of up to 8);
+  - judge each image as E2E-005 says: same images, same 1280 px, nothing skipped;
+  - write judge lines, progress lines and the summary together.
+- New subagent `e2e-runner` (`skills/e2e-evidence/agents/e2e-runner.md`):
+  - carries only the runner's rules instead of the whole skill;
+  - tools Read, Write, Edit, Bash, Glob, Grep and Skill, no MCP tools;
+  - E2E-016 launches each batch with `subagent_type: e2e-runner` and `Skills: none`; without it a general-purpose runner loads e2e-evidence as before.
+- Installer: Claude targets get a skill's `agents/*.md` in `.claude/agents/` with real skill paths and a managed marker.
+  - A user's file with the same name is kept unless `--force`, which backs it up.
+  - `uninstall` removes only the managed copy; `--target-dir` installs no agents.
+- Tests for the rule, the runner agent's accuracy rules and the installer.
+
 ## 1.0.36 (2026-12-04)
 
 Every action of an E2E run is logged in `output.log` (E2E-017); the model judges only resized images (E2E-018).

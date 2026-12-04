@@ -156,6 +156,38 @@ class E2EBatchSessionsTest(unittest.TestCase):
         self.assertIn("model", rule_line("e2e-evidence", "E2E-016"))
 
 
+class E2EOnePassJudgingTest(unittest.TestCase):
+    """Fewer calls, same evidence: a case is judged in one pass and a batch runs in the lean e2e-runner agent."""
+
+    runner = SKILLS / "e2e-evidence" / "agents" / "e2e-runner.md"
+
+    def test_a_case_is_judged_in_one_message_without_dropping_checks(self):
+        rule = rule_line("e2e-evidence", "E2E-019")
+        self.assertIn("one message", rule)
+        self.assertIn("each judged as E2E-005 says", rule)
+        self.assertIn("nothing is skipped", section("e2e-evidence", "(E2E-019)"))
+        verify = read(SKILLS / "e2e-evidence" / "references" / "step-evidence.md")
+        self.assertIn("in one message", verify)
+
+    def test_batches_launch_the_runner_agent_with_a_fallback(self):
+        body = section("e2e-evidence", "(E2E-016)")
+        self.assertIn("`subagent_type: e2e-runner`", body)
+        self.assertIn("`Skills: none`", body)
+        self.assertIn("general-purpose runner loads e2e-evidence", body)
+
+    def test_the_runner_agent_keeps_the_accuracy_rules(self):
+        text = read(self.runner)
+        self.assertIn("name: e2e-runner", text)
+        tools = next(line for line in text.splitlines() if line.startswith("tools:"))
+        self.assertNotIn("mcp__", tools, "no MCP tools: their listing is re-sent every call")
+        self.assertIn("Skill", tools, "the project's suite runs through test-safely")
+        for needed in ("never open the step image or `raw/`", "every amount recomputed by you",
+                       "no screenshot means no evidence, never a pass", "NG, even when the app raised no error",
+                       "approval quoted in the brief", "never read `.env`", "do not run `DS evidence report`",
+                       "`=== <case-id> · stopped HH:MM ·", "secrets as `***`"):
+            self.assertIn(needed, text)
+
+
 class E2EOutputLogTest(unittest.TestCase):
     def test_every_action_goes_to_output_log_one_block_per_case(self):
         rule = rule_line("e2e-evidence", "E2E-017")
@@ -181,7 +213,7 @@ class E2EOutputLogTest(unittest.TestCase):
         self.assertIn("`<case>/ai/`", rule)
         self.assertIn("never the step image or `raw/`", rule)
         self.assertIn("DS evidence prepare", rule)
-        self.assertIn("Rules (E2E-001…E2E-018)", read(SKILLS / "e2e-evidence" / "SKILL.md"))
+        self.assertIn("Rules (E2E-001…E2E-019)", read(SKILLS / "e2e-evidence" / "SKILL.md"))
 
     def test_eval_scenario_covers_the_output_log(self):
         scenarios = json.loads(read(REPO_ROOT / "evals" / "scenarios.json"))["scenarios"]

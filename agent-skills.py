@@ -611,6 +611,79 @@ def write_agent_rules(path: Path, dry_run: bool, remove: bool = False) -> bool:
     return True
 
 
+SKILL_AGENT_MARKER = "<!-- devskills:agent — managed by agent-skills.py; edit skills/{skill}/agents/{file} in the source repo -->"
+
+
+def skill_agent_sources(name: str) -> list[Path]:
+    """Subagent definitions a skill ships in its `agents/` folder (e2e-evidence: e2e-runner)."""
+    return sorted((SKILLS_SOURCE / name / "agents").glob("*.md"))
+
+
+def agents_dir_for(args: argparse.Namespace, target_root: Path) -> Path | None:
+    """Claude Code reads subagents from the `agents/` folder beside `skills/`; other hosts and --target-dir get none."""
+    if args.target_dir or args.target not in CLAUDE_TARGETS:
+        return None
+    return target_root.parent / "agents"
+
+
+def render_skill_agent(source: Path, skill: str, skill_dir: Path) -> str:
+    """The agent file with real skill paths (agent files do not expand ${CLAUDE_SKILL_DIR}) and the managed marker."""
+    # A Windows checkout may carry CRLF; the frontmatter check below expects LF.
+    text = source.read_text(encoding="utf-8").replace("\r\n", "\n").replace(PLACEHOLDER, skill_dir.as_posix())
+    frontmatter_end = text.find("\n---\n", 4)
+    if not text.startswith("---\n") or frontmatter_end < 0:
+        raise InstallError(f"{source}: an agent file must start with YAML frontmatter")
+    body_start = frontmatter_end + len("\n---\n")
+    marker = SKILL_AGENT_MARKER.format(skill=skill, file=source.name)
+    return f"{text[:body_start]}\n{marker}\n{text[body_start:]}"
+
+
+def apply_skill_agents(args: argparse.Namespace, target_root: Path, names: list[str], remove: bool = False) -> bool:
+    """Install (or remove) the subagents shipped by the given skills; returns False when one was skipped.
+
+    A file the user wrote under the same name is kept unless --force, which backs it up first.
+    """
+    agents_dir = agents_dir_for(args, target_root)
+    if agents_dir is None:
+        return True
+    dry_note = "  (dry run)" if args.dry_run else ""
+    all_written = True
+    for name in names:
+        for source in skill_agent_sources(name):
+            destination = agents_dir / source.name
+            current = destination.read_text(encoding="utf-8") if destination.is_file() else None
+            is_managed = current is not None and "<!-- devskills:agent" in current
+            if remove:
+                if is_managed:
+                    print(f"  agent: remove {destination}{dry_note}")
+                    if not args.dry_run:
+                        destination.unlink()
+                continue
+            if current is not None and not is_managed and not args.force:
+                print(f"  skip agent {source.stem}: {destination} was not installed by devskills "
+                      "(use --force to back it up and replace)")
+                all_written = False
+                continue
+            content = render_skill_agent(source, name, target_root / name)
+            if current == content:
+                print(f"  agent: up to date {destination}")
+                continue
+            print(f"  agent: {'update' if current is not None else 'install'} {destination}{dry_note}")
+            if args.dry_run:
+                continue
+            if current is not None and not is_managed:
+                backup = BACKUP_ROOT / "agents" / f"{now_stamp()}-{source.name}"
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(destination, backup)
+                print(f"    backup: {backup}")
+                report_pruned_backups(prune_agent_rules_backups(backup.parent))
+            agents_dir.mkdir(parents=True, exist_ok=True)
+            temp_path = destination.with_name(f".{destination.name}.devskills-tmp")
+            temp_path.write_text(content, encoding="utf-8")
+            os.replace(temp_path, destination)
+    return all_written
+
+
 def apply_skill_gate(args: argparse.Namespace, remove: bool = False) -> bool:
     """Install (or remove) the skill-gate hooks in ~/.claude; returns False when that failed.
 
@@ -723,6 +796,9 @@ def install_or_update(args: argparse.Namespace, update_only: bool) -> int:
             return 1
         if args.target in CLAUDE_TARGETS and not args.target_dir:
             print("Claude Code picks up skill changes live; run /reload-skills if the skills directory was just created.")
+    present = [name for name in names if (target_root / name).exists() or args.dry_run]
+    if not apply_skill_agents(args, target_root, present):
+        problems += 1
     # The rule points at dev-orchestrate, so it is written only when that skill is part of this install.
     if not args.without_agent_rules and "dev-orchestrate" in names:
         apply_agent_rules(args)
@@ -911,6 +987,7 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     if not args.dry_run:
         print(f"backup: {backup_dir_for(target_root) / stamp} (python3 agent-skills.py rollback restores it)")
         report_pruned_backups(prune_every_target_backup(target_root))
+    apply_skill_agents(args, target_root, selected_skills(args), remove=True)
     if "dev-orchestrate" in selected_skills(args):
         apply_agent_rules(args, remove=True)
         apply_skill_gate(args, remove=True)
