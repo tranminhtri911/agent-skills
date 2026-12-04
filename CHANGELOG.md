@@ -2,6 +2,16 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.40 (2026-12-04)
+
+e2e-evidence text rewritten shorter and plainer, same rules.
+
+- Scope: e2e-evidence only (SKILL.md, 7 references, the `e2e-runner` agent); other skills change their version line only.
+- SKILL.md about 26% fewer tokens (≈5.9k → ≈4.4k), all files together about 13% fewer.
+- Paragraphs split into one-fact bullets; repeated detail between sections, references and the Rules list removed.
+- Unchanged: rule IDs E2E-001…E2E-019, `EVIDENCE-*` codes, `DS` commands, file names, section anchors, the `output.log` example and the capture script.
+- No code or behavior change.
+
 ## 1.0.39 (2026-12-04)
 
 E2E progress at no token cost (E2E-011). Measured the same day: a 33-case STG E2E run started with `run_in_background` showed nothing until it ended.

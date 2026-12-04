@@ -2,16 +2,57 @@
 
 ## Capture
 
-**Run and capture (E2E-004).** Run the project's E2E suite when it exists (through test-safely), otherwise drive the browser step by step, or take the user's screenshots for a manual run. Save at least one screenshot per step that has an expected result, straight into the case folder, named `stepNN[a-z]_<what-is-shown>.png`; preconditions are `step00[a-z]_...`, extra proof is `extra_...`, one screenshot proving two steps is `step02-03_...`. Keep the value being checked inside the frame. Capture at device scale 2 (`deviceScaleFactor: 2`, a 1440×900 viewport gives 2880 px), or the text is blurred on a Retina screen. Capture the screen first without frames into `<case>/raw/<the step image's name>`: the raw original is never drawn on. Then mark the value with red frames and capture the step image: [assets/highlight.js](../assets/highlight.js) draws a dashed frame around the area, a frame around the title (label) and a filled frame with a numbered tag (`1  合計 = 3,300円`) around each value the expected result names, then clears them. Every image also gets an area caption saying what the step checks. Captions and tags are written in the system's language (`system_language`: a Japanese product → Japanese, an English one → English); on a developer's screenshots the Vietnamese follows in brackets (`合計 = 3,300円 (Tổng tiền)`), on the screenshots of an automated run it does not. A screenshot a developer took is framed with `DS evidence frame`, which moves the original to `<case>/raw/<step name>` and saves the framed image under its step name. A tester's screenshots are their evidence: never moved, renamed or drawn on — the summary maps them to steps by file name. [run-and-capture.md](run-and-capture.md#4-frame-what-the-step-checks). While the cases run, report progress as below (E2E-011).
+**Run and capture (E2E-004).** Detail: [run-and-capture.md](run-and-capture.md#4-frame-what-the-step-checks).
+
+- Drive the steps: the project's E2E suite through test-safely, else the browser step by step, else the user's screenshots of a manual run.
+- At least one screenshot per step with an expected result, straight into the case folder, value under test inside the image.
+- Names: `stepNN[a-z]_<what-is-shown>.png`; preconditions `step00[a-z]_…`; extra proof `extra_…`; one image for two steps `step02-03_…`.
+- Device scale 2 (`deviceScaleFactor: 2`, 1440×900 → 2880 px), or text blurs on a Retina screen.
+- Per step:
+  - capture the unframed screen into `<case>/raw/<step image name>`; it is never drawn on;
+  - draw red frames with [highlight.js](../assets/highlight.js): dashed around the area, a frame around the title, a filled, numbered frame around each value (`1  合計 = 3,300円`);
+  - capture the step image, then clear the frames.
+- Every image has an area caption saying what the step checks.
+- Captions and tags use the system's language (`system_language`).
+  - A developer's screenshots add the Vietnamese in brackets: `合計 = 3,300円 (Tổng tiền)`.
+  - An automated run's screenshots do not.
+- A developer's screenshot → `DS evidence frame`: moves the original to `<case>/raw/<step name>`, saves the framed image under the step name.
+- A tester's screenshots are their evidence: never moved, renamed or drawn on; the summary maps them to steps by file name.
+- Report progress while the cases run (E2E-011).
 
 ## Verify
 
-**Verify each screenshot (E2E-005, E2E-018).** Run `DS evidence prepare --image <step image>` (or `--case <case folder>` for every image whose `ai/` copy is missing or older, a tester's screenshots included) and open only the image it writes to `<case>/ai/`: the whole framed screen, never cut, at 1280 px (readable text at about 1,370 tokens; never open the full step image or `raw/`). Open every `ai/` image of the case in one message, in groups of up to 8 (E2E-019): each call re-sends the whole context, so one image per call multiplies the cost without improving the judgment. Check that its frames sit on the values the step names (retake if a frame is missing, misplaced or hides the value), and compare what it shows with the expected result of its step: exact text, every amount (recompute independently), state and URL. Rename images that do not match their step yet. Record a step as passed only from a screenshot you looked at; no screenshot means no evidence, never a pass. A screen that differs from the expected result is NG even when the app did not error.
+**Verify each screenshot (E2E-005, E2E-018).** Detail: [verify-and-summarize.md](verify-and-summarize.md).
+
+- `DS evidence prepare --case <case folder>` (or `--image <step image>`) makes each missing or outdated `ai/` copy, a tester's screenshots included.
+- Open only `<case>/ai/`: the whole framed screen, never cut, at 1280 px (about 1,370 tokens). Never the step image or `raw/`.
+- Open every `ai/` image of the case in one message, groups of up to 8 (E2E-019): each call re-sends the whole context, and one image per call costs more without judging better.
+- Check the frames sit on the values the step names; missing, misplaced or hiding → retake.
+- Compare with the step's expected result: exact text, every amount recomputed yourself, state and URL.
+- Rename an image that does not match its step yet.
+- A step passes only from a screenshot you looked at; no screenshot means no evidence, never a pass.
+- A screen that differs from the expected result is NG, even when the app raised no error.
 
 ## Summarize
 
-**Summary per case (E2E-006).** Write `summary_<case-id>.md`: front matter (`case`, `result`, `reason` for anything not OK, `steps_passed`, `steps_total`, `environment`, `tested_at`, `tester`), a `## Steps` table with exactly the columns `Step | Checklist action | Image | What the image shows | Result` (one row per step, the step number in the first column — the report reads it), then `## Cross-check`, `## Notes` and `## Conclusion`, each written as a list, one fact per item (E2E-013). In the step table, separate the screen values of one cell with ` / `. Template and result rules: [verify-and-summarize.md](verify-and-summarize.md).
+**Summary per case (E2E-006).** Template and result rules: [verify-and-summarize.md](verify-and-summarize.md).
+
+- File `summary_<case-id>.md`.
+- Front matter: `case`, `result`, `reason` (anything not OK), `steps_passed`, `steps_total`, `environment`, `tested_at`, `tester`.
+- `## Steps` table with exactly `Step | Checklist action | Image | What the image shows | Result`, one row per step, step number first (the report reads it).
+- Values of one cell joined by ` / `.
+- Then `## Cross-check`, `## Notes`, `## Conclusion`, each a list, one fact per item (E2E-013).
 
 ## Report
 
-**Report (E2E-007).** `DS evidence report --task <task>` writes the task's only report, `<task>/report.html`, as one self-contained file: the screenshots are embedded in it, resized by the command (E2E-014). Its content: verdict and counts, a table of every case grouped NG → BLOCKED → PARTIAL → NOT RUN → OK with its reason and links to its block, folder and summary, then per case its checklist steps, each with the ticked/unticked result, expected and observed values and its own screenshots. Folders that are not cases of the checklist are listed separately and not counted. Gate: any NG fails; NOT_RUN/BLOCKED or a missing summary blocks; PARTIAL warns; all OK passes. Fix naming and missing-image findings before handing over. Keep `checklist.json` inside the task folder, also when copying or moving a run.
+**Report (E2E-007).** `DS evidence report --task <task>` writes the task's only report, `<task>/report.html`.
+
+- One self-contained file: the command resizes and embeds the screenshots (E2E-014).
+- Content:
+  - verdict and counts;
+  - every case grouped NG → BLOCKED → PARTIAL → NOT RUN → OK, with its reason and links to its block, folder and summary;
+  - per case its checklist steps: ticked result, expected and observed values, its own screenshots.
+- Folders that are not cases of the checklist are listed apart and not counted.
+- Gate: any NG fails; NOT_RUN, BLOCKED or a missing summary blocks; PARTIAL warns; all OK passes.
+- Fix naming and missing-image findings before handing over.
+- Keep `checklist.json` in the task folder, also when a run is copied or moved.
