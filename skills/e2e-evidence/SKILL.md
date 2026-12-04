@@ -2,7 +2,7 @@
 name: e2e-evidence
 description: "Use when executing or reporting checklist-based E2E or manual tests with per-step evidence and OK/NG results. Triggers (vi): chạy E2E, tạo checklist test, test theo checklist, chụp từng bước, báo cáo OK/NG."
 metadata:
-  version: "1.0.37"
+  version: "1.0.38"
   suite: devskills
 ---
 
@@ -27,7 +27,7 @@ Load each with the Skill tool before working on that part; dev-orchestrate route
   <task>/                        one folder per ticket or task, e.g. no63_5
     checklist.json               the cases (source of truth; stays with its run when the folder is moved)
     checklist.html               rendered checklist for manual ticking (DS evidence checklist)
-    output.log                   every action of the run, one block per case (E2E-017)
+    output.log                   the whole run: steps, every operation, timings; one block per case (E2E-017)
     <case-id>_<slug>/            one folder per case, e.g. no63_5-TC01_main-case-allday-qty5
       step01_<what-is-shown>.png framed, 2x: shown in the report
       step02a_<...>.png  step02b_<...>.png
@@ -72,39 +72,66 @@ Every judged screenshot stays in the runner's context (about 1,370 tokens each),
 - **Each runner** writes only its own case folders and appends to the shared `progress.md` (E2E-011) and its own case blocks to `output.log` (E2E-017); it does not run the report.
 - **One tracker for the whole run** if the fallback in E2E-011 is needed. Start it with the first batch. Start the next batch when the previous one returns.
 - **Model**, never above the session's own model: Sonnet for a checklist that judges screenshots. Use the main model (no `model` override) for money, permissions or approved shared data. Use a background command for an automated suite that only reports pass/fail with counts.
+- **Ask first (DLG-006)**: before batch 1, one dialog compares the batches with one runner (agents, model, estimated tokens, peak context, risk); launch the plan the user picks.
 - **Announce each batch** in the chat before launching it, one line: `▶ Session E2E <task> batch 2/3 · TC06–TC10 · model sonnet · effort default`. A line `✔ Session E2E <task> batch 2/3 · model sonnet · effort default · OK n · NG n` follows when it returns; the tracker is announced the same way.
 - **After the last batch** the main thread opens the `ai/` image of every NG and PARTIAL step itself (DLG-005), then runs `DS evidence report` once over all case folders (E2E-007) and lists each session with its model in the message to the user.
 
 ## Action log per case (E2E-017)
 
-Every action of the run goes into `<task>/output.log`, so anyone can replay or audit a case without the chat.
-
-- **One block per case run**, opened before the case's first action and closed after its summary:
+One file, `<task>/output.log`, holds the whole run: the steps (action, expected, observed, evidence) and every operation under them. No second log (`stg_teste2e.log`, a step log): anyone can replay or audit a case from this file alone.
 
 ```
-=== no63_5-TC01 · run 1 · start 2026-12-04 10:15:02 · target http://127.0.0.1:8000 · runner sonnet ===
-10:15:03 | step01 | goto   | http://127.0.0.1:8000/login
-10:15:05 | step01 | fill   | #email = tester@example.test
-10:15:05 | step01 | fill   | #password = ***
-10:15:06 | step01 | click  | button[type=submit] "ログイン"
-10:15:08 | step01 | wait   | url /bookings
-10:15:09 | step01 | shot   | step01_booking-list.png
-10:15:20 | step01 | judge  | PASS | 合計 = 3,300円
-10:16:00 | step02 | cmd    | php artisan db:seed --class=BookingSeeder → exit 0
-=== no63_5-TC01 · end 10:18:40 · result OK ===
+# E2E log · no75_1_stg · target https://stg.example.test · account tester01 · branch fix/no75_1 · times UTC
+# cases 26 · steps 98
+
+==== setup start 2026-12-04T01:22:26Z
+01:22:33.000Z POST  /login → 302 {"login_id":"tester01","password":"***"}
+01:31:49.000Z POST  /master/venues → 302 · CREATED venue 22 No75大ホール
+==== setup end 2026-12-04T01:33:00Z · 10m34s
+
+==== run 4 start 2026-12-04T01:45:58Z · full run TC01–TC26 · runner sonnet
+====================================================================================================
+[no75_1_stg-TC01] start 2026-12-04T01:45:59.381Z · run 4 · output
+  お客様の表示例：SBF 9:00〜23:00
+  Mẫu hiển thị của khách: SBF 9:00〜23:00
+  Screens  : 案件登録, 見積書PDF
+  Folder   : no75_1_stg-TC01_display-sample-0900-2300
+  Step 01 start 01:46:00.237Z
+    Action   : 案件登録を開き、ＳＢＦ、2028-02-28 09:00–23:00 を選ぶ。
+    Expected : 会場料金 = 241,280円、合計（税込） = 265,408円
+    01:46:00.237Z POST  /login → 302 {"login_id":"tester01","password":"***"}
+    01:46:02.035Z POST  /bookings/calculate → 200 {"venue_id":1,"use_date":"2028-02-28"}
+    01:46:03.050Z SHOT  step01_form-estimate.png
+  Step 01 end 01:46:03.120Z · 2.9s
+  Judge 01:46:20.410Z
+    Step 01 [OK]
+      Observed : 会場料金 241,280円
+      Observed : 合計（税込） 265,408円
+      Evidence : step01_form-estimate.png
+[no75_1_stg-TC01] end OK 2026-12-04T01:46:21.002Z · 21.6s
+====================================================================================================
+==== run 4 end 2026-12-04T02:34:11Z · 48m13s · OK 26 · NG 0 · PARTIAL 0 · BLOCKED 0 · NOT_RUN 0
 ```
 
-- **Every action is a line**, appended at once, never rebuilt from memory afterwards:
-  - browser: `goto`, `click`, `fill`, `select`, `check`, `upload`, `key`, `scroll`, `wait`, `dialog`;
-  - evidence: `shot`, `frame`, `prepare`, `judge` (PASS / NG with expected / screen);
-  - other effects: `cmd` (with exit code), `api` (method, URL, status), `db` (local query), `data` (record created or changed, e.g. booking UK1004);
-  - run events: `deviation`, `error`, `retry`, `stop`.
-- **Step column**: the checklist step the action belongs to; `pre` for preconditions, `-` for setup outside a step.
+- **Header**: task, target, login id (never the password), branch, time zone; cases and steps.
+- **Every block has a start line and an end line**, so each shows when it ran and how long:
+  - `==== setup`: operations before the cases (reading masters, creating test data);
+  - `==== run N`: one per runner start, with its label; the end line carries the duration and the counts;
+  - `[<case-id>]`: one per case run; the end line carries the result and the duration;
+  - `Step NN`: inside the case; its end line carries the duration.
+- **Times**: ISO UTC with milliseconds on start and end lines; inside a block `HH:MM:SS.mmmZ`.
+- **Case block, in order**: title in the system language and in Vietnamese, `Screens`, `Folder`; then each step; then `Judge`.
+- **Step**: `Action` and `Expected` from the checklist, then every operation of the step as it happens:
+  - browser and HTTP: `GOTO`, `CLICK`, `FILL`, `SELECT`, `UPLOAD`, `WAIT`, `GET`/`POST` with status and payload;
+  - evidence: `SHOT`, `FRAME`, `PREPARE`;
+  - effects: `CMD` with exit code, `DB` (local query), `CREATED` / `UPDATED` / `DELETED` with the record id;
+  - events: `DEVIATION`, `ERROR`, `RETRY`.
+- **Judge**: written right after the case is judged (E2E-019): per step `[OK|NG]`, one `Observed` per value, `Evidence`; an NG adds `Expected X / screen Y`.
+- **Appended as it happens**, never rebuilt from memory; a script writes its own lines (a `log()` helper, E2E-015).
 - **Secrets never appear**: passwords, tokens, keys and cookies are written as `***`.
 - **Blocks never interleave**: one case at a time; a batch runner writes only its own cases' blocks (E2E-016).
-- **A rerun appends a new block** (`run 2`); an old block is never edited or deleted.
-- **A stop closes the block**: `=== <case-id> · stopped HH:MM · <what is needed> ===`.
-- **A script logs for itself**: an automated or Playwright run writes these lines from the code (a `log()` helper), not from the model (E2E-015).
+- **A rerun appends a new case block** (`run N+1`); an old block is never edited or deleted.
+- **A stop closes the open blocks**: `[<case-id>] stopped 2026-12-04T01:50:02Z · 3m10s · <what is needed>`.
 - `progress.md` stays the short status for the user (E2E-011); `output.log` is the full record, and an NG reproduction (E2E-008) cites its lines.
 
 ## Resized images for the model (E2E-018)
@@ -194,7 +221,7 @@ Every call re-sends the runner's whole context, so the number of calls drives th
 - E2E-014 pages are full width, desktop only (no mobile support or checks), with a folding left menu, folding blocks, dropdown filters with search, and pages; the report embeds its resized screenshots.
 - E2E-015 rendering, image resizing and embedding, counting and progress run in `DS`, not in the model.
 - E2E-016 a run of more than 8 cases or 40 step screenshots goes in batches of 5–8 cases, one fresh runner per batch, one after another unless each batch has an isolated environment; each session is announced in the chat with its model, never above the session's own model; the main thread reviews NG/PARTIAL steps and runs the report once.
-- E2E-017 every action of the run (browser, screenshot, judgement, command, API, DB, data, deviation, stop) is appended at once to `<task>/output.log`, one block per case run with a start and an end line; secrets are masked; blocks never interleave; a rerun appends a new block.
+- E2E-017 one file `<task>/output.log` holds the whole run, with no second step log: a header, setup and run blocks, one block per case run with its steps (action, expected, every operation as it happens) and a judge part (result, observed values, evidence); every block has a start line and an end line with time and duration; secrets are masked; blocks never interleave; a rerun appends a new block.
 - E2E-018 the model opens only the resized copy in `<case>/ai/` (whole screen at 1280 px), never the step image or `raw/`; a missing or outdated copy is made with `DS evidence prepare` (`--case` for a folder, a tester's screenshots included) before the image is opened.
 - E2E-019 a case is captured in one script run and judged in one pass: every `ai/` image of the case opened in one message (groups of up to 8), each judged as E2E-005 says, then its judge lines, progress lines and summary written together; a batch runs in the `e2e-runner` agent when it is installed.
 

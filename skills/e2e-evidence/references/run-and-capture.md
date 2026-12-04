@@ -107,27 +107,45 @@ const { chromium } = require('playwright'); // an installed copy; do not add it 
 (async () => {
   const caseId = '<case-id>';
   const caseDir = `/abs/path/<root>/<task>/${caseId}_<slug>`;
-  const outputLog = '/abs/path/<root>/<task>/output.log'; // E2E-017: every action, one block per case
-  const clock = () => new Date().toTimeString().slice(0, 8);
-  const log = (step, action, detail) => fs.appendFileSync(outputLog, `${clock()} | ${step} | ${action.padEnd(6)} | ${detail}\n`);
-  fs.appendFileSync(outputLog, `=== ${caseId} · run 1 · start ${new Date().toISOString()} · target http://127.0.0.1:8000 · runner script ===\n`);
+  const outputLog = '/abs/path/<root>/<task>/output.log'; // E2E-017: the whole run, one block per case
+  const write = (line) => fs.appendFileSync(outputLog, `${line}\n`);
+  const clock = () => new Date().toISOString().slice(11); // HH:MM:SS.mmmZ
+  const seconds = (since) => `${((Date.now() - since) / 1000).toFixed(1)}s`;
+  const log = (kind, detail) => write(`    ${clock()} ${kind.padEnd(5)} ${detail}`);
+  let stepStarted = 0;
+  const stepStart = (step, action, expected) => {
+    stepStarted = Date.now();
+    write(`  Step ${step} start ${clock()}`);
+    write(`    Action   : ${action}`);
+    write(`    Expected : ${expected}`);
+  };
+  const stepEnd = (step) => write(`  Step ${step} end ${clock()} · ${seconds(stepStarted)}`);
+  const caseStarted = Date.now();
+  write(`[${caseId}] start ${new Date().toISOString()} · run 1 · main`);
+  write(`  Folder   : ${caseId}_<slug>`);
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });
   const highlightJs = '/abs/path/.claude/skills/e2e-evidence/assets/highlight.js';
-  const shot = async (step, name) => {
+  page.on('response', (response) => { // every HTTP call of the app, under the step that made it
+    const request = response.request();
+    if (['document', 'xhr', 'fetch'].includes(request.resourceType())) {
+      const body = (request.postData() || '').replace(/("password"\s*:\s*")[^"]*/g, '$1***').slice(0, 300);
+      log(request.method(), `${new URL(request.url()).pathname} → ${response.status()} ${body}`);
+    }
+  });
+  const shot = async (name) => {
     await page.screenshot({ path: `${caseDir}/${name}.png`, fullPage: false });
-    log(step, 'shot', `${name}.png`);
+    log('SHOT', `${name}.png`);
   };
-  await page.goto('http://127.0.0.1:8000/login');
-  log('pre', 'goto', 'http://127.0.0.1:8000/login');
-  // ... log in with the test account the user gave; log the password as ***
+  // ... log in with the test account the user gave (the response listener masks the password as ***)
+  stepStart('01', '案件登録を開く', '入力フォームが表示される');
   await page.goto('http://127.0.0.1:8000/bookings/create');
-  log('step01', 'goto', 'http://127.0.0.1:8000/bookings/create');
-  await shot('step01', 'step01_create-form');
+  await shot('step01_create-form');
+  stepEnd('01');
+  stepStart('02', '数量 3 を入力', 'カレンダーメモ = (1,100円)×3');
   await page.fill('#quantity', '3');
-  log('step02', 'fill', '#quantity = 3');
+  log('FILL', '#quantity = 3');
   await page.waitForTimeout(1000); // the estimate recalculates after input
-  log('step02', 'wait', '1000 ms for the estimate');
   await page.addScriptTag({ path: highlightJs }); // again after every navigation: a new page drops it
   const frames = await page.evaluate((targets) => window.e2eHighlight(targets), [
     { kind: 'area', selector: '#calendar-memo-section' },
@@ -135,14 +153,15 @@ const { chromium } = require('playwright'); // an installed copy; do not add it 
     { kind: 'value', selector: '#calendar-memo', line: '(1,100円)×3', label: '備品 = (1,100円)×3' },
   ]);
   if (frames.some((frame) => !frame.found)) {
-    log('step02', 'error', `frame target not found ${JSON.stringify(frames)}`);
-    fs.appendFileSync(outputLog, `=== ${caseId} · stopped ${clock()} · frame target not found ===\n`);
+    log('ERROR', `frame target not found ${JSON.stringify(frames)}`);
+    write(`[${caseId}] stopped ${new Date().toISOString()} · ${seconds(caseStarted)} · frame target not found`);
     throw new Error(JSON.stringify(frames)); // fix the target instead of capturing without its frame
   }
-  await shot('step02', 'step02_memo-equipment-lines');
+  await shot('step02_memo-equipment-lines');
+  stepEnd('02');
   await page.evaluate(() => window.e2eClearHighlight());
   await browser.close();
-  // the runner adds the `judge` lines and the end line after it checked the screenshots (E2E-005)
+  // the runner appends the Judge part and the `[<case-id>] end <RESULT> <time> · <duration>` line after judging (E2E-019)
 })();
 ```
 
@@ -153,7 +172,7 @@ Selectors and URLs come from the real screens; read the page before writing the 
 The runner (main thread or a background subagent) appends to `<task>/progress.md` as each event happens (SKILL.md, E2E-011). A runner subagent gets these lines in its brief:
 
 - "After each judged step, each case summary and any stop, append one line to `<task>/progress.md` in the E2E-011 shape before doing anything else."
-- "Append every action (goto, click, fill, shot, judge, cmd, api, db, data, error, stop) at once to your case's block in `<task>/output.log` in the E2E-017 shape; mask secrets as `***`; never edit another case's block."
+- "Write the whole run into `<task>/output.log` in the E2E-017 shape, the only log: start and end lines with time and duration for each run, case and step; every operation under its step as it happens; the Judge part after judging; mask secrets as `***`; never edit another case's block."
 
 - Ask the background runner to send each case result, NG and stop to the main conversation when the host can deliver those messages while the run is active.
 - If the runner cannot relay updates and a separate background agent can, start one read-only tracker with the first runner. In Claude Code use `subagent_type: "general-purpose"`, `model: "haiku"`, `effort: "low"` and the brief below.

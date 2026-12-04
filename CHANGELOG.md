@@ -2,7 +2,7 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
-## 1.0.37 (2026-12-04)
+## 1.0.38 (2026-12-04)
 
 E2E runners spend fewer tokens with the same evidence: a case is judged in one pass and a batch runs in a lean agent.
 
@@ -23,6 +23,25 @@ E2E runners spend fewer tokens with the same evidence: a case is judged in one p
   - A user's file with the same name is kept unless `--force`, which backs it up.
   - `uninstall` removes only the managed copy; `--target-dir` installs no agents.
 - Tests for the rule, the runner agent's accuracy rules and the installer.
+
+## 1.0.37 (2026-12-04)
+
+Ask before more than one subagent (DLG-006). Measured the same day: three E2E judge agents used 2.95M input tokens, and the user had not chosen between them and one agent.
+
+- New rule DLG-006 in delegate-subagent, E2E-016 and the always-loaded rules:
+  - before a plan with two or more subagents (or a `batch N/M` brief), one dialog `🤖 Subagent · <what>`;
+  - one option per plan: the split and one agent (or the main thread);
+  - every option shows agents × model, estimated input tokens, peak context and the main risk;
+  - the cheaper plan first as (Recommended);
+  - not asked for one subagent, inside a subagent, or when the prompt already chose (`chạy song song`, `1 agent`).
+- Skill gate (PreToolUse Agent/Task) denies a second launch, or a `batch N/M` brief, until the request has a question-tool call; a `<task-notification>` does not reset the request, so later batches pass.
+- Eval EV67 and gate tests for the deny, the batch brief, notifications, a prompt that chose and subagents.
+- E2E-017 reshaped after the no75_1_stg run, where the steps and the operations sat in two files (`stg_teste2e.log`, `output.log`):
+  - `output.log` is the only log: header, `==== setup`, `==== run N`, one `[<case-id>]` block per case run;
+  - every block has a start line and an end line with the time and the duration (run, case, step);
+  - a step holds Action, Expected and its operations (HTTP with status and payload, SHOT, CREATED ids);
+  - the Judge part (result, Observed, Evidence) follows the steps, written right after judging (E2E-019);
+  - the e2e-runner agent, the Playwright example (response listener, step start/end) and EV65 follow the new shape.
 
 ## 1.0.36 (2026-12-04)
 

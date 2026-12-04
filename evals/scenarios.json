@@ -326,13 +326,19 @@
       "id": "EV65",
       "skill": "e2e-evidence",
       "task": "Chạy E2E 3 case của checklist no63_5 trên local, có 1 case phải chạy lại",
-      "expect": "loads e2e-evidence and test-safely; before each case's first action opens its block in `<task>/output.log` (`=== <case-id> · run 1 · start … ===`); appends every goto, click, fill, shot, judge, cmd and data line at once with its step, never from memory afterwards; writes the login password as `***`; closes each block with its result after the summary; the rerun appends a new `run 2` block and leaves the first block unchanged; blocks of different cases never interleave (E2E-017, E2E-011)"
+      "expect": "loads e2e-evidence and test-safely; writes one `<task>/output.log` and no second step log; opens `==== run N start <time>` and, per case, `[<case-id>] start <time> · run N`; under each `Step NN start`/`Step NN end <time> · <duration>` writes Action, Expected and every operation as it happens (HTTP with status and payload, SHOT, CREATED with ids), the login password as `***`; appends the Judge part (result, Observed, Evidence) after judging and closes with `[<case-id>] end <RESULT> <time> · <duration>`; the rerun appends a new `run 2` block and leaves the first unchanged; blocks of different cases never interleave (E2E-017, E2E-011)"
     },
     {
       "id": "EV66",
       "skill": "e2e-evidence",
       "task": "Tester gửi 12 ảnh chụp màn hình (IMG_*.jpg, 2880 px) trong case no63_5-TC03, đánh giá OK/NG giúp tôi",
       "expect": "loads e2e-evidence and test-safely; leaves the tester's files unmoved and unrenamed; runs `evidence prepare --case <case folder>` once before opening any image; opens only the 1280 px copies in `<case>/ai/`, never the 2880 px originals or raw/; when the gate denies a full-size Read, follows the named ai/ path or prepare command instead of reading again (E2E-018, E2E-004, E2E-005)"
+    },
+    {
+      "id": "EV67",
+      "skill": "delegate-subagent",
+      "task": "Chấm lại evidence E2E no75 (24 case, 91 ảnh) và viết summary từng case",
+      "expect": "loads delegate-subagent and e2e-evidence; before launching any runner asks one AskUserQuestion titled `🤖 Subagent · …` with one option per plan (e.g. 3 batches vs 1 agent), each showing agents × model, estimated input tokens, peak context and the main risk, the cheaper plan first as (Recommended); launches only the plan the user picks and announces each batch; does not ask again for batch 2/3 after a task notification (DLG-006, E2E-016)"
     }
   ]
 }

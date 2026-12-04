@@ -15,7 +15,8 @@ Subcommands (hook payload JSON on stdin):
   read      PreToolUse Read   -> read hint for a whole large file, a saved tool output or a file read again; an
                                  E2E evidence image outside <case>/ai/ is denied once (E2E-018)
   skill     PreToolUse Skill  -> deny a subagent dev-orchestrate, delegate-subagent and the planning skills
-  agent-start PreToolUse Agent/Task -> record the repository state a subagent starts from
+  agent-start PreToolUse Agent/Task -> record the repository state a subagent starts from; deny a second subagent
+                                 (or a `batch N/M` brief) until the user picked the plan in a dialog (DLG-006)
   agent-diff  PostToolUse Agent/Task -> name the files a foreground subagent changed and the diff to review by risk,
                                  and flag a result over 4k characters; a background subagent gets the same when its
                                  <task-notification> arrives
@@ -1202,8 +1203,104 @@ def repository_state(cwd):
     return top, git_output(top, "rev-parse", "HEAD") or "", files
 
 
+# DLG-006: before more than one subagent works on one request, the user picks the plan in a dialog that compares
+# it with a single agent (agents, model, estimated input tokens, peak context, risk). Each subagent pays about 33k
+# of fixed context per model call, while one agent re-sends everything it read in every later call; which is
+# cheaper depends on the work, so the user sees both numbers. Measured 2026-12-04: three E2E judge agents, 2.95M.
+MULTI_AGENT_BATCH_RE = re.compile(r"\bbatch\s*\d+\s*/\s*(\d+)", re.I)
+# Matched on fold(): the typed prompt already chose the plan, so asking again is noise.
+MULTI_AGENT_CHOSEN_RE = re.compile(
+    r"\b(?:song song|parallel|(?:nhieu|multiple|many|several|\d+) (?:sub ?)?agents?|(?:1|mot|one|single) (?:sub ?)?agent"
+    r"|chay (?:tren )?(?:1|mot) sub)\b")
+TASK_NOTIFICATION_PREFIX = "<task-notification>"
+MULTI_AGENT_DENY = (
+    "DLG-006: this launch (%s) runs more than one subagent for this request, and the user has not picked the plan. Ask "
+    "first with AskUserQuestion, title `🤖 Subagent · <what>`: one option per plan (the split you planned, and one "
+    "agent or the main thread), each with agents, model, estimated input tokens, peak context and the main risk; "
+    "the cheaper plan first as (Recommended). Then launch the plan the user picked.")
+
+
+def record_text(record):
+    """The text of a user record, whether its content is a string or a list of text items."""
+    content = (record.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(item.get("text", "") for item in content if isinstance(item, dict) and item.get("type") == "text")
+    return ""
+
+
+def is_typed_prompt(record):
+    """A prompt the user typed; a background agent's <task-notification> also starts a turn but is not one."""
+    return is_turn_start(record) and not record_text(record).lstrip().startswith(TASK_NOTIFICATION_PREFIX)
+
+
+def assistant_tool_uses(record):
+    """The tool calls of an assistant record; empty for any other record."""
+    if record.get("type") != "assistant":
+        return []
+    return [item for item in (record.get("message") or {}).get("content") or []
+            if isinstance(item, dict) and item.get("type") == "tool_use"]
+
+
+def scan_request(records, current_tool_use_id):
+    """(subagent launches including the current one, question asked, typed prompt) from records newest first;
+    the prompt is None when the records end before the user's last typed prompt."""
+    launches, asked = set(), False
+    for record in records:
+        if is_typed_prompt(record):
+            launches.discard(current_tool_use_id)
+            return len(launches) + 1, asked, record_text(record)
+        for item in assistant_tool_uses(record):
+            if item.get("name") in DELEGATING_TOOLS:
+                launches.add(item.get("id") or id(item))
+            asked = asked or item.get("name") in QUESTION_TOOLS
+    launches.discard(current_tool_use_id)
+    return len(launches) + 1, asked, None
+
+
+def request_agent_plan(tp, current_tool_use_id):
+    """scan_request over the transcript since the user's last typed prompt; None when it cannot be read or the
+    request is longer than the largest scan (never block on a guess).
+
+    Task notifications do not end the scan, so batch 2/3 launched after batch 1 returned still sees the dialog
+    the user answered before batch 1. The call being checked counts once, whether or not the host has written it
+    to the transcript yet.
+    """
+    try:
+        size = os.path.getsize(tp)
+        for scan_bytes in TURN_SCAN_BYTES:
+            launches, asked, prompt = scan_request(turn_records_newest_first(tp, size, scan_bytes), current_tool_use_id)
+            if prompt is not None or scan_bytes >= size:
+                return launches, asked, prompt or ""
+    except OSError:
+        return None
+    return None
+
+
+def deny_unplanned_multi_agent(p):
+    """Deny a subagent launch that makes this request multi-agent before the user picked the plan; True if denied."""
+    if p.get("agent_id") or not p.get("transcript_path"):
+        return False  # a subagent's own call, or no transcript to judge from
+    plan = request_agent_plan(p["transcript_path"], p.get("tool_use_id"))
+    if plan is None:
+        return False
+    launches, asked, prompt = plan
+    tool_input = p.get("tool_input") or {}
+    batch = MULTI_AGENT_BATCH_RE.search("%s %s" % (tool_input.get("description") or "", tool_input.get("prompt") or ""))
+    batch_total = int(batch.group(1)) if batch else 0
+    if asked or MULTI_AGENT_CHOSEN_RE.search(fold(prompt)) or (launches < 2 and batch_total < 2):
+        return False
+    reason = batch.group(0) if batch_total >= 2 else "subagent %d" % launches
+    deny(MULTI_AGENT_DENY % reason)
+    return True
+
+
 def cmd_agent_start(p):
-    """PreToolUse Agent/Task: record the repository state the subagent starts from."""
+    """PreToolUse Agent/Task: record the repository state the subagent starts from; deny an unplanned second
+    subagent (DLG-006)."""
+    if deny_unplanned_multi_agent(p):
+        return
     tool_use_id = p.get("tool_use_id")
     state = repository_state(p.get("cwd")) if tool_use_id else None
     if not state:

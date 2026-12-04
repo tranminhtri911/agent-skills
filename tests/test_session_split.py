@@ -184,7 +184,7 @@ class E2EOnePassJudgingTest(unittest.TestCase):
         for needed in ("never open the step image or `raw/`", "every amount recomputed by you",
                        "no screenshot means no evidence, never a pass", "NG, even when the app raised no error",
                        "approval quoted in the brief", "never read `.env`", "do not run `DS evidence report`",
-                       "`=== <case-id> · stopped HH:MM ·", "secrets as `***`"):
+                       "`[<case-id>] stopped <ISO UTC> · <duration> ·", "secrets as `***`"):
             self.assertIn(needed, text)
 
 
@@ -197,15 +197,20 @@ class E2EOutputLogTest(unittest.TestCase):
 
     def test_the_block_format_has_start_end_and_stop_lines(self):
         body = section("e2e-evidence", "## Action log per case (E2E-017)")
-        self.assertIn("=== no63_5-TC01 · run 1 · start", body)
-        self.assertIn("=== no63_5-TC01 · end", body)
-        self.assertIn("· stopped HH:MM ·", body)
-        self.assertIn("A rerun appends a new block", body)
+        for line in ("==== setup start", "==== setup end", "==== run 4 start", "==== run 4 end",
+                     "[no75_1_stg-TC01] start", "[no75_1_stg-TC01] end OK", "  Step 01 start", "  Step 01 end",
+                     "  Judge ", "Observed :", '"password":"***"'):
+            self.assertIn(line, body)
+        self.assertIn("No second log", body)
+        self.assertIn("start line and an end line", body)
+        self.assertIn("A rerun appends a new case block", body)
+        self.assertIn("] stopped ", body)
 
     def test_runners_and_scripts_write_the_log(self):
         self.assertIn("case blocks to `output.log` (E2E-017)", section("e2e-evidence", "(E2E-016)"))
         capture = read(SKILLS / "e2e-evidence" / "references" / "run-and-capture.md")
-        self.assertIn("const log = (step, action, detail)", capture)
+        for helper in ("const log = (kind, detail)", "const stepStart", "const stepEnd", "page.on('response'"):
+            self.assertIn(helper, capture)
         self.assertIn("in the E2E-017 shape", capture)
 
     def test_the_model_opens_only_the_resized_copy(self):

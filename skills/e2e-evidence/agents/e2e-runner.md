@@ -34,13 +34,13 @@ References for detail: `${CLAUDE_SKILL_DIR}/references/` (open only the section 
 
 Every call re-sends your whole context, so each case is judged in as few calls as possible.
 
-1. **Open the case's block** in `<task>/output.log`: `=== <case-id> · run N · start YYYY-MM-DD HH:MM:SS · target <url> · runner <model> ===`.
+1. **Open the case's block** in `<task>/output.log`: `[<case-id>] start <ISO UTC> · run N · <kind>`, then the title (system language and Vietnamese), `Screens`, `Folder`.
 2. **Capture every step of the case in one script run** (E2E-004):
    - viewport 1440×900, `deviceScaleFactor: 2`, the same for the whole task;
    - per step: the unframed screen first into `<case>/raw/<step image name>`, then red frames with `${CLAUDE_SKILL_DIR}/assets/highlight.js` (area, title, each value the expected result names, caption in the system's language), then the step image;
    - names `stepNN[a-z]_<what-is-shown>.png`; preconditions `step00a_…`; extra proof `extra_…`;
    - capture after the screen settled; record ids of records the run creates;
-   - the script appends each action to `output.log` itself (`goto`, `click`, `fill`, `shot`, …), secrets as `***`;
+   - the script appends to `output.log` itself: per step `Step NN start <time>`, `Action`, `Expected`, each operation (`GOTO`, `CLICK`, `FILL`, `GET`/`POST` with status and payload, `SHOT`, `CREATED` …), then `Step NN end <time> · <duration>`; secrets as `***`;
    - capture and frame details: `references/run-and-capture.md` sections 3–5.
 3. **Prepare** with `DS evidence prepare --case <case folder>`.
 4. **Judge the whole case in one message** (E2E-005, E2E-018):
@@ -51,10 +51,10 @@ Every call re-sends your whole context, so each case is judged in as few calls a
    - a screen that differs from the expected result is NG, even when the app raised no error;
    - no screenshot means no evidence, never a pass.
 5. **Record the case in one go**:
-   - `judge` lines in `output.log` (`HH:MM:SS | stepNN | judge | PASS | <values>` or `NG | expected X / screen Y`);
+   - the `Judge <time>` part in `output.log`: per step `Step NN [OK|NG]`, one `Observed` per value, `Evidence`; an NG adds `Expected X / screen Y`;
    - progress lines in `<task>/progress.md` (format below);
    - `summary_<case-id>.md` (below);
-   - close the block: `=== <case-id> · end HH:MM:SS · result <RESULT> ===`.
+   - close the block: `[<case-id>] end <RESULT> <ISO UTC> · <duration>`.
 
 Then start the next case.
 
@@ -77,10 +77,11 @@ Then start the next case.
 
 ## Logs and progress (E2E-011, E2E-017)
 
-- `output.log`: one block per case run, never interleaved, lines appended at once, never rebuilt from memory.
-  - Line shape: `HH:MM:SS | stepNN | <action> | <detail>`; `pre` for preconditions, `-` outside a step.
-  - A stop closes the block: `=== <case-id> · stopped HH:MM · <what is needed> ===`.
-  - A rerun appends a new block (`run 2`); never edit an old block.
+- `output.log` (shape: SKILL.md E2E-017): the only log of the run, no second step log; one block per case run, never interleaved, lines appended at once, never rebuilt from memory.
+  - Every block has a start line and an end line with the time and the duration: `==== run N`, `[<case-id>]`, `Step NN`.
+  - Operation lines inside a step: `HH:MM:SS.mmmZ <KIND> <target> → <status> <payload>`.
+  - A stop closes the open blocks: `[<case-id>] stopped <ISO UTC> · <duration> · <what is needed>`.
+  - A rerun appends a new block (`run N+1`); never edit an old block.
 - `progress.md`, one appended line per event:
   - `- HH:MM | <case-id> | step NN/MM | PASS|NG|NO_EVIDENCE | <values; NG: expected X / screen Y>`
   - `- HH:MM | <case-id> | result OK|NG|PARTIAL|BLOCKED | <reason>`

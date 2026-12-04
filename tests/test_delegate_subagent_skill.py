@@ -7,7 +7,7 @@ import unittest
 from tests._support import REPO_ROOT
 
 SKILL_DIR = REPO_ROOT / "skills" / "delegate-subagent"
-RULE_IDS = ("DLG-001", "DLG-002", "DLG-003", "DLG-004", "DLG-005")
+RULE_IDS = ("DLG-001", "DLG-002", "DLG-003", "DLG-004", "DLG-005", "DLG-006")
 # Brief templates per kind of work; each ends with a return contract.
 TEMPLATES = ("Read and summarize a document", "Trace a part of the source code", "Mechanical search or extraction",
              "Independent run in the background")

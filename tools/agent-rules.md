@@ -10,6 +10,7 @@ Context (DLG-001..004):
 - Use the session's model for plans and specs (SPEC-012). Code edits by risk: R0 haiku, R1 sonnet with a complete brief (files, exact change, Verify command), R2/R3 or unclear work the session's model; the main thread reviews the diff (DLG-002, SPEC-011).
 - For a long finished plan, preview groups with `DS spec groups --task <task>`. Group about 4–8 h and choose the model by sub task risk (SPEC-011).
 - Use one runner per batch for long E2E (E2E-016).
+- Before running more than one subagent for a request, ask in a dialog that compares the split with one agent: agents, model, estimated tokens, peak context, risk (DLG-006).
 - Keep decisions, edits and approvals in the main thread.
 - Search project documents with `python3 .knowledge/build.py --search "<terms>"` before opening whole files.
 - Context budget (CTX-010): offer `/compact` at about 700k tokens, `/clear` before an unrelated task, and one of them before the user steps away. On a `CONTEXT:` hint ask in a popup (continue / I will run `/compact` / I will run `/clear`); on compact or clear, stop and wait. Open images cropped, at most 1280 px, once each, about 40 per context. Find passages in a large plan by search, never in many paged reads.

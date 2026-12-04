@@ -2,7 +2,7 @@
 name: delegate-subagent
 description: "Use when a task needs to read a new document, source tree or reference beyond what this session already holds, or has independent long-running work (build, test suite, E2E run, log analysis) that can run beside the main thread. Keeps the main context small by delegating to subagents with their own context. Triggers (vi): subagent, tách agent, chạy song song, chạy nền, đọc tài liệu khác, tóm tắt tài liệu, tiết kiệm context, tràn context."
 metadata:
-  version: "1.0.37"
+  version: "1.0.38"
   suite: devskills
 ---
 
@@ -75,6 +75,38 @@ Ask a question; do not hand over your hypothesis to be confirmed, or it comes ba
 - Keep only the conclusion and its sources in the main thread. The user does not see the subagent's report: relay what matters in your own words.
 - Contradictions, `unknown` on a point that matters, or a missing source: check it in the main thread or send one narrower question.
 - In the final report, name what was delegated and which of its facts you verified.
+
+## Ask before more than one subagent (DLG-006)
+
+The user picks the plan before a request runs more than one subagent: batches, groups or parallel readers.
+
+- **When**: before the first launch of a plan with two or more subagents, or a brief marked `batch N/M`.
+- **Not asked**:
+  - one subagent;
+  - the user's prompt already chose (`chạy song song`, `3 agents`, `1 agent thôi`);
+  - inside a subagent.
+- **One dialog** with the question tool, title `🤖 Subagent · <what>`, one option per plan:
+  - the split you planned (agents, model, grouping);
+  - one agent, or the main thread when the work is small.
+- **Every option shows the comparison**, estimated from the material:
+  - agents × model;
+  - estimated input tokens;
+  - peak context per agent;
+  - the main risk (quality drop over ~150k context, compaction, a shared app between parallel runs).
+- **The cheaper plan first**, labelled `(Recommended)`, with one line why.
+- **How to estimate**:
+  - fixed context ~33k per model call of each agent;
+  - plus what the agent reads (images ~1.4k each, text ~4 characters per token);
+  - re-sent in every later call;
+  - E2E measured 2026-12-04: 3 judge agents, 91 images, 38 calls, **2.95M** input; one agent estimated **3.5–4M** with a ~250k peak.
+
+```
+🤖 Subagent · E2E no75 (91 ảnh)
+- 3 batch · sonnet · ~3.0M token · ctx ≤140k/agent · ổn định (Recommended)
+- 1 agent · sonnet · ~3.8M token · ctx ~250k · dễ chấm sai, có thể bị compact
+```
+
+- **Hook**: with the skill gate, a second subagent launch (or a `batch N/M` brief) is denied until the request has a question-tool call; a `<task-notification>` does not reset it, so later batches pass.
 
 ## Common mistakes
 

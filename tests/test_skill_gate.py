@@ -820,6 +820,42 @@ class HookEndToEndTest(unittest.TestCase):
         self.assertIn("read whole 3 times", read(medium))
         self.assertEqual(read(write(project, "small.py", "x = 1\n")), "")
 
+    def launch(self, tool_use_id, description="Read the spec", agent_id=None):
+        """Write an Agent call to the transcript and run the PreToolUse hook for it; the decision or None."""
+        tool_input = {"description": description, "prompt": "Goal: ..."}
+        with self.transcript.open("a") as handle:
+            handle.write(json.dumps({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": tool_use_id, "name": "Agent", "input": tool_input}]}}) + "\n")
+        extra = {"agent_id": agent_id} if agent_id else {}
+        output = self.hook("agent-start", cwd=str(self.home), tool_name="Agent", tool_use_id=tool_use_id,
+                           tool_input=tool_input, **extra)
+        return (output or {}).get("hookSpecificOutput", {}).get("permissionDecision")
+
+    def test_a_second_subagent_waits_for_the_plan_dialog(self):
+        self.user_prompt("Chấm lại evidence no75 và viết summary")
+        self.assertIsNone(self.launch("a1"), "one subagent needs no dialog")
+        self.assertEqual(self.launch("a2"), "deny")
+        self.use_tool("AskUserQuestion", questions=[{"question": "🤖 Subagent · E2E no75: chạy thế nào?"}])
+        self.assertIsNone(self.launch("a3"))
+
+    def test_a_batch_brief_asks_before_batch_one_and_notifications_keep_the_answer(self):
+        self.user_prompt("Chạy E2E no75")
+        self.assertEqual(self.launch("b1", "E2E no75 batch 1/3"), "deny")
+        self.use_tool("AskUserQuestion", questions=[{"question": "🤖 Subagent · E2E no75: 3 batch hay 1 agent?"}])
+        self.assertIsNone(self.launch("b2", "E2E no75 batch 1/3"))
+        with self.transcript.open("a") as handle:
+            handle.write(json.dumps({"type": "user", "message": {"role": "user", "content":
+                                     "<task-notification>batch 1 done</task-notification>"}}) + "\n")
+        self.assertIsNone(self.launch("b3", "E2E no75 batch 2/3"), "the answer covers the whole request")
+
+    def test_a_prompt_that_chose_the_plan_and_subagents_themselves_are_not_asked(self):
+        self.user_prompt("Đọc 3 module này, chạy song song nhé")
+        self.launch("c1")
+        self.assertIsNone(self.launch("c2"))
+        self.user_prompt("Đọc tiếp 2 tài liệu")
+        self.launch("d1", agent_id="sub1")
+        self.assertIsNone(self.launch("d2", agent_id="sub1"))
+
     def test_full_size_evidence_images_are_denied_once_and_point_to_the_resized_copy(self):
         project = make_temp_dir(self)
         write(project, "evidence/no63_5/checklist.json", "{}")
