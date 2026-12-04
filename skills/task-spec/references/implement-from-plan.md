@@ -29,7 +29,7 @@ Use the brief paths to read the exact subtask and plan sections needed. Review g
 
 **Announce each session** in the chat before launching it, one line: `▶ Session task03-05_<slug> · model sonnet · effort default · R1 local logic · 3 sub tasks 6 h`. A line `✔ Session task03-05_<slug> · model sonnet · effort default · <result>` follows when it returns, and the final report lists every session with its model and effort.
 
-**Brief** (DLG-003): the paths of its `sub_tasks/taskNN_<slug>.md` files in order, the plan blocks it needs (Changes, Impact), the skills to load for its area, and **Decisions so far**: the decisions and deviations of earlier sessions, one per line. Inside the session each sub task passes its `## Verify` and unit tests before the next one starts. Return per sub task: changed files, tests run with command and result, deviations from the task file, open questions.
+**Brief** (DLG-003): the paths of its `sub_tasks/taskNN_<slug>.md` files in order, the plan blocks it needs (Changes, Impact), the skills to load for its area, and **Decisions so far**: the decisions and deviations of earlier sessions, one per line. Inside the session each sub task passes its `## Verify` and unit tests before the next one starts. Each new unit test runs once before its code is written, and the session keeps the failing test name and line (the red step). A test that passes at once does not prove the change. Return per sub task: changed files, the red step (or `no red step` and why), tests run with command and result, deviations from the task file, open questions.
 
 **Between sessions**, review depth follows the session's risk so the main context stays small:
 

@@ -81,7 +81,11 @@ def _brief(task_dir: Path, tasks: list[dict[str, Any]], use_agents: bool, decisi
         "plan": str(task_dir / PLAN_HTML),
         "plan_sections": ["Changes", "Impact"],
         "decisions_file": decisions,
-        "verify": "Run Unit test and Verify in each task file. Return changed files, results, deviations and open questions.",
+        "verify": (
+            "Run each new unit test before writing the code and keep the failing test name and line (the red step); "
+            "say `no red step` and why when a test passed at once. Then run Unit test and Verify in each task file. "
+            "Return changed files, the red step, results, deviations and open questions."
+        ),
     }
 
 

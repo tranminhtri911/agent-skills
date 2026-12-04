@@ -831,6 +831,29 @@ class HookEndToEndTest(unittest.TestCase):
                            tool_input=tool_input, **extra)
         return (output or {}).get("hookSpecificOutput", {}).get("permissionDecision")
 
+    def model_hint_of(self, tool_input, **extra):
+        output = self.hook("agent-start", cwd=str(self.home), tool_name="Agent", tool_use_id="toolu_m",
+                           tool_input=tool_input, **extra)
+        return (output or {}).get("hookSpecificOutput", {}).get("additionalContext", "")
+
+    def test_a_smaller_model_on_r2_r3_work_gets_a_model_hint(self):
+        for prompt in ("task308: migration with tables runs, device_runs",
+                       "task307: SecretRef `keychain:<name>`, never store secret values",
+                       "Sửa phân quyền màn hình thanh toán"):
+            with self.subTest(prompt=prompt):
+                hint = self.model_hint_of({"prompt": prompt, "model": "sonnet"})
+                self.assertIn("MODEL HINT", hint)
+                self.assertIn("`model: sonnet`", hint)
+                self.assertIn("without a `model` override", hint)
+        self.assertIn("MODEL HINT", self.model_hint_of({"prompt": "add a payment refund", "model": "haiku"}))
+
+    def test_the_model_hint_stays_quiet_without_a_smaller_model_or_r2_r3_words(self):
+        self.assertEqual(self.model_hint_of({"prompt": "task308: migration for runs"}), "", "no override: main model")
+        self.assertEqual(self.model_hint_of({"prompt": "task308: migration", "model": "opus"}), "")
+        self.assertEqual(self.model_hint_of({"prompt": "rename the fee constant", "model": "sonnet"}), "")
+        self.assertEqual(self.model_hint_of({"prompt": "add a migration", "model": "sonnet"}, agent_id="a1"), "",
+                         "a subagent's own launch is not the main thread's model choice")
+
     def test_a_second_subagent_waits_for_the_plan_dialog(self):
         self.user_prompt("Chấm lại evidence no75 và viết summary")
         self.assertIsNone(self.launch("a1"), "one subagent needs no dialog")

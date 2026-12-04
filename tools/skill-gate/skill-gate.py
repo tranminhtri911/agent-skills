@@ -16,7 +16,8 @@ Subcommands (hook payload JSON on stdin):
                                  E2E evidence image outside <case>/ai/ is denied once (E2E-018)
   skill     PreToolUse Skill  -> deny a subagent dev-orchestrate, delegate-subagent and the planning skills
   agent-start PreToolUse Agent/Task -> record the repository state a subagent starts from; deny a second subagent
-                                 (or a `batch N/M` brief) until the user picked the plan in a dialog (DLG-006)
+                                 (or a `batch N/M` brief) until the user picked the plan in a dialog (DLG-006);
+                                 a MODEL HINT when a haiku/sonnet brief names DB, secret, auth or money work
   agent-diff  PostToolUse Agent/Task -> name the files a foreground subagent changed and the diff to review by risk,
                                  and flag a result over 4k characters; a background subagent gets the same when its
                                  <task-notification> arrives
@@ -1296,11 +1297,37 @@ def deny_unplanned_multi_agent(p):
     return True
 
 
-def cmd_agent_start(p):
-    """PreToolUse Agent/Task: record the repository state the subagent starts from; deny an unplanned second
-    subagent (DLG-006)."""
-    if deny_unplanned_multi_agent(p):
-        return
+# DLG-002, SPEC-011: R2/R3 work (DB, secrets, auth, money) runs on the session's own model, a subagent launched
+# without a `model` override. Measured 2026-12-04: a plan without risk metadata let the main thread send a
+# migration, a secret store and a secret binding to sonnet subagents; the secret type came back never wiped from
+# memory. The rule was written down already, so the hook reminds at launch time. It never blocks: read-only work,
+# review and E2E judging on a smaller model stay legitimate.
+SMALLER_MODELS = ("haiku", "sonnet")
+# Matched on fold(); word starts only, so `SecretRef` and `migrations` match while `author` does not.
+R2_R3_BRIEF_RE = re.compile(
+    r"\b(migrat\w*|transaction\w*|secret\w*|keychain|credential\w*|password\w*|authenticat\w*|authoriz\w*"
+    r"|permission\w*|payment\w*|refund\w*|payout\w*|billing|thanh toan|phan quyen|mat khau|bao mat)")
+MODEL_HINT = (
+    "MODEL HINT: this brief names `%s` and the launch uses `model: %s`. A subagent that edits DB, secrets, auth or "
+    "money code (R2/R3) runs on the session's own model: launch it without a `model` override (DLG-002, SPEC-011). "
+    "If this one edits such code, stop it and relaunch, or say in one line why %s is enough. Read-only work, review "
+    "and E2E judging may stay on %s.")
+
+
+def model_risk_hint(p):
+    """The MODEL HINT for a main-thread launch on a smaller model whose brief names R2/R3 work; "" otherwise."""
+    if p.get("agent_id"):
+        return ""  # a subagent's own launch is not the main thread's model choice
+    tool_input = p.get("tool_input") or {}
+    model = (tool_input.get("model") or "").strip().lower()
+    if model not in SMALLER_MODELS:
+        return ""
+    found = R2_R3_BRIEF_RE.search(fold("%s %s" % (tool_input.get("description") or "", tool_input.get("prompt") or "")))
+    return MODEL_HINT % (found.group(1), model, model, model) if found else ""
+
+
+def record_agent_snapshot(p):
+    """Save the repository state a subagent starts from, so agent-diff can name only the files it changed."""
     tool_use_id = p.get("tool_use_id")
     state = repository_state(p.get("cwd")) if tool_use_id else None
     if not state:
@@ -1312,6 +1339,15 @@ def cmd_agent_start(p):
     while len(snapshots) > AGENT_SNAPSHOTS_KEPT:
         snapshots.pop(next(iter(snapshots)))
     save_state(sid, st)
+
+
+def cmd_agent_start(p):
+    """PreToolUse Agent/Task: deny an unplanned second subagent (DLG-006), record the repository state the subagent
+    starts from, and remind when R2/R3 work goes to a smaller model (DLG-002)."""
+    if deny_unplanned_multi_agent(p):
+        return
+    record_agent_snapshot(p)
+    add_context(model_risk_hint(p))
 
 
 def subagent_diff_text(snapshot):

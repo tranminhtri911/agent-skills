@@ -277,6 +277,8 @@ class SpecCommandTest(unittest.TestCase):
         self.assertEqual(first_brief["hours"], 5)
         self.assertEqual(first_brief["decisions_file"], str(self.repo / "decisions.md"))
         self.assertIn("Verify", first_brief["verify"])
+        self.assertIn("before writing the code", first_brief["verify"], "the brief asks for the red step")
+        self.assertIn("no red step", first_brief["verify"])
         self.assertIn("task01", first_brief["verify_steps"])
         self.assertTrue(first_brief["verify_steps"]["task01"]["text"])
         self.assertEqual(waves[1][0]["model"], "main")

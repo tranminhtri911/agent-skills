@@ -2,6 +2,14 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.41 (2026-12-04)
+
+Subagent quality: the red step of TDD and the model for R2/R3 work. Measured the same day on 8 implementation subagents of one Rust project: 4 never ran a test red before its code, and a migration, a secret store and a secret binding ran on sonnet because the plan had no risk metadata.
+
+- task-spec SPEC-011: the runner brief from `DS spec groups` and implement-from-plan.md ask each new unit test to run once before its code, and the session to return the failing test name and line, or `no red step` and why.
+- Skill gate `agent-start`: a MODEL HINT (never a deny) when the main thread launches `model: haiku` or `sonnet` with a brief that names migration, transaction, secret, keychain, credential, password, authentication, authorization, permission, payment, refund, payout or billing work (Vietnamese words too). No hint without a model override, for opus, or for a subagent's own launch.
+- Other skills change their version line only.
+
 ## 1.0.40 (2026-12-04)
 
 e2e-evidence text rewritten shorter and plainer, same rules.
