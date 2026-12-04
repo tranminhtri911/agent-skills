@@ -2,6 +2,24 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.36 (2026-12-04)
+
+Every action of an E2E run is logged in `output.log` (E2E-017); the model judges only resized images (E2E-018).
+
+- New rule E2E-017 in e2e-evidence:
+  - `<task>/output.log`, one block per case run with a start line and an end (or stopped) line;
+  - every action is one line appended at once: browser, `shot`, `judge`, `cmd`, `api`, `db`, `data`, `deviation`, `error`, `stop`;
+  - secrets written as `***`, blocks never interleave, a rerun appends a `run 2` block.
+- Batch runners (E2E-016) write only their own case blocks.
+- The Playwright example logs from the script with a `log()` helper; the runner brief carries the output.log line.
+- Eval EV65 and tests for the rule, the block format and the runner brief.
+- New rule E2E-018: the model opens only the resized copy in `<case>/ai/` (whole screen at 1280 px, about 1,370 tokens):
+  - a missing or outdated copy is made with `DS evidence prepare` before the image is opened;
+  - `evidence prepare --case <case folder>` makes every missing or older copy, a tester's screenshots included (resized only, no frame check);
+  - JPEG and WebP copies are saved at quality 95.
+- Skill gate: the first Read of an evidence image outside `ai/` is denied with the `ai/` path or the prepare command; a second Read passes for a host without Pillow.
+- Eval EV66 and tests for `--case`, a tester's screenshots and the Read deny.
+
 ## 1.0.35 (2026-12-03)
 
 Choice questions go in a dialog (OPS-016). Measured in the cookai session of 2026-12-03: 34 of 37 long replies ended with a choice asked in prose, and the question tool was never called.

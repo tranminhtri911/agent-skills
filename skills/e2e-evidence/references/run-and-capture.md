@@ -102,19 +102,32 @@ The command shows the image 1:1 in Chromium (Playwright for Python) and draws wi
 
 ```js
 // capture.cjs — run from a scratch directory: node capture.cjs
+const fs = require('fs');
 const { chromium } = require('playwright'); // an installed copy; do not add it to the project
 (async () => {
-  const caseDir = '/abs/path/<root>/<task>/<case-id>_<slug>';
+  const caseId = '<case-id>';
+  const caseDir = `/abs/path/<root>/<task>/${caseId}_<slug>`;
+  const outputLog = '/abs/path/<root>/<task>/output.log'; // E2E-017: every action, one block per case
+  const clock = () => new Date().toTimeString().slice(0, 8);
+  const log = (step, action, detail) => fs.appendFileSync(outputLog, `${clock()} | ${step} | ${action.padEnd(6)} | ${detail}\n`);
+  fs.appendFileSync(outputLog, `=== ${caseId} · run 1 · start ${new Date().toISOString()} · target http://127.0.0.1:8000 · runner script ===\n`);
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });
   const highlightJs = '/abs/path/.claude/skills/e2e-evidence/assets/highlight.js';
-  const shot = async (name) => page.screenshot({ path: `${caseDir}/${name}.png`, fullPage: false });
+  const shot = async (step, name) => {
+    await page.screenshot({ path: `${caseDir}/${name}.png`, fullPage: false });
+    log(step, 'shot', `${name}.png`);
+  };
   await page.goto('http://127.0.0.1:8000/login');
-  // ... log in with the test account the user gave
+  log('pre', 'goto', 'http://127.0.0.1:8000/login');
+  // ... log in with the test account the user gave; log the password as ***
   await page.goto('http://127.0.0.1:8000/bookings/create');
-  await shot('step01_create-form');
+  log('step01', 'goto', 'http://127.0.0.1:8000/bookings/create');
+  await shot('step01', 'step01_create-form');
   await page.fill('#quantity', '3');
+  log('step02', 'fill', '#quantity = 3');
   await page.waitForTimeout(1000); // the estimate recalculates after input
+  log('step02', 'wait', '1000 ms for the estimate');
   await page.addScriptTag({ path: highlightJs }); // again after every navigation: a new page drops it
   const frames = await page.evaluate((targets) => window.e2eHighlight(targets), [
     { kind: 'area', selector: '#calendar-memo-section' },
@@ -122,11 +135,14 @@ const { chromium } = require('playwright'); // an installed copy; do not add it 
     { kind: 'value', selector: '#calendar-memo', line: '(1,100円)×3', label: '備品 = (1,100円)×3' },
   ]);
   if (frames.some((frame) => !frame.found)) {
+    log('step02', 'error', `frame target not found ${JSON.stringify(frames)}`);
+    fs.appendFileSync(outputLog, `=== ${caseId} · stopped ${clock()} · frame target not found ===\n`);
     throw new Error(JSON.stringify(frames)); // fix the target instead of capturing without its frame
   }
-  await shot('step02_memo-equipment-lines');
+  await shot('step02', 'step02_memo-equipment-lines');
   await page.evaluate(() => window.e2eClearHighlight());
   await browser.close();
+  // the runner adds the `judge` lines and the end line after it checked the screenshots (E2E-005)
 })();
 ```
 
@@ -134,7 +150,10 @@ Selectors and URLs come from the real screens; read the page before writing the 
 
 ## 6. Track progress with a small model
 
-The runner (main thread or a background subagent) appends to `<task>/progress.md` as each event happens (SKILL.md, E2E-011). A runner subagent gets this line in its brief: "After each judged step, each case summary and any stop, append one line to `<task>/progress.md` in the E2E-011 shape before doing anything else."
+The runner (main thread or a background subagent) appends to `<task>/progress.md` as each event happens (SKILL.md, E2E-011). A runner subagent gets these lines in its brief:
+
+- "After each judged step, each case summary and any stop, append one line to `<task>/progress.md` in the E2E-011 shape before doing anything else."
+- "Append every action (goto, click, fill, shot, judge, cmd, api, db, data, error, stop) at once to your case's block in `<task>/output.log` in the E2E-017 shape; mask secrets as `***`; never edit another case's block."
 
 - Ask the background runner to send each case result, NG and stop to the main conversation when the host can deliver those messages while the run is active.
 - If the runner cannot relay updates and a separate background agent can, start one read-only tracker with the first runner. In Claude Code use `subagent_type: "general-purpose"`, `model: "haiku"`, `effort: "low"` and the brief below.

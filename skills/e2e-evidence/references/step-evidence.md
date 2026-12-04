@@ -6,7 +6,7 @@
 
 ## Verify
 
-**Verify each screenshot (E2E-005).** Run `DS evidence prepare --image <step image>` and open only the image it writes to `<case>/ai/`: the whole framed screen, never cut, at 1280 px (readable text at about 1,370 tokens; never open the full step image or `raw/`). Check that its frames sit on the values the step names (retake if a frame is missing, misplaced or hides the value), and compare what it shows with the expected result of its step: exact text, every amount (recompute independently), state and URL. Rename images that do not match their step yet. Record a step as passed only from a screenshot you looked at; no screenshot means no evidence, never a pass. A screen that differs from the expected result is NG even when the app did not error.
+**Verify each screenshot (E2E-005, E2E-018).** Run `DS evidence prepare --image <step image>` (or `--case <case folder>` for every image whose `ai/` copy is missing or older, a tester's screenshots included) and open only the image it writes to `<case>/ai/`: the whole framed screen, never cut, at 1280 px (readable text at about 1,370 tokens; never open the full step image or `raw/`). Check that its frames sit on the values the step names (retake if a frame is missing, misplaced or hides the value), and compare what it shows with the expected result of its step: exact text, every amount (recompute independently), state and URL. Rename images that do not match their step yet. Record a step as passed only from a screenshot you looked at; no screenshot means no evidence, never a pass. A screen that differs from the expected result is NG even when the app did not error.
 
 ## Summarize
 

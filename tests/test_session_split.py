@@ -154,7 +154,38 @@ class E2EBatchSessionsTest(unittest.TestCase):
         self.assertIn("never above the session's own model", body)
         self.assertIn("▶ Session", body)
         self.assertIn("model", rule_line("e2e-evidence", "E2E-016"))
-        self.assertIn("Rules (E2E-001…E2E-016)", read(SKILLS / "e2e-evidence" / "SKILL.md"))
+
+
+class E2EOutputLogTest(unittest.TestCase):
+    def test_every_action_goes_to_output_log_one_block_per_case(self):
+        rule = rule_line("e2e-evidence", "E2E-017")
+        self.assertIn("`<task>/output.log`", rule)
+        self.assertIn("one block per case run", rule)
+        self.assertIn("secrets are masked", rule)
+
+    def test_the_block_format_has_start_end_and_stop_lines(self):
+        body = section("e2e-evidence", "## Action log per case (E2E-017)")
+        self.assertIn("=== no63_5-TC01 · run 1 · start", body)
+        self.assertIn("=== no63_5-TC01 · end", body)
+        self.assertIn("· stopped HH:MM ·", body)
+        self.assertIn("A rerun appends a new block", body)
+
+    def test_runners_and_scripts_write_the_log(self):
+        self.assertIn("case blocks to `output.log` (E2E-017)", section("e2e-evidence", "(E2E-016)"))
+        capture = read(SKILLS / "e2e-evidence" / "references" / "run-and-capture.md")
+        self.assertIn("const log = (step, action, detail)", capture)
+        self.assertIn("in the E2E-017 shape", capture)
+
+    def test_the_model_opens_only_the_resized_copy(self):
+        rule = rule_line("e2e-evidence", "E2E-018")
+        self.assertIn("`<case>/ai/`", rule)
+        self.assertIn("never the step image or `raw/`", rule)
+        self.assertIn("DS evidence prepare", rule)
+        self.assertIn("Rules (E2E-001…E2E-018)", read(SKILLS / "e2e-evidence" / "SKILL.md"))
+
+    def test_eval_scenario_covers_the_output_log(self):
+        scenarios = json.loads(read(REPO_ROOT / "evals" / "scenarios.json"))["scenarios"]
+        self.assertIn("E2E-017", " ".join(item["expect"] for item in scenarios))
 
 
 class ModelCapTest(unittest.TestCase):

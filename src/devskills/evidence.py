@@ -8,6 +8,8 @@ Layout under the evidence root (gitignored, one folder per ticket or task):
         stepNN[a-z]_<what-is-shown>.png     screenshots named by step after verification
         summary_<case-id>.md                front matter `result: OK|NG|PARTIAL|BLOCKED|NOT_RUN` + step table
     <root>/<task>/progress.md               one line per step / case the runner finished, read by `progress`
+    <root>/<task>/output.log                every action of the run, one block per case run (E2E-017); written
+                                            by the runner, not by these commands
     <root>/<task>/report.html               the one report: every case OK/NG with reasons and links, then each
                                             case's checklist steps with result, observation and screenshots
 

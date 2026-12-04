@@ -12,7 +12,8 @@ Subcommands (hook payload JSON on stdin):
   prompt    UserPromptSubmit  -> route the request; tell Claude which skills it touches
   gate      PreToolUse        -> deny code edits / test, DB, commit commands until routed skills are loaded; a
                                  shell command that prints a large page, file or diff gets a one-line read hint
-  read      PreToolUse Read   -> read hint for a whole large file, a saved tool output or a file read again
+  read      PreToolUse Read   -> read hint for a whole large file, a saved tool output or a file read again; an
+                                 E2E evidence image outside <case>/ai/ is denied once (E2E-018)
   skill     PreToolUse Skill  -> deny a subagent dev-orchestrate, delegate-subagent and the planning skills
   agent-start PreToolUse Agent/Task -> record the repository state a subagent starts from
   agent-diff  PostToolUse Agent/Task -> name the files a foreground subagent changed and the diff to review by risk,
@@ -1059,13 +1060,79 @@ def shell_read_hint(command, cwd, st):
     return " ".join(hints)
 
 
+# E2E evidence images (E2E-018): the model judges <case>/ai/<name> (the whole screen at 1280 px, about 1,370
+# tokens), never the 2880 px step image or its raw/ original. The first Read of such an image is denied with the
+# resized path or the command that makes it; a second Read of the same file passes, for a host without Pillow.
+EVIDENCE_IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
+EVIDENCE_REVIEW_DIR = "ai"
+EVIDENCE_RAW_DIR = "raw"
+EVIDENCE_CHECKLIST = "checklist.json"
+EVIDENCE_DENIED_KEPT = 200  # image paths remembered per session state, oldest dropped first
+EVIDENCE_IMAGE_DENY = {
+    "resized": "E2E-018: %s is a full-size evidence image. Open its resized copy instead: %s (the whole screen "
+               "at 1280 px, about 1,370 tokens).",
+    "missing": "E2E-018: %s is a full-size evidence image and has no resized copy in ai/ yet. Run "
+               "`DS evidence prepare --case %s` (e2e-evidence) first, then open %s/ai/<name>. Only when prepare "
+               "reports BLOCKED (no Pillow), read this file again.",
+}
+
+
+def evidence_case_dir(full_path):
+    """(case folder, inside ai/) of an E2E evidence image: <task>/<case>/x.png or its raw/ or ai/ copy, where
+    <task> holds checklist.json; (None, False) for any other image."""
+    folder = os.path.dirname(full_path)
+    folder_name = os.path.basename(folder)
+    case_dir = os.path.dirname(folder) if folder_name in (EVIDENCE_REVIEW_DIR, EVIDENCE_RAW_DIR) else folder
+    if not os.path.isfile(os.path.join(os.path.dirname(case_dir), EVIDENCE_CHECKLIST)):
+        return None, False
+    return case_dir, folder_name == EVIDENCE_REVIEW_DIR
+
+
+def resized_evidence_image(case_dir, image_name):
+    """The ai/ copy of an image by its stem (a raw/ original may be WebP while its step image is PNG), or None."""
+    review_dir = os.path.join(case_dir, EVIDENCE_REVIEW_DIR)
+    stem = os.path.splitext(image_name)[0]
+    try:
+        names = sorted(os.listdir(review_dir))
+    except OSError:
+        return None
+    return next((os.path.join(review_dir, name) for name in names if os.path.splitext(name)[0] == stem), None)
+
+
+def deny_full_size_evidence_image(p, full):
+    """Deny the first Read of an evidence image outside ai/ (E2E-018); True when it was denied."""
+    case_dir, inside_review = evidence_case_dir(full)
+    if case_dir is None or inside_review:
+        return False
+    sid = p.get("session_id") or ""
+    st = load_state(sid)
+    denied = st.setdefault("evidence_images_denied", [])
+    if full in denied:
+        return False  # asked twice: prepare could not run here
+    denied.append(full)
+    del denied[:-EVIDENCE_DENIED_KEPT]
+    save_state(sid, st)
+    name = os.path.basename(full)
+    resized = resized_evidence_image(case_dir, name)
+    if resized:
+        deny(EVIDENCE_IMAGE_DENY["resized"] % (name, resized))
+    else:
+        deny(EVIDENCE_IMAGE_DENY["missing"] % (name, case_dir, case_dir))
+    return True
+
+
 def cmd_read(p):
-    """PreToolUse Read: one line of advice for a whole large file, a saved tool output or a file read whole again."""
+    """PreToolUse Read: one line of advice for a whole large file, a saved tool output or a file read whole again;
+    the first Read of a full-size E2E evidence image is denied (E2E-018)."""
     ti = p.get("tool_input") or {}
     path = ti.get("file_path") or ""
-    if not path or ti.get("limit"):
+    if not path:
         return
     full, size = file_size(path, p.get("cwd"))
+    if os.path.splitext(full)[1].lower() in EVIDENCE_IMAGE_EXT and deny_full_size_evidence_image(p, full):
+        return
+    if ti.get("limit"):
+        return
     if size <= REREAD_BYTES or os.path.splitext(full)[1].lower() in NOT_TEXT_EXT:
         return
     sid = p.get("session_id") or ""

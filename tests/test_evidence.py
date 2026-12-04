@@ -714,6 +714,30 @@ class PrepareForReviewTest(unittest.TestCase):
         code, payload = self.prepare(self.capture("step06_list.png", None))
         self.assertIn("EVIDENCE-PREPARE-NO-FRAMES", {finding["rule_id"] for finding in payload["findings"]})
 
+    def test_case_makes_every_missing_or_outdated_resized_copy_once(self):
+        self.capture("step02_memo-lines.png", (1000, 600, 1400, 700))
+        tester_shot = self.case_dir / "IMG_0012.jpg"
+        self.Image.new("RGB", (2880, 1800), "white").save(tester_shot, quality=95)
+        prepare_case = lambda: run_cli_json("evidence", "prepare", "--case", str(self.case_dir), cwd=self.repo)
+        code, payload = prepare_case()
+        self.assertEqual(code, 0, payload)
+        self.assertEqual(sorted(path.name for path in (self.case_dir / "ai").iterdir()),
+                         ["IMG_0012.jpg", "step02_memo-lines.png"])
+        self.assertEqual(self.size_of(self.case_dir / "ai/IMG_0012.jpg"), (1280, 800))
+        self.assertEqual(payload["findings"], [], "a tester's screenshot has no frames or raw original to check")
+        self.assertEqual(len(payload["details"]["reviews"]), 2)
+        code, payload = prepare_case()
+        self.assertEqual(payload["details"]["reviews"], [], "copies newer than their images are kept")
+        self.assertFalse((self.case_dir / "raw" / "ai").exists())
+
+    def test_images_in_raw_or_ai_are_not_prepared_again(self):
+        self.capture("step02_memo-lines.png", (1000, 600, 1400, 700))
+        completed = run_cli("evidence", "prepare", "--image", str(self.case_dir / "raw/step02_memo-lines.png"),
+                            cwd=self.repo)
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("not one in raw/ or ai/", completed.stderr)
+        self.assertFalse((self.case_dir / "raw/ai").exists())
+
     def test_the_report_ignores_the_ai_folder(self):
         self.prepare(self.capture("step02_memo-lines.png", (1000, 600, 1400, 700)))
         run_cli("evidence", "init", "--task", "demo42", cwd=self.repo)
