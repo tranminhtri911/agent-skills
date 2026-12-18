@@ -8,7 +8,7 @@ import sys
 import time
 import unittest
 
-from tests._support import REPO_ROOT, commit_all, home_env, init_git_repo, make_temp_dir, write
+from tests._support import REPO_ROOT, commit_all, home_env, init_git_repo, make_temp_dir, run_cli, write
 
 GATE = REPO_ROOT / "tools" / "skill-gate" / "skill-gate.py"
 INSTALL = REPO_ROOT / "tools" / "skill-gate" / "install.py"
@@ -195,6 +195,78 @@ class HandoffRuleTest(unittest.TestCase):
         for setting in ("DEVSKILLS_BACKUP_KEEP", "DEVSKILLS_STATE_KEEP", "DEVSKILLS_HANDOFF_KEEP", "SKILL_GATE_STATE_KEEP",
                         "DEVSKILLS_HANDOFF=off"):
             self.assertIn(setting, install_doc)
+
+
+class KnowledgeRefreshTest(HandoffCase):
+    """SessionStart rebuilds a STALE `.knowledge` index in the background (no model tokens)."""
+
+    QUIET = {"DEVSKILLS_HANDOFF": "off"}
+
+    def setUp(self):
+        super().setUp()
+        write(self.repo, "docs/spec.md", "# Spec\n\nSave keeps the title.\n")
+        init = run_cli("knowledge", "init", "--repo", str(self.repo))
+        self.assertEqual(init.returncode, 0, init.stdout + init.stderr)
+        self.knowledge_dir = self.repo / ".knowledge"
+
+    def check(self):
+        return subprocess.run([sys.executable, str(self.knowledge_dir / "build.py"), "--check"], cwd=self.repo,
+                              capture_output=True, text=True, encoding="utf-8", check=False, timeout=60)
+
+    def wait_until_current(self, deadline_seconds=30):
+        deadline = time.time() + deadline_seconds
+        while time.time() < deadline:
+            if self.check().returncode == 0 and not (self.knowledge_dir / ".cache" / "auto-refresh.lock").exists():
+                return True
+            time.sleep(0.2)
+        return False
+
+    def test_a_stale_index_is_rebuilt_in_the_background(self):
+        write(self.repo, "docs/spec.md", "# Spec\n\nSave keeps the title and the date.\n")
+        self.assertEqual(self.check().returncode, 1)
+
+        context = self.hook("handoff-start", session="s2", source="startup",
+                            env_extra=self.QUIET)["hookSpecificOutput"]["additionalContext"]
+
+        self.assertIn("KNOWLEDGE:", context)
+        self.assertIn("auto-refresh.log", context)
+        self.assertTrue(self.wait_until_current(), "the background rebuild makes the index CURRENT")
+        self.assertIn("date", (self.knowledge_dir / "mirrors" / "docs" / "spec.md").read_text(encoding="utf-8"))
+
+    def test_a_current_index_is_left_alone(self):
+        self.assertIsNone(self.hook("handoff-start", session="s2", source="startup", env_extra=self.QUIET))
+
+    def test_turned_off_leaves_the_index_stale(self):
+        write(self.repo, "docs/spec.md", "# Spec\n\nChanged.\n")
+        off = {**self.QUIET, "DEVSKILLS_KNOWLEDGE_AUTO": "off"}
+
+        self.assertIsNone(self.hook("handoff-start", session="s2", source="startup", env_extra=off))
+        time.sleep(1)
+        self.assertEqual(self.check().returncode, 1)
+
+    def test_a_running_refresh_is_not_started_twice(self):
+        write(self.repo, "docs/spec.md", "# Spec\n\nChanged.\n")
+        write(self.repo, ".knowledge/.cache/auto-refresh.lock", "12345")
+
+        context = self.hook("handoff-start", session="s2", source="startup",
+                            env_extra=self.QUIET)["hookSpecificOutput"]["additionalContext"]
+
+        self.assertIn("already running", context)
+        time.sleep(1)
+        self.assertEqual(self.check().returncode, 1, "the second session does not start another build")
+
+    def test_an_abandoned_lock_does_not_block_forever(self):
+        write(self.repo, "docs/spec.md", "# Spec\n\nChanged.\n")
+        lock = write(self.repo, ".knowledge/.cache/auto-refresh.lock", "12345")
+        an_hour_ago = time.time() - 3600
+        os.utime(lock, (an_hour_ago, an_hour_ago))
+
+        self.hook("handoff-start", session="s2", source="startup", env_extra=self.QUIET)
+
+        self.assertTrue(self.wait_until_current())
+
+    def test_the_setting_is_documented(self):
+        self.assertIn("DEVSKILLS_KNOWLEDGE_AUTO=off", (REPO_ROOT / "INSTALL.md").read_text(encoding="utf-8"))
 
 
 class HandoffInstallTest(unittest.TestCase):

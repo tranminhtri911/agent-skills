@@ -2,7 +2,7 @@
 name: index-project-knowledge
 description: "Use when locating or verifying project requirements and documents, or building or refreshing their searchable index. Triggers (vi): đọc docs, tìm tài liệu, index tài liệu, đọc spec, file Excel, file Word, PDF."
 metadata:
-  version: "1.0.41"
+  version: "1.0.42"
   suite: devskills
 ---
 
@@ -20,6 +20,7 @@ Keep a searchable, source-traceable Markdown copy of the project's documents in 
 4. Verify exact wording, PDF pages, spreadsheet cells, layout and images in the **original** files linked from each mirror before quoting or implementing them. References: DOCX `¶N`, PDF page, HTML source line, CSV record number, XLSX cell (A1).
 
 - Search blocks with **STALE** until the index is rebuilt.
+- With the skill gate installed, a session start rebuilds a STALE index in the background and adds a `KNOWLEDGE:` note. Then wait a few seconds and search again; do not run `build.py` by hand meanwhile.
 - Use `--skip-freshness-check` for repeated searches after a successful check when the indexed files have stayed unchanged.
 - Use `DS knowledge build --refresh-script` to update an older generated script and rebuild with the existing configuration and manual notes.
 

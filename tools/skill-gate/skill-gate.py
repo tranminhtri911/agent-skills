@@ -30,6 +30,8 @@ Subcommands (hook payload JSON on stdin):
   handoff-save   Stop, PreCompact, SessionEnd -> refresh that file: git state, skills, the reply's key lines
   handoff-start  SessionStart               -> prune old gate state; point a new session at open work on the branch
   The handoff commands run even with SKILL_GATE=off; DEVSKILLS_HANDOFF=off turns them off.
+  handoff-start also rebuilds a STALE .knowledge index in a detached `knowledge-refresh <root>` process;
+  DEVSKILLS_KNOWLEDGE_AUTO=off turns that off.
 
 The prompt hook also asks Claude to offer /compact or /clear once each time the context passes another
 700k tokens; env SKILL_GATE_COMPACT_AT=<tokens> changes the step, 0 turns the hint off.
@@ -2003,14 +2005,141 @@ def closeout_note(top, now=None):
             % " and ".join(reasons))
 
 
+# --------------------------------------------------------------------------- knowledge index refresh
+# A STALE `.knowledge` index blocks `build.py --search`. SessionStart checks it (hashes only, about 0.1 s) and,
+# when STALE, rebuilds it in a detached process so the hook returns at once and no model tokens are spent.
+KNOWLEDGE_AUTO_ENV = "DEVSKILLS_KNOWLEDGE_AUTO"
+KNOWLEDGE_REFRESH_COMMAND = "knowledge-refresh"
+KNOWLEDGE_CHECK_TIMEOUT_SECONDS = 15
+KNOWLEDGE_BUILD_TIMEOUT_SECONDS = 1800  # the same limit as `ds.py knowledge build`
+# A lock older than one full build is left over from a killed run and no longer blocks a new one.
+KNOWLEDGE_LOCK_MAX_AGE_SECONDS = KNOWLEDGE_BUILD_TIMEOUT_SECONDS + 60
+KNOWLEDGE_CHILD_ENV = {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+
+
+def knowledge_files(root):
+    """`(build.py, cache folder, lock, log)` of the index under `root`."""
+    knowledge_dir = os.path.join(root, ".knowledge")
+    cache_dir = os.path.join(knowledge_dir, ".cache")
+    return (os.path.join(knowledge_dir, "build.py"), cache_dir, os.path.join(cache_dir, "auto-refresh.lock"),
+            os.path.join(cache_dir, "auto-refresh.log"))
+
+
+def acquire_knowledge_lock(cache_dir, lock):
+    """True when this call created the lock; an abandoned lock is replaced. The cache folder stays git-ignored."""
+    try:
+        if time.time() - os.path.getmtime(lock) > KNOWLEDGE_LOCK_MAX_AGE_SECONDS:
+            os.remove(lock)
+    except OSError:
+        pass
+    os.makedirs(cache_dir, exist_ok=True)
+    ignore_file = os.path.join(cache_dir, ".gitignore")
+    if not os.path.exists(ignore_file):
+        with open(ignore_file, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write("*\n")
+    try:
+        descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        return False
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(str(os.getpid()))
+    return True
+
+
+def start_knowledge_refresh(root):
+    """Run `knowledge-refresh <root>` detached from the hook, so Claude Code does not wait for it or stop it."""
+    arguments = [sys.executable, os.path.abspath(__file__), KNOWLEDGE_REFRESH_COMMAND, root]
+    options = {"cwd": root, "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
+               "close_fds": True}
+    if os.name == "nt":
+        options["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        options["start_new_session"] = True
+    subprocess.Popen(arguments, **options)
+
+
+def run_knowledge_refresh(root):
+    """The detached rebuild: `build.py` with its output in the log, then `exit <code>`; always releases the lock."""
+    script, _, lock, log = knowledge_files(root)
+    try:
+        with open(log, "w", encoding="utf-8") as handle:
+            handle.write("started %s\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
+            handle.flush()
+            try:
+                completed = subprocess.run([sys.executable, script], cwd=root, stdin=subprocess.DEVNULL, stdout=handle,
+                                           stderr=subprocess.STDOUT, timeout=KNOWLEDGE_BUILD_TIMEOUT_SECONDS,
+                                           env={**os.environ, **KNOWLEDGE_CHILD_ENV}, check=False)
+                handle.write("exit %d\n" % completed.returncode)
+            except subprocess.TimeoutExpired:
+                handle.write("exit timeout after %d seconds\n" % KNOWLEDGE_BUILD_TIMEOUT_SECONDS)
+    finally:
+        release_knowledge_lock(lock)
+
+
+def release_knowledge_lock(lock):
+    """Remove the lock; a lock already gone is fine."""
+    try:
+        os.remove(lock)
+    except OSError:
+        pass
+
+
+def last_knowledge_refresh_failure(log):
+    """`exit <code>` of the previous automatic rebuild when it failed; "" when it passed or never ran."""
+    try:
+        with open(log, encoding="utf-8", errors="replace") as handle:
+            lines = handle.read().strip().splitlines()
+    except OSError:
+        return ""
+    last_line = lines[-1] if lines else ""
+    return last_line if last_line.startswith("exit ") and last_line != "exit 0" else ""
+
+
+def knowledge_refresh_note(cwd):
+    """Rebuild a STALE `.knowledge` index in the background and say so in one line; "" when it is CURRENT."""
+    if os.environ.get(KNOWLEDGE_AUTO_ENV) == "off":
+        return ""
+    root = find_upwards(cwd, os.path.join(".knowledge", "build.py"))
+    if not root:
+        return ""
+    script, cache_dir, lock, log = knowledge_files(root)
+    try:
+        check = subprocess.run([sys.executable, script, "--check"], cwd=root, stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               timeout=KNOWLEDGE_CHECK_TIMEOUT_SECONDS, env={**os.environ, **KNOWLEDGE_CHILD_ENV},
+                               check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    if check.returncode == 0 or not check.stdout.startswith("STALE"):
+        return ""
+    changes = sum(1 for line in check.stdout.splitlines() if line.startswith("- "))
+    previous_failure = last_knowledge_refresh_failure(log)
+    if acquire_knowledge_lock(cache_dir, lock):
+        try:
+            start_knowledge_refresh(root)
+        except OSError:
+            release_knowledge_lock(lock)
+            return ""
+        note = ("KNOWLEDGE: the .knowledge index was STALE (%d change(s)); a background rebuild started (log: %s)."
+                % (changes, log))
+    else:
+        note = "KNOWLEDGE: a background rebuild of the STALE .knowledge index is already running (log: %s)." % log
+    note += " If `build.py --search` still prints STALE, wait a few seconds and search again; do not rebuild by hand."
+    if previous_failure:
+        note += " The previous automatic rebuild failed (%s); read the last lines of that log." % previous_failure
+    return note
+
+
 def cmd_handoff_start(p):
-    """Prune old gate state; point a new session at open work on this branch and at artifacts worth cleaning."""
+    """Prune old gate state; point a new session at open work, artifacts worth cleaning and a refreshing index."""
     sid = p.get("session_id") or ""
     prune_newest(STATE_DIR, ".json", keep_count(STATE_KEEP_ENV, DEFAULT_STATE_KEEP), protected=state_path(sid))
     cwd = p.get("cwd") or os.getcwd()
     facts = repo_facts(cwd) if handoff_enabled() else None
     top = facts["top"] if facts else (git_output(cwd, "rev-parse", "--show-toplevel") if os.path.isdir(cwd) else None)
-    notes = [note for note in (handoff_note(facts, sid) if facts else "", closeout_note(top)) if note]
+    candidates = (handoff_note(facts, sid) if facts else "", closeout_note(top),
+                  knowledge_refresh_note(cwd) if os.path.isdir(cwd) else "")
+    notes = [note for note in candidates if note]
     if notes:
         emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(notes)}})
 
@@ -2027,7 +2156,12 @@ def main():
     if len(sys.argv) < 2:
         return
     command = sys.argv[1]
-    handler = HANDOFF_COMMANDS.get(command) or (None if disabled() else GATE_COMMANDS.get(command))
+    if command == KNOWLEDGE_REFRESH_COMMAND:
+        # Started by knowledge_refresh_note with the index root as argument; it reads no hook payload.
+        if len(sys.argv) > 2:
+            run_knowledge_refresh(sys.argv[2])
+        return
+    handler =HANDOFF_COMMANDS.get(command) or (None if disabled() else GATE_COMMANDS.get(command))
     if handler is None:
         return
     p = read_payload()

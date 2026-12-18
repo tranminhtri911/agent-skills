@@ -142,6 +142,18 @@ The same hook script keeps one short file per project branch in `~/.devskills/ha
 - Codex gets the same hooks in `~/.codex/hooks.json`; trust them once in `/hooks`.
 - `DEVSKILLS_HANDOFF=off` turns it off. `SKILL_GATE=off` does not.
 
+### Automatic knowledge index refresh
+
+The same SessionStart hook keeps a project's `.knowledge` index usable:
+
+- Runs `python3 .knowledge/build.py --check` (hashes only, about 0.1 s).
+- **STALE**: rebuilds in a detached process; the session starts at once and no model tokens are spent.
+- The session gets one `KNOWLEDGE:` line with the log path `.knowledge/.cache/auto-refresh.log`.
+- One rebuild at a time (lock in `.knowledge/.cache/`); a lock older than 31 minutes is treated as abandoned.
+- A failed rebuild is named in the next session's note.
+- Projects without `.knowledge/build.py` are left alone; create the index with index-project-knowledge.
+- `DEVSKILLS_KNOWLEDGE_AUTO=off` turns it off. `SKILL_GATE=off` and `DEVSKILLS_HANDOFF=off` do not.
+
 ## 4. Remove the legacy guard
 
 The automatic approval guard is retired. **Cloud access still requires an agent warning and explicit user approval (OPS-011)** before any connection or use of a profile, secret/access key, token, service account, SSO session or ambient credentials, including read-only, identity/login/connection checks and remote plans/dry runs on every environment. The agent must show exact actions, account/profile, environment, target and risks/costs, then wait for approval covering those actions. This covers CLI, SDK, scripts, Terraform and MCP; available credentials or a general request to inspect/test never grant access. The always-loaded rule and skills carry this requirement; the retired guard does not enforce it or create a native approval dialog.

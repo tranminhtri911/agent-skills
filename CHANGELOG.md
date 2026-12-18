@@ -2,6 +2,20 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.42 (2026-12-18)
+
+The `.knowledge` index refreshes itself. Before, a changed document left the index STALE and `--search` blocked until someone ran `build.py`.
+
+- Skill gate `handoff-start` (SessionStart, Claude Code and Codex): runs `build.py --check` in the project (about 0.1 s, hashes only).
+- When it is STALE, a detached process rebuilds it; the hook returns at once and no model tokens are spent.
+- One line `KNOWLEDGE:` tells the session a rebuild is running and where its log is (`.knowledge/.cache/auto-refresh.log`).
+- One rebuild at a time: a lock in `.knowledge/.cache/`; a lock older than 31 minutes counts as abandoned.
+- A failed rebuild is named in the next session's note.
+- Nothing happens in a project without `.knowledge/build.py`; the index is still created only on request.
+- `DEVSKILLS_KNOWLEDGE_AUTO=off` turns it off; `SKILL_GATE=off` and `DEVSKILLS_HANDOFF=off` do not.
+- index-project-knowledge: a `KNOWLEDGE:` note means wait for the rebuild instead of running `build.py` by hand.
+- Other skills change their version line only.
+
 ## 1.0.41 (2026-12-04)
 
 Subagent quality: the red step of TDD and the model for R2/R3 work. Measured the same day on 8 implementation subagents of one Rust project: 4 never ran a test red before its code, and a migration, a secret store and a secret binding ran on sonnet because the plan had no risk metadata.
