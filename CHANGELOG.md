@@ -2,15 +2,29 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.43 (2026-12-18)
+
+Security fix for 1.0.42: the knowledge refresh no longer runs repository code unchecked.
+
+- 1.0.42 ran any `.knowledge/build.py` it found, also in a cloned repository and in parent folders, at every session start.
+- Now it runs only a `build.py` byte-equal to the installed generator, with `python -P`, at the git top-level only; the runner verifies it again before the build.
+- Lock and log moved from `.knowledge/.cache/` to `~/.devskills/knowledge-refresh/`, so no repository symlink can redirect a write.
+- The note carries only the parsed `exit <code>` of a failed run, never log text.
+- Other skills change their version line only.
+
 ## 1.0.42 (2026-12-18)
 
 The `.knowledge` index refreshes itself. Before, a changed document left the index STALE and `--search` blocked until someone ran `build.py`.
 
 - Skill gate `handoff-start` (SessionStart, Claude Code and Codex): runs `build.py --check` in the project (about 0.1 s, hashes only).
 - When it is STALE, a detached process rebuilds it; the hook returns at once and no model tokens are spent.
-- One line `KNOWLEDGE:` tells the session a rebuild is running and where its log is (`.knowledge/.cache/auto-refresh.log`).
-- One rebuild at a time: a lock in `.knowledge/.cache/`; a lock older than 31 minutes counts as abandoned.
-- A failed rebuild is named in the next session's note.
+- One line `KNOWLEDGE:` tells the session a rebuild is running and where its log is.
+- Repository code is never run unchecked: `build.py` runs only when its bytes equal the generator installed in `~/.claude`, `~/.codex` or `~/.agents` skills, with `python -P` (the `.knowledge` folder is not on `sys.path`).
+- Only the git top-level (or the session folder outside git) is looked at, never parent folders.
+- A different `build.py` (older version or edited) is not run; the note names `DS knowledge build --refresh-script` for your own project.
+- Lock and log live in `~/.devskills/knowledge-refresh/` (newest 20 logs kept), never in the repository.
+- One rebuild at a time; a lock older than 31 minutes counts as abandoned.
+- A failed rebuild is named in the next session's note by its exit code only.
 - Nothing happens in a project without `.knowledge/build.py`; the index is still created only on request.
 - `DEVSKILLS_KNOWLEDGE_AUTO=off` turns it off; `SKILL_GATE=off` and `DEVSKILLS_HANDOFF=off` do not.
 - index-project-knowledge: a `KNOWLEDGE:` note means wait for the rebuild instead of running `build.py` by hand.

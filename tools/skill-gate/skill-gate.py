@@ -30,8 +30,8 @@ Subcommands (hook payload JSON on stdin):
   handoff-save   Stop, PreCompact, SessionEnd -> refresh that file: git state, skills, the reply's key lines
   handoff-start  SessionStart               -> prune old gate state; point a new session at open work on the branch
   The handoff commands run even with SKILL_GATE=off; DEVSKILLS_HANDOFF=off turns them off.
-  handoff-start also rebuilds a STALE .knowledge index in a detached `knowledge-refresh <root>` process;
-  DEVSKILLS_KNOWLEDGE_AUTO=off turns that off.
+  handoff-start also rebuilds a STALE .knowledge index in a detached `knowledge-refresh <root>` process, only when
+  .knowledge/build.py equals the installed generator; DEVSKILLS_KNOWLEDGE_AUTO=off turns that off.
 
 The prompt hook also asks Claude to offer /compact or /clear once each time the context passes another
 700k tokens; env SKILL_GATE_COMPACT_AT=<tokens> changes the step, 0 turns the hint off.
@@ -43,6 +43,7 @@ subagent's own Skill calls count, because a fresh subagent never holds the main 
 Escape hatch: env SKILL_GATE=off, or `touch ~/.claude/state/skill-gate/disabled`.
 Every error path fails open (never blocks the user because the hook itself broke).
 """
+import glob
 import hashlib
 import json
 import os
@@ -2008,35 +2009,64 @@ def closeout_note(top, now=None):
 # --------------------------------------------------------------------------- knowledge index refresh
 # A STALE `.knowledge` index blocks `build.py --search`. SessionStart checks it (hashes only, about 0.1 s) and,
 # when STALE, rebuilds it in a detached process so the hook returns at once and no model tokens are spent.
+# `build.py` is repository content: it runs only when its bytes equal the generator installed in the user's home
+# (or shipped next to this hook), with `python -P` so the repository cannot shadow a module. Lock and log live in
+# the user's state folder, never in the repository.
 KNOWLEDGE_AUTO_ENV = "DEVSKILLS_KNOWLEDGE_AUTO"
 KNOWLEDGE_REFRESH_COMMAND = "knowledge-refresh"
 KNOWLEDGE_CHECK_TIMEOUT_SECONDS = 15
 KNOWLEDGE_BUILD_TIMEOUT_SECONDS = 1800  # the same limit as `ds.py knowledge build`
 # A lock older than one full build is left over from a killed run and no longer blocks a new one.
 KNOWLEDGE_LOCK_MAX_AGE_SECONDS = KNOWLEDGE_BUILD_TIMEOUT_SECONDS + 60
+KNOWLEDGE_LOG_KEEP = 20
 KNOWLEDGE_CHILD_ENV = {"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+KNOWLEDGE_EXIT_LINE = re.compile(r"exit (\d+|timeout)")
+# Installed copies of the generator; a project-level `.claude/skills` is repository content and does not count.
+TRUSTED_TEMPLATE_GLOBS = tuple(os.path.join(HOME, base, "skills", "*", "scripts", "_runtime", "devskills",
+                                            "knowledge_template.py") for base in (".claude", ".codex", ".agents"))
+SOURCE_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, os.pardir, "src", "devskills",
+                               "knowledge_template.py")
 
 
-def knowledge_files(root):
-    """`(build.py, cache folder, lock, log)` of the index under `root`."""
-    knowledge_dir = os.path.join(root, ".knowledge")
-    cache_dir = os.path.join(knowledge_dir, ".cache")
-    return (os.path.join(knowledge_dir, "build.py"), cache_dir, os.path.join(cache_dir, "auto-refresh.lock"),
-            os.path.join(cache_dir, "auto-refresh.log"))
+def knowledge_state_dir():
+    return os.path.join(HOME, ".devskills", "knowledge-refresh")
 
 
-def acquire_knowledge_lock(cache_dir, lock):
-    """True when this call created the lock; an abandoned lock is replaced. The cache folder stays git-ignored."""
+def knowledge_state_files(root):
+    """`(lock, log)` for the index under `root`: one pair per repository path, in the user's state folder."""
+    digest = hashlib.sha256(os.path.abspath(root).encode("utf-8")).hexdigest()[:8]
+    base = os.path.join(knowledge_state_dir(), "%s-%s" % (os.path.basename(root) or "root", digest))
+    return base + ".lock", base + ".log"
+
+
+def script_sha256(path):
+    """SHA-256 with CRLF folded to LF, as `knowledge init` writes the script; None when unreadable."""
+    try:
+        with open(path, "rb") as handle:
+            return hashlib.sha256(handle.read().replace(b"\r\n", b"\n")).hexdigest()
+    except OSError:
+        return None
+
+
+def trusted_generator_hashes():
+    """Hashes of the installed `knowledge_template.py` copies, the only build scripts the hook will run."""
+    paths = [SOURCE_TEMPLATE, *(path for pattern in TRUSTED_TEMPLATE_GLOBS for path in glob.glob(pattern))]
+    return {digest for digest in map(script_sha256, paths) if digest}
+
+
+def knowledge_python(script, *arguments):
+    """The command that runs a verified build script without its folder on sys.path."""
+    return [sys.executable, "-P", script, *arguments]
+
+
+def acquire_knowledge_lock(lock):
+    """True when this call created the lock; an abandoned lock is replaced."""
     try:
         if time.time() - os.path.getmtime(lock) > KNOWLEDGE_LOCK_MAX_AGE_SECONDS:
             os.remove(lock)
     except OSError:
         pass
-    os.makedirs(cache_dir, exist_ok=True)
-    ignore_file = os.path.join(cache_dir, ".gitignore")
-    if not os.path.exists(ignore_file):
-        with open(ignore_file, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write("*\n")
+    os.makedirs(os.path.dirname(lock), exist_ok=True)
     try:
         descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
@@ -2044,6 +2074,14 @@ def acquire_knowledge_lock(cache_dir, lock):
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(str(os.getpid()))
     return True
+
+
+def release_knowledge_lock(lock):
+    """Remove the lock; a lock already gone is fine."""
+    try:
+        os.remove(lock)
+    except OSError:
+        pass
 
 
 def start_knowledge_refresh(root):
@@ -2059,52 +2097,55 @@ def start_knowledge_refresh(root):
 
 
 def run_knowledge_refresh(root):
-    """The detached rebuild: `build.py` with its output in the log, then `exit <code>`; always releases the lock."""
-    script, _, lock, log = knowledge_files(root)
+    """The detached rebuild: `build.py` with its output in the log, then `exit <code>`; always releases the lock.
+
+    The script is verified again here, since it may have changed after the hook checked it."""
+    script = os.path.join(root, ".knowledge", "build.py")
+    lock, log = knowledge_state_files(root)
     try:
         with open(log, "w", encoding="utf-8") as handle:
             handle.write("started %s\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
             handle.flush()
+            if script_sha256(script) not in trusted_generator_hashes():
+                handle.write("skipped: build.py is not the installed devskills generator\n")
+                return
             try:
-                completed = subprocess.run([sys.executable, script], cwd=root, stdin=subprocess.DEVNULL, stdout=handle,
+                completed = subprocess.run(knowledge_python(script), cwd=root, stdin=subprocess.DEVNULL, stdout=handle,
                                            stderr=subprocess.STDOUT, timeout=KNOWLEDGE_BUILD_TIMEOUT_SECONDS,
                                            env={**os.environ, **KNOWLEDGE_CHILD_ENV}, check=False)
                 handle.write("exit %d\n" % completed.returncode)
             except subprocess.TimeoutExpired:
-                handle.write("exit timeout after %d seconds\n" % KNOWLEDGE_BUILD_TIMEOUT_SECONDS)
+                handle.write("exit timeout\n")
     finally:
         release_knowledge_lock(lock)
 
 
-def release_knowledge_lock(lock):
-    """Remove the lock; a lock already gone is fine."""
-    try:
-        os.remove(lock)
-    except OSError:
-        pass
-
-
 def last_knowledge_refresh_failure(log):
-    """`exit <code>` of the previous automatic rebuild when it failed; "" when it passed or never ran."""
+    """`exit <code>` of the previous automatic rebuild when it failed; "" when it passed or never ran.
+
+    Only the strict `exit <digits|timeout>` line is returned, so log text never reaches the session."""
     try:
         with open(log, encoding="utf-8", errors="replace") as handle:
             lines = handle.read().strip().splitlines()
     except OSError:
         return ""
-    last_line = lines[-1] if lines else ""
-    return last_line if last_line.startswith("exit ") and last_line != "exit 0" else ""
+    match = KNOWLEDGE_EXIT_LINE.fullmatch(lines[-1].strip()) if lines else None
+    return "exit %s" % match.group(1) if match and match.group(1) != "0" else ""
 
 
-def knowledge_refresh_note(cwd):
-    """Rebuild a STALE `.knowledge` index in the background and say so in one line; "" when it is CURRENT."""
-    if os.environ.get(KNOWLEDGE_AUTO_ENV) == "off":
+def knowledge_refresh_note(root):
+    """Rebuild a STALE `.knowledge` index under `root` in the background and say so in one line; "" otherwise."""
+    if os.environ.get(KNOWLEDGE_AUTO_ENV) == "off" or not root:
         return ""
-    root = find_upwards(cwd, os.path.join(".knowledge", "build.py"))
-    if not root:
+    script = os.path.join(root, ".knowledge", "build.py")
+    if not os.path.isfile(script):
         return ""
-    script, cache_dir, lock, log = knowledge_files(root)
+    if script_sha256(script) not in trusted_generator_hashes():
+        return ("KNOWLEDGE: automatic refresh skipped: .knowledge/build.py is not the installed devskills generator "
+                "(an older version or edited). In your own project, `DS knowledge build --refresh-script` updates it "
+                "once; never run an unknown build.py.")
     try:
-        check = subprocess.run([sys.executable, script, "--check"], cwd=root, stdin=subprocess.DEVNULL,
+        check = subprocess.run(knowledge_python(script, "--check"), cwd=root, stdin=subprocess.DEVNULL,
                                capture_output=True, text=True, encoding="utf-8", errors="replace",
                                timeout=KNOWLEDGE_CHECK_TIMEOUT_SECONDS, env={**os.environ, **KNOWLEDGE_CHILD_ENV},
                                check=False)
@@ -2113,20 +2154,22 @@ def knowledge_refresh_note(cwd):
     if check.returncode == 0 or not check.stdout.startswith("STALE"):
         return ""
     changes = sum(1 for line in check.stdout.splitlines() if line.startswith("- "))
+    lock, log = knowledge_state_files(root)
     previous_failure = last_knowledge_refresh_failure(log)
-    if acquire_knowledge_lock(cache_dir, lock):
+    if acquire_knowledge_lock(lock):
         try:
             start_knowledge_refresh(root)
         except OSError:
             release_knowledge_lock(lock)
             return ""
+        prune_newest(knowledge_state_dir(), ".log", KNOWLEDGE_LOG_KEEP, protected=log)
         note = ("KNOWLEDGE: the .knowledge index was STALE (%d change(s)); a background rebuild started (log: %s)."
                 % (changes, log))
     else:
         note = "KNOWLEDGE: a background rebuild of the STALE .knowledge index is already running (log: %s)." % log
     note += " If `build.py --search` still prints STALE, wait a few seconds and search again; do not rebuild by hand."
     if previous_failure:
-        note += " The previous automatic rebuild failed (%s); read the last lines of that log." % previous_failure
+        note += " The previous automatic rebuild failed (%s)." % previous_failure
     return note
 
 
@@ -2138,7 +2181,7 @@ def cmd_handoff_start(p):
     facts = repo_facts(cwd) if handoff_enabled() else None
     top = facts["top"] if facts else (git_output(cwd, "rev-parse", "--show-toplevel") if os.path.isdir(cwd) else None)
     candidates = (handoff_note(facts, sid) if facts else "", closeout_note(top),
-                  knowledge_refresh_note(cwd) if os.path.isdir(cwd) else "")
+                  knowledge_refresh_note(top or (cwd if os.path.isdir(cwd) else None)))
     notes = [note for note in candidates if note]
     if notes:
         emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(notes)}})

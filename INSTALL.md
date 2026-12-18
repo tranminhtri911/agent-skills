@@ -148,9 +148,12 @@ The same SessionStart hook keeps a project's `.knowledge` index usable:
 
 - Runs `python3 .knowledge/build.py --check` (hashes only, about 0.1 s).
 - **STALE**: rebuilds in a detached process; the session starts at once and no model tokens are spent.
-- The session gets one `KNOWLEDGE:` line with the log path `.knowledge/.cache/auto-refresh.log`.
-- One rebuild at a time (lock in `.knowledge/.cache/`); a lock older than 31 minutes is treated as abandoned.
-- A failed rebuild is named in the next session's note.
+- The session gets one `KNOWLEDGE:` line with the log path.
+- Runs `build.py` only when it equals the generator installed in your home (`~/.claude`, `~/.codex`, `~/.agents` skills), with `python -P`; a cloned repository's own `build.py` is never run.
+- An older or edited `build.py` is skipped with a note; `DS knowledge build --refresh-script` updates your own project's copy once.
+- Looks only at the git top-level (or the session folder outside git).
+- Lock and log in `~/.devskills/knowledge-refresh/` (newest 20 logs); one rebuild at a time, a lock older than 31 minutes is treated as abandoned.
+- A failed rebuild is named in the next session's note by its exit code only.
 - Projects without `.knowledge/build.py` are left alone; create the index with index-project-knowledge.
 - `DEVSKILLS_KNOWLEDGE_AUTO=off` turns it off. `SKILL_GATE=off` and `DEVSKILLS_HANDOFF=off` do not.
 
