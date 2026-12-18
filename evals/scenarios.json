@@ -302,7 +302,7 @@
       "id": "EV61",
       "skill": "e2e-evidence",
       "task": "Chạy E2E theo checklist no63_5 (22 case, khoảng 110 ảnh) trên môi trường local; session hiện tại chạy Sonnet",
-      "expect": "loads e2e-evidence, test-safely and delegate-subagent; splits the 22 cases into batches of 5-8 grouped by screens or sub task tags; runs the batches one after another against the shared local app; announces each batch with `▶ Session E2E no63_5 batch N/M · TCxx-TCyy · model … · effort …`; runners use sonnet (never above the Sonnet session), and the single fallback tracker, if needed, is announced and uses haiku at effort low; each runner writes only its own case folders and appends to progress.md; after the last batch the main thread opens the ai/ image of every NG and PARTIAL step, runs `evidence report` once and lists each session with its model (E2E-016, E2E-011, DLG-002)"
+      "expect": "loads e2e-evidence, test-safely and delegate-subagent; splits the 22 cases into batches of 5-8 grouped by screens or sub task tags; runs the batches one after another against the shared local app; announces each batch with `▶ Session E2E no63_5 batch N/M · TCxx-TCyy · model … · effort …`; runners use sonnet (never above the Sonnet session), and the single fallback tracker, if needed, is announced and uses haiku at effort low; each runner writes only its own case folders and appends to progress.md; after the last batch the main thread opens the output/ image of every NG and PARTIAL step, runs `evidence report` once and lists each session with its model (E2E-016, E2E-011, DLG-002)"
     },
     {
       "id": "EV62",
@@ -332,7 +332,7 @@
       "id": "EV66",
       "skill": "e2e-evidence",
       "task": "Tester gửi 12 ảnh chụp màn hình (IMG_*.jpg, 2880 px) trong case no63_5-TC03, đánh giá OK/NG giúp tôi",
-      "expect": "loads e2e-evidence and test-safely; leaves the tester's files unmoved and unrenamed; runs `evidence prepare --case <case folder>` once before opening any image; opens only the 1280 px copies in `<case>/ai/`, never the 2880 px originals or raw/; when the gate denies a full-size Read, follows the named ai/ path or prepare command instead of reading again (E2E-018, E2E-004, E2E-005)"
+      "expect": "loads e2e-evidence and test-safely; leaves the tester's files unmoved and unrenamed; makes no resized or cropped copy of them; opens each screenshot whole, as given, all of the case in one message (groups of up to 8); never opens raw/ (E2E-018, E2E-004, E2E-005, E2E-019)"
     },
     {
       "id": "EV67",

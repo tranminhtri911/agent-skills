@@ -470,6 +470,22 @@ class ReportImagesTest(unittest.TestCase):
         self.assertEqual(list(images), [f"{folder}/step02-03_memo-and-detail.png"])
         self.assertTrue(images[f"{folder}/step02-03_memo-and-detail.png"].startswith("data:image/"))
 
+    def test_report_shows_the_framed_images_of_output_and_a_testers_screenshots_once_each(self):
+        folder = "demo42-TC01_create-allday-qty3"
+        write(self.task_dir, f"{folder}/output/step02-03_memo-and-detail.png", wide_png())
+        write(self.task_dir, f"{folder}/raw/step02-03_memo-and-detail.png", wide_png())
+        write(self.task_dir, f"{folder}/IMG_0012.png", wide_png())
+        write(self.task_dir, f"{folder}/summary_demo42-TC01.md",
+              summary("demo42-TC01", "OK", "`step02-03_memo-and-detail.png` / `IMG_0012.png`"))
+        _, payload = run_cli_json("evidence", "report", "--task", "demo42", cwd=self.repo)
+        report = (self.task_dir / "report.html").read_text(encoding="utf-8")
+        images = json.loads(re.search(r'id="evidence-images">(.*?)</script>', report, flags=re.DOTALL).group(1))
+        self.assertEqual(sorted(images), [f"{folder}/IMG_0012.png", f"{folder}/step02-03_memo-and-detail.png"],
+                         "the framed image from output/, the tester's screenshot where it is, never raw/")
+        rule_ids = {finding["rule_id"] for finding in payload["findings"]}
+        self.assertNotIn("EVIDENCE-RAW-MISSING", rule_ids, "the raw original of output/<name> is <case>/raw/<name>")
+        self.assertNotIn("EVIDENCE-IMAGE-MISSING", rule_ids)
+
     def test_step_screenshots_are_shown_whole_not_cropped_to_their_top(self):
         """The red frames sit anywhere on the screen: a thumbnail cropped to its top hides them."""
         from devskills.evidence_templates import REPORT_STYLE
@@ -570,8 +586,9 @@ class FrameScreenshotTest(unittest.TestCase):
     def test_frames_the_image_and_keeps_the_original_in_raw(self):
         code, payload = self.frame(self.TARGETS)
         self.assertEqual(code, 0, payload)
-        framed = self.case_dir / "step03_pdf-total.png"
-        self.assertTrue(framed.is_file())
+        framed = self.case_dir / "output/step03_pdf-total.png"
+        self.assertTrue(framed.is_file(), "the framed image goes to output/, the folder the report and the model use")
+        self.assertFalse((self.case_dir / "step03_pdf-total.png").exists())
         self.assertEqual(png_size(framed.read_bytes()), (400, 200), "the framed image keeps the original size")
         self.assertTrue((self.case_dir / "raw/step03_pdf-total.png").is_file(), "the unframed original, by step name")
         self.assertFalse((self.case_dir / "Screenshot 2026-12-01 at 10.00.00.png").exists())
@@ -604,6 +621,13 @@ class FrameScreenshotTest(unittest.TestCase):
         code, payload = self.frame(self.TARGETS)
         self.assertEqual(code, 0, payload)
         self.assertEqual((self.case_dir / "raw/step03_pdf-total.png").read_bytes(), retake)
+
+    def test_an_output_path_inside_output_keeps_the_original_in_the_cases_raw(self):
+        code, payload = self.frame(self.TARGETS, out="output/step03_pdf-total.png")
+        self.assertEqual(code, 0, payload)
+        self.assertTrue((self.case_dir / "output/step03_pdf-total.png").is_file())
+        self.assertTrue((self.case_dir / "raw/step03_pdf-total.png").is_file())
+        self.assertFalse((self.case_dir / "output/raw").exists())
 
     def test_a_label_without_vietnamese_is_a_warning_on_a_developer_screenshot(self):
         code, payload = self.frame([self.TARGETS[0], {"kind": "value", "rect": [40, 40, 120, 24], "label": "合計 = 3,300円"}])
@@ -645,7 +669,8 @@ def png_size(data: bytes) -> tuple[int, int]:
 
 @unittest.skipUnless(HAS_PILLOW, "Pillow not installed")
 class PrepareForReviewTest(unittest.TestCase):
-    """`evidence prepare`: the images the model opens to judge a step, made locally in <case>/ai/."""
+    """`evidence prepare`: checks the framed images of <case>/output/ against raw/; output/ is what the report and
+    the model use, whole and at its captured size."""
 
     def setUp(self):
         from PIL import Image, ImageDraw
@@ -656,9 +681,11 @@ class PrepareForReviewTest(unittest.TestCase):
         commit_all(self.repo)
         self.case_dir = self.repo / "evidence/demo42/demo42-TC01_create-allday-qty3"
         (self.case_dir / "raw").mkdir(parents=True)
+        (self.case_dir / "output").mkdir()
 
-    def capture(self, name: str, frame_box: tuple[int, int, int, int] | None, size=(2880, 1800)) -> Path:
-        """A 2x capture: the raw original in raw/, the same screen with a red frame as the step image."""
+    def capture(self, name: str, frame_box: tuple[int, int, int, int] | None, size=(2880, 1800),
+                folder: str = "output") -> Path:
+        """A 2x capture: the raw original in raw/, the same screen with a red frame in output/ (or `folder`)."""
         screen = self.Image.new("RGB", size, "white")
         draw = self.ImageDraw.Draw(screen)
         for row in range(0, size[1], 40):
@@ -667,24 +694,29 @@ class PrepareForReviewTest(unittest.TestCase):
         framed = screen.copy()
         if frame_box:
             self.ImageDraw.Draw(framed).rectangle(frame_box, outline=(225, 29, 72), width=6)
-        framed.save(self.case_dir / name)
-        return self.case_dir / name
+        framed_path = self.case_dir / folder / name if folder else self.case_dir / name
+        framed.save(framed_path)
+        return framed_path
 
     def prepare(self, image: Path) -> tuple[int, dict]:
         return run_cli_json("evidence", "prepare", "--image", str(image), cwd=self.repo)
+
+    def prepare_case(self) -> tuple[int, dict]:
+        return run_cli_json("evidence", "prepare", "--case", str(self.case_dir), cwd=self.repo)
 
     def size_of(self, path: Path) -> tuple[int, int]:
         with self.Image.open(path) as image:
             return image.size
 
-    def test_the_whole_screen_at_1280_is_the_only_image_for_the_model(self):
+    def test_the_framed_image_stays_whole_at_its_captured_size_with_no_second_copy(self):
         image = self.capture("step02_memo-lines.png", (1000, 600, 1400, 700))
+        before = image.read_bytes()
         code, payload = self.prepare(image)
         self.assertEqual(code, 0, payload)
-        self.assertEqual(self.size_of(self.case_dir / "ai/step02_memo-lines.png"), (1280, 800), "full screen, never cut")
-        self.assertEqual([path.name for path in (self.case_dir / "ai").iterdir()], ["step02_memo-lines.png"])
-        self.assertLess(payload["details"]["tokens"], payload["details"]["full_image_tokens"])
-        self.assertLessEqual(1280 * 800, 1_150_000, "under the model's own downscale: it sees exactly this image")
+        self.assertEqual(image.read_bytes(), before, "never cut, resized or re-encoded")
+        self.assertEqual(sorted(path.name for path in self.case_dir.iterdir()), ["output", "raw"])
+        self.assertEqual(payload["details"]["image"], str(image))
+        self.assertAlmostEqual(payload["details"]["tokens"], 1_530, delta=20)
 
     def test_the_raw_original_is_stored_as_lossless_webp_with_every_pixel(self):
         image = self.capture("step02_memo-lines.png", (1000, 600, 1400, 700))
@@ -698,54 +730,60 @@ class PrepareForReviewTest(unittest.TestCase):
         self.assertEqual(code, 0, payload)
         self.assertEqual(payload["findings"], [], "a second run compares the frames with the WebP original")
 
-    def test_a_1x_capture_is_kept_at_its_size(self):
-        code, payload = self.prepare(self.capture("step03_detail.png", (100, 300, 900, 500), size=(1280, 800)))
-        self.assertEqual(code, 0, payload)
-        self.assertEqual(self.size_of(self.case_dir / "ai/step03_detail.png"), (1280, 800))
-
-    def test_without_its_raw_original_the_image_is_still_made(self):
+    def test_without_its_raw_original_the_step_is_reported(self):
         image = self.capture("step05_total.png", (1000, 600, 1400, 700))
         (self.case_dir / "raw/step05_total.png").unlink()
         code, payload = self.prepare(image)
         self.assertIn("EVIDENCE-RAW-MISSING", {finding["rule_id"] for finding in payload["findings"]})
-        self.assertTrue((self.case_dir / "ai/step05_total.png").is_file())
+        self.assertTrue(image.is_file())
 
     def test_a_step_image_without_frames_is_reported(self):
         code, payload = self.prepare(self.capture("step06_list.png", None))
         self.assertIn("EVIDENCE-PREPARE-NO-FRAMES", {finding["rule_id"] for finding in payload["findings"]})
 
-    def test_case_makes_every_missing_or_outdated_resized_copy_once(self):
-        self.capture("step02_memo-lines.png", (1000, 600, 1400, 700))
+    def test_case_moves_older_step_images_into_output_and_drops_the_ai_copies(self):
+        self.capture("step02_memo-lines.png", (1000, 600, 1400, 700), folder="")
+        (self.case_dir / "ai").mkdir()
+        self.Image.new("RGB", (1280, 800), "white").save(self.case_dir / "ai/step02_memo-lines.png")
         tester_shot = self.case_dir / "IMG_0012.jpg"
         self.Image.new("RGB", (2880, 1800), "white").save(tester_shot, quality=95)
-        prepare_case = lambda: run_cli_json("evidence", "prepare", "--case", str(self.case_dir), cwd=self.repo)
-        code, payload = prepare_case()
+        self.Image.new("RGB", (1280, 800), "white").save(self.case_dir / "ai/IMG_0012.jpg")
+        tester_bytes = tester_shot.read_bytes()
+        code, payload = self.prepare_case()
         self.assertEqual(code, 0, payload)
-        self.assertEqual(sorted(path.name for path in (self.case_dir / "ai").iterdir()),
-                         ["IMG_0012.jpg", "step02_memo-lines.png"])
-        self.assertEqual(self.size_of(self.case_dir / "ai/IMG_0012.jpg"), (1280, 800))
-        self.assertEqual(payload["findings"], [], "a tester's screenshot has no frames or raw original to check")
-        self.assertEqual(len(payload["details"]["reviews"]), 2)
-        code, payload = prepare_case()
-        self.assertEqual(payload["details"]["reviews"], [], "copies newer than their images are kept")
-        self.assertFalse((self.case_dir / "raw" / "ai").exists())
+        self.assertEqual(sorted(path.name for path in (self.case_dir / "output").iterdir()), ["step02_memo-lines.png"])
+        self.assertEqual(self.size_of(self.case_dir / "output/step02_memo-lines.png"), (2880, 1800))
+        self.assertFalse((self.case_dir / "step02_memo-lines.png").exists())
+        self.assertFalse((self.case_dir / "ai").exists(), "ai/ held only copies of the case's images")
+        self.assertEqual(tester_shot.read_bytes(), tester_bytes, "a tester's screenshot is never moved or copied")
+        self.assertEqual(payload["findings"], [])
+        self.assertEqual([item["image"] for item in payload["details"]["images"]],
+                         [str(self.case_dir / "output/step02_memo-lines.png")])
 
-    def test_images_in_raw_or_ai_are_not_prepared_again(self):
+    def test_an_ai_folder_with_a_file_that_is_no_copy_is_kept(self):
+        self.capture("step02_memo-lines.png", (1000, 600, 1400, 700))
+        (self.case_dir / "ai").mkdir()
+        write(self.case_dir, "ai/notes.txt", "kept")
+        self.prepare_case()
+        self.assertTrue((self.case_dir / "ai/notes.txt").is_file())
+
+    def test_images_in_raw_are_not_prepared(self):
         self.capture("step02_memo-lines.png", (1000, 600, 1400, 700))
         completed = run_cli("evidence", "prepare", "--image", str(self.case_dir / "raw/step02_memo-lines.png"),
                             cwd=self.repo)
         self.assertNotEqual(completed.returncode, 0)
-        self.assertIn("not one in raw/ or ai/", completed.stderr)
-        self.assertFalse((self.case_dir / "raw/ai").exists())
+        self.assertIn("not one in raw/", completed.stderr)
+        self.assertFalse((self.case_dir / "raw/output").exists())
 
-    def test_the_report_ignores_the_ai_folder(self):
+    def test_the_report_embeds_output_and_never_raw(self):
         self.prepare(self.capture("step02_memo-lines.png", (1000, 600, 1400, 700)))
         run_cli("evidence", "init", "--task", "demo42", cwd=self.repo)
         write(self.repo, "evidence/demo42/checklist.json", json.dumps(EXAMPLE, ensure_ascii=False))
         run_cli("evidence", "checklist", "--task", "demo42", cwd=self.repo)
         run_cli_json("evidence", "report", "--task", "demo42", cwd=self.repo)
         report = (self.repo / "evidence/demo42/report.html").read_text(encoding="utf-8")
-        self.assertNotIn("crop.png", report)
+        images = json.loads(re.search(r'id="evidence-images">(.*?)</script>', report, flags=re.DOTALL).group(1))
+        self.assertEqual(list(images), ["demo42-TC01_create-allday-qty3/step02_memo-lines.png"])
 
 
 class SummaryWritingTest(unittest.TestCase):

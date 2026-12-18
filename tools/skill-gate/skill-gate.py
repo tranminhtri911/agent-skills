@@ -13,7 +13,7 @@ Subcommands (hook payload JSON on stdin):
   gate      PreToolUse        -> deny code edits / test, DB, commit commands until routed skills are loaded; a
                                  shell command that prints a large page, file or diff gets a one-line read hint
   read      PreToolUse Read   -> read hint for a whole large file, a saved tool output or a file read again; an
-                                 E2E evidence image outside <case>/ai/ is denied once (E2E-018)
+                                 E2E evidence image outside <case>/output/ is denied once (E2E-018)
   skill     PreToolUse Skill  -> deny a subagent dev-orchestrate, delegate-subagent and the planning skills
   agent-start PreToolUse Agent/Task -> record the repository state a subagent starts from; deny a second subagent
                                  (or a `batch N/M` brief) until the user picked the plan in a dialog (DLG-006);
@@ -1065,76 +1065,83 @@ def shell_read_hint(command, cwd, st):
     return " ".join(hints)
 
 
-# E2E evidence images (E2E-018): the model judges <case>/ai/<name> (the whole screen at 1280 px, about 1,370
-# tokens), never the 2880 px step image or its raw/ original. The first Read of such an image is denied with the
-# resized path or the command that makes it; a second Read of the same file passes, for a host without Pillow.
+# E2E evidence images (E2E-018): the model judges <case>/output/<name>, the framed step image whole at its captured
+# size (the one the report shows), or a tester's screenshot as given. The first Read of a raw/ original, of an older
+# run's step image left in the case folder or of its ai/ copy is denied with the output/ path or the command that
+# moves it there; a second Read of the same file passes.
 EVIDENCE_IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp")
-EVIDENCE_REVIEW_DIR = "ai"
+EVIDENCE_OUTPUT_DIR = "output"
 EVIDENCE_RAW_DIR = "raw"
+EVIDENCE_LEGACY_REVIEW_DIR = "ai"
 EVIDENCE_CHECKLIST = "checklist.json"
+EVIDENCE_STEP_IMAGE_RE = re.compile(r"^(?:step\d{2}(?:-\d{2})?[a-z]?|extra)_")
 EVIDENCE_DENIED_KEPT = 200  # image paths remembered per session state, oldest dropped first
 EVIDENCE_IMAGE_DENY = {
-    "resized": "E2E-018: %s is a full-size evidence image. Open its resized copy instead: %s (the whole screen "
-               "at 1280 px, about 1,370 tokens).",
-    "missing": "E2E-018: %s is a full-size evidence image and has no resized copy in ai/ yet. Run "
-               "`DS evidence prepare --case %s` (e2e-evidence) first, then open %s/ai/<name>. Only when prepare "
-               "reports BLOCKED (no Pillow), read this file again.",
+    "framed": "E2E-018: %s is not the image to judge. Open the framed step image instead, whole: %s.",
+    "move": "E2E-018: %s is not the image to judge. Run `DS evidence prepare --case %s` (e2e-evidence; it moves an "
+            "older run's step images into output/), then open %s/output/<name>, whole.",
 }
 
 
 def evidence_case_dir(full_path):
-    """(case folder, inside ai/) of an E2E evidence image: <task>/<case>/x.png or its raw/ or ai/ copy, where
-    <task> holds checklist.json; (None, False) for any other image."""
+    """(case folder, sub folder name or "") of an E2E evidence image: <task>/<case>/x.png or one in its output/,
+    raw/ or ai/ folder, where <task> holds checklist.json; (None, "") for any other image."""
     folder = os.path.dirname(full_path)
     folder_name = os.path.basename(folder)
-    case_dir = os.path.dirname(folder) if folder_name in (EVIDENCE_REVIEW_DIR, EVIDENCE_RAW_DIR) else folder
+    sub_folders = (EVIDENCE_OUTPUT_DIR, EVIDENCE_RAW_DIR, EVIDENCE_LEGACY_REVIEW_DIR)
+    case_dir = os.path.dirname(folder) if folder_name in sub_folders else folder
     if not os.path.isfile(os.path.join(os.path.dirname(case_dir), EVIDENCE_CHECKLIST)):
-        return None, False
-    return case_dir, folder_name == EVIDENCE_REVIEW_DIR
+        return None, ""
+    return case_dir, folder_name if folder_name in sub_folders else ""
 
 
-def resized_evidence_image(case_dir, image_name):
-    """The ai/ copy of an image by its stem (a raw/ original may be WebP while its step image is PNG), or None."""
-    review_dir = os.path.join(case_dir, EVIDENCE_REVIEW_DIR)
+def framed_evidence_image(case_dir, image_name):
+    """The output/ image with this stem (a raw/ original may be WebP while its step image is PNG), or None."""
+    output_dir = os.path.join(case_dir, EVIDENCE_OUTPUT_DIR)
     stem = os.path.splitext(image_name)[0]
     try:
-        names = sorted(os.listdir(review_dir))
+        names = sorted(os.listdir(output_dir))
     except OSError:
         return None
-    return next((os.path.join(review_dir, name) for name in names if os.path.splitext(name)[0] == stem), None)
+    return next((os.path.join(output_dir, name) for name in names if os.path.splitext(name)[0] == stem), None)
 
 
-def deny_full_size_evidence_image(p, full):
-    """Deny the first Read of an evidence image outside ai/ (E2E-018); True when it was denied."""
-    case_dir, inside_review = evidence_case_dir(full)
-    if case_dir is None or inside_review:
+def deny_evidence_image_outside_output(p, full):
+    """Deny the first Read of an evidence image that is not the one to judge (E2E-018); True when it was denied.
+
+    Allowed: output/ images and a tester's screenshots in the case folder (names other than stepNN_/extra_).
+    """
+    case_dir, sub_folder = evidence_case_dir(full)
+    name = os.path.basename(full)
+    if case_dir is None or sub_folder == EVIDENCE_OUTPUT_DIR:
+        return False
+    if not sub_folder and not EVIDENCE_STEP_IMAGE_RE.match(name):
         return False
     sid = p.get("session_id") or ""
     st = load_state(sid)
     denied = st.setdefault("evidence_images_denied", [])
     if full in denied:
-        return False  # asked twice: prepare could not run here
+        return False  # asked twice: let it through
     denied.append(full)
     del denied[:-EVIDENCE_DENIED_KEPT]
     save_state(sid, st)
-    name = os.path.basename(full)
-    resized = resized_evidence_image(case_dir, name)
-    if resized:
-        deny(EVIDENCE_IMAGE_DENY["resized"] % (name, resized))
+    framed = framed_evidence_image(case_dir, name)
+    if framed and sub_folder == EVIDENCE_RAW_DIR:
+        deny(EVIDENCE_IMAGE_DENY["framed"] % (name, framed))
     else:
-        deny(EVIDENCE_IMAGE_DENY["missing"] % (name, case_dir, case_dir))
+        deny(EVIDENCE_IMAGE_DENY["move"] % (name, case_dir, case_dir))
     return True
 
 
 def cmd_read(p):
     """PreToolUse Read: one line of advice for a whole large file, a saved tool output or a file read whole again;
-    the first Read of a full-size E2E evidence image is denied (E2E-018)."""
+    the first Read of an E2E evidence image outside output/ is denied (E2E-018)."""
     ti = p.get("tool_input") or {}
     path = ti.get("file_path") or ""
     if not path:
         return
     full, size = file_size(path, p.get("cwd"))
-    if os.path.splitext(full)[1].lower() in EVIDENCE_IMAGE_EXT and deny_full_size_evidence_image(p, full):
+    if os.path.splitext(full)[1].lower() in EVIDENCE_IMAGE_EXT and deny_evidence_image_outside_output(p, full):
         return
     if ti.get("limit"):
         return

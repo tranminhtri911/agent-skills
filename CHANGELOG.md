@@ -2,6 +2,22 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.44 (2026-12-18)
+
+e2e-evidence: one framed image per step, kept whole. Before, each step had three copies: `raw/`, the framed step image (report) and a 1280 px copy in `ai/` (model).
+
+- `<case>/output/<step>.png`: the framed image at its captured size (2x), never cropped or resized; the report embeds it and the model opens it (about 1,530 tokens instead of 1,370).
+- `<case>/raw/`: the unframed original, as before.
+- No `ai/` folder and no step image in the case folder any more.
+- `DS evidence frame` saves the framed image in `output/`; `--output` in the case folder is placed in `output/`.
+- `DS evidence prepare` no longer resizes or copies: it checks the frames against `raw/` and stores `raw/` as lossless WebP.
+- `prepare --case` moves an older run's step images into `output/` and deletes their `ai/` copies; a file in `ai/` that is no copy keeps the folder.
+- A tester's screenshots stay where they were given and are judged as they are; no copy.
+- `DS evidence report` reads `output/` and the case folder (tester's screenshots, older runs), never `raw/`.
+- Skill gate: Read of `output/` and of a tester's screenshot passes; `raw/`, an older step image or an `ai/` copy is denied once with the `output/` path or the prepare command.
+- CTX-010 (dev-orchestrate, agent rules): E2E evidence images are opened whole, never cropped.
+- Other skills change their version line only.
+
 ## 1.0.43 (2026-12-18)
 
 Security fix for 1.0.42: the knowledge refresh no longer runs repository code unchecked.

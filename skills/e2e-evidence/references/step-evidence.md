@@ -11,12 +11,12 @@
 - Per step:
   - capture the unframed screen into `<case>/raw/<step image name>`; it is never drawn on;
   - draw red frames with [highlight.js](../assets/highlight.js): dashed around the area, a frame around the title, a filled, numbered frame around each value (`1  合計 = 3,300円`);
-  - capture the step image, then clear the frames.
+  - capture the framed step image into `<case>/output/<step image name>`, the whole screen, then clear the frames.
 - Every image has an area caption saying what the step checks.
 - Captions and tags use the system's language (`system_language`).
   - A developer's screenshots add the Vietnamese in brackets: `合計 = 3,300円 (Tổng tiền)`.
   - An automated run's screenshots do not.
-- A developer's screenshot → `DS evidence frame`: moves the original to `<case>/raw/<step name>`, saves the framed image under the step name.
+- A developer's screenshot → `DS evidence frame`: moves the original to `<case>/raw/<step name>`, saves the framed image in `<case>/output/<step name>`.
 - A tester's screenshots are their evidence: never moved, renamed or drawn on; the summary maps them to steps by file name.
 - Report progress while the cases run (E2E-011).
 
@@ -24,9 +24,10 @@
 
 **Verify each screenshot (E2E-005, E2E-018).** Detail: [verify-and-summarize.md](verify-and-summarize.md).
 
-- `DS evidence prepare --case <case folder>` (or `--image <step image>`) makes each missing or outdated `ai/` copy, a tester's screenshots included.
-- Open only `<case>/ai/`: the whole framed screen, never cut, at 1280 px (about 1,370 tokens). Never the step image or `raw/`.
-- Open every `ai/` image of the case in one message, groups of up to 8 (E2E-019): each call re-sends the whole context, and one image per call costs more without judging better.
+- `DS evidence prepare --case <case folder>` (or `--image <output image>`) checks the frames against `raw/`; an older run's step images move into `output/`.
+- Open `<case>/output/`: the whole framed screen at its captured size, never cropped or resized (about 1,530 tokens). Never `raw/`.
+- A tester's screenshots: open them as given, where they are.
+- Open every `output/` image of the case in one message, groups of up to 8 (E2E-019): each call re-sends the whole context, and one image per call costs more without judging better.
 - Check the frames sit on the values the step names; missing, misplaced or hiding → retake.
 - Compare with the step's expected result: exact text, every amount recomputed yourself, state and URL.
 - Rename an image that does not match its step yet.

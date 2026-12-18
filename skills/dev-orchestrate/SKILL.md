@@ -2,7 +2,7 @@
 name: dev-orchestrate
 description: "Use when a repository task needs routing, from a question about its code to a ticket, fix, test, review or commit. Start here, then apply the skills for the requested work. Triggers (vi): làm task, sửa lỗi, tính năng, test, review, commit. General programming questions can be answered directly."
 metadata:
-  version: "1.0.43"
+  version: "1.0.44"
   suite: devskills
 ---
 
@@ -54,7 +54,7 @@ Every model call re-sends the whole context, so whatever is read stays in the co
 
 - Offer `/compact` at about 700k tokens, `/clear` before an unrelated task, one of them before the user steps away (an idle cache expiry re-writes the context). On the `CONTEXT:` hint ask in a popup (`🧠 Context · <N>k tokens`): continue / "I will run `/compact`" / "I will run `/clear`"; then stop and wait.
 - Read narrowly: one symbol or under 200 lines, `--stat` before a diff, `grep -n`/`tail` on saved outputs, `python3 .knowledge/build.py --search "<terms>"` for large plans and specs, never paging. Follow `READ HINT:` lines.
-- Images cost about 1.5k tokens each: open only the one that proves a step, cropped, at most 1280 px wide; check text in the DOM. After about 40 images, continue in a fresh runner. Long E2E runs and long plans run in subagent batches (E2E-016, SPEC-011).
+- Images cost about 1.5k tokens each: open only the one that proves a step, cropped, at most 1280 px wide; check text in the DOM. E2E evidence images whole: the framed `output/` image as captured, never cropped (E2E-018). After about 40 images, continue in a fresh runner. Long E2E runs and long plans run in subagent batches (E2E-016, SPEC-011).
 
 ## Authorization (OPS-011..015)
 

@@ -75,6 +75,7 @@ SLUG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$")
 IMAGE_NAME_PATTERN = re.compile(r"^(?:step\d{2}(?:-\d{2})?[a-z]?|extra)_[a-z0-9][a-z0-9._-]*\.(?:png|jpe?g|webp)$")
 IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".webp")
 RAW_DIR = "raw"  # <case>/raw/<step image name>: the unframed original of each framed step image
+OUTPUT_DIR = "output"  # <case>/output/<step image name>: the framed image, as captured; the report and the model use it
 FRAME_KINDS = ("area", "title", "value")  # the red frames highlight.js draws, explained in the report's legend
 STEP_IMAGE_PATTERN = re.compile(r"^step\d{2}")
 PLACEHOLDER_PATTERN = re.compile(r"\bTODO\b")
@@ -861,12 +862,28 @@ def raw_original_path(folder: Path, step_image: str) -> Path | None:
     return next((path for suffix in IMAGE_SUFFIXES if (path := folder / RAW_DIR / f"{stem}{suffix}").is_file()), None)
 
 
+def _images_in(folder: Path) -> list[Path]:
+    """The image files directly in `folder` (none when it does not exist)."""
+    if not folder.is_dir():
+        return []
+    return sorted(path for path in folder.iterdir() if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES)
+
+
+def case_image_paths(folder: Path) -> dict[str, Path]:
+    """The screenshots of a case by name: the framed images of output/, then images directly in the case folder (a
+    tester's screenshots, kept where they were given, or step images of an older run). output/ wins a name clash;
+    raw/ originals are never evidence shown on their own."""
+    images = {path.name: path for path in _images_in(folder)}
+    images.update({path.name: path for path in _images_in(folder / OUTPUT_DIR)})
+    return dict(sorted(images.items()))
+
+
 def collect_case(task_dir: Path, folder: Path, case: dict[str, Any] | None, findings: list[Finding]) -> dict[str, Any]:
     """Result, steps, images and summary sections of one case folder; problems are appended to `findings`."""
     case_id = case["id"] if case else _case_id_of_unlisted_folder(folder)
     relative_folder = folder.relative_to(task_dir).as_posix()
-    images = sorted(path.name for path in folder.iterdir()
-                    if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES) if folder.is_dir() else []
+    image_paths = case_image_paths(folder)
+    images = list(image_paths)
     for name in images:
         if not IMAGE_NAME_PATTERN.match(name):
             findings.append(Finding("EVIDENCE-IMAGE-NAME", "low",
@@ -877,7 +894,9 @@ def collect_case(task_dir: Path, folder: Path, case: dict[str, Any] | None, find
                                     f"{name}: no unframed original {RAW_DIR}/{name}; capture the screen into {RAW_DIR}/ "
                                     "before drawing the frames, or frame a given screenshot with `evidence frame`",
                                     path=f"{relative_folder}/{name}"))
-    entry: dict[str, Any] = {"id": case_id, "folder": relative_folder, "images": images, "result": RESULT_NOT_RUN,
+    entry: dict[str, Any] = {"id": case_id, "folder": relative_folder, "images": images,
+                             "image_paths": {name: path.relative_to(task_dir).as_posix() for name, path in image_paths.items()},
+                             "result": RESULT_NOT_RUN,
                              "summary_file": None, "fields": {}, "case": case, "steps": {}, "sections": [],
                              "conclusion": "", "reason": ""}
     summary_path = folder / f"summary_{case_id}.md"
@@ -994,7 +1013,7 @@ def collect_task(task_dir: Path) -> tuple[dict[str, Any] | None, list[dict[str, 
         if name in used:
             continue
         summaries = sorted(path.name for path in folder.glob("summary*.md"))
-        image_count = sum(1 for path in folder.iterdir() if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES)
+        image_count = len(case_image_paths(folder))
         unlisted.append({"folder": name, "summary": summaries[0] if summaries else None, "images": image_count})
     return checklist, entries, unlisted, findings
 
@@ -1529,7 +1548,7 @@ def embed_task_images(task_dir: Path, entries: list[dict[str, Any]], max_width: 
     sizes = {"count": 0, "original": 0, "embedded": 0, "resized": 0}
     for entry in entries:
         for name in entry["images"]:
-            embedded = embed_image(task_dir / entry["folder"] / name, max_width=max_width)
+            embedded = embed_image(task_dir / entry["image_paths"][name], max_width=max_width)
             images[image_key(entry["folder"], name)] = embedded.data_uri
             sizes["count"] += 1
             sizes["original"] += embedded.original_bytes

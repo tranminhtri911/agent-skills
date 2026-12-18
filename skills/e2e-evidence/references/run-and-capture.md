@@ -57,7 +57,7 @@ Do not install packages or browsers without the user's approval.
 
 Before every step screenshot draw red frames so the image says what it proves; clear them before the next action.
 
-- [ ] **Raw original first**: capture the unframed screen into `<case>/raw/<the step image's name>` (`raw/step02_memo-lines.png`), then frame and capture the step image.
+- [ ] **Raw original first**: capture the unframed screen into `<case>/raw/<the step image's name>` (`raw/step02_memo-lines.png`), then frame and capture the step image into `<case>/output/` (`output/step02_memo-lines.png`), the whole screen, never cropped.
   - The raw copy proves a frame hides nothing and is the base for framing again.
   - Retake a step → retake both.
   - `DS evidence report` flags a step image without its raw copy (`EVIDENCE-RAW-MISSING`).
@@ -142,7 +142,7 @@ const { chromium } = require('playwright'); // an installed copy; do not add it 
     }
   });
   const shot = async (name) => {
-    await page.screenshot({ path: `${caseDir}/${name}.png`, fullPage: false });
+    await page.screenshot({ path: `${caseDir}/output/${name}.png`, fullPage: false }); // whole viewport, never clipped
     log('SHOT', `${name}.png`);
   };
   // ... log in with the test account the user gave (the response listener masks the password as ***)

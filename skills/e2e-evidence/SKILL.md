@@ -2,7 +2,7 @@
 name: e2e-evidence
 description: "Use when executing or reporting checklist-based E2E or manual tests with per-step evidence and OK/NG results. Triggers (vi): chạy E2E, tạo checklist test, test theo checklist, chụp từng bước, báo cáo OK/NG."
 metadata:
-  version: "1.0.43"
+  version: "1.0.44"
   suite: devskills
 ---
 
@@ -30,9 +30,8 @@ Load each with the Skill tool before that part; dev-orchestrate routes the task.
     output.log                   the whole run, one block per case (E2E-017)
     progress.md                  live status for the user (E2E-011)
     <case-id>_<slug>/            e.g. no63_5-TC01_main-case-allday-qty5
-      step01_<what-is-shown>.png framed, 2x; shown in the report
+      output/step01_<...>.png    framed, whole screen as captured (2x); the report and the model use it (E2E-018)
       raw/step01_<...>.webp      unframed original, lossless, never drawn on
-      ai/step01_<...>.png        1280 px copy; the only image the model opens (E2E-018)
       summary_<case-id>.md       OK | NG | PARTIAL | BLOCKED | NOT_RUN + step table
     report.html                  the one report (DS evidence report)
 ```
@@ -53,7 +52,7 @@ Load each with the Skill tool before that part; dev-orchestrate routes the task.
    - A local container can still be the shared server: check what its database and domain serve.
    - Logins come from the user or test fixtures, never from `.env` or credential files. [run-and-capture.md](references/run-and-capture.md).
 4. **Run and capture (E2E-004, E2E-017).** Run the suite or drive the steps; log every action in `output.log` as it happens; keep the raw image and frame each expected value with [the highlight asset](assets/highlight.js). [Capture](references/step-evidence.md#capture).
-5. **Verify (E2E-005, E2E-018, E2E-019).** Open only the `ai/` copies (missing → `DS evidence prepare`), all of a case in one message, and compare each with every expected value. [Verify](references/step-evidence.md#verify).
+5. **Verify (E2E-005, E2E-018, E2E-019).** `DS evidence prepare --case <case folder>`, then open the `output/` images whole, all of a case in one message, and compare each with every expected value. [Verify](references/step-evidence.md#verify).
 6. **Summary (E2E-006).** Write `summary_<case-id>.md`. [Fields and table](references/step-evidence.md#summarize).
 7. **Report (E2E-007).** `DS evidence report --task <task>`. [Contents and gate](references/step-evidence.md#report).
 8. **Tell the user**:
@@ -77,7 +76,7 @@ Load each with the Skill tool before that part; dev-orchestrate routes the task.
 
 ## Batches of cases in separate sessions (E2E-016)
 
-Each judged screenshot stays in the runner's context (about 1,370 tokens), so split a long run before it starts:
+Each judged screenshot stays in the runner's context (about 1,530 tokens), so split a long run before it starts:
 
 | Checklist | Runs in |
 | --- | --- |
@@ -97,7 +96,7 @@ Each judged screenshot stays in the runner's context (about 1,370 tokens), so sp
 - **Ask first (DLG-006)**: before batch 1, one dialog compares the batches with one runner (agents, model, estimated tokens, peak context, risk).
 - **Announce each batch**: `▶ Session E2E <task> batch 2/3 · TC06–TC10 · model sonnet · effort default` before, the same line with `✔` and `OK n · NG n` after; the tracker the same way.
 - **After the last batch** the main thread:
-  - opens the `ai/` image of every NG and PARTIAL step itself (DLG-005);
+  - opens the `output/` image of every NG and PARTIAL step itself (DLG-005);
   - runs `DS evidence report` once over all case folders;
   - lists each session with its model for the user.
 
@@ -152,16 +151,18 @@ Each judged screenshot stays in the runner's context (about 1,370 tokens), so sp
 - **A stop closes the open blocks**: `[<case-id>] stopped 2026-12-04T01:50:02Z · 3m10s · <what is needed>`.
 - An NG reproduction (E2E-008) cites the log's lines.
 
-## Resized images for the model (E2E-018)
+## One framed image per step (E2E-018)
 
-Tokens follow pixels, not file size: a 2880 px image costs more and the model scales it in a way nobody controls.
+The framed image is the evidence: the report shows it and the model judges it, so it stays whole.
 
-- **Three copies per step**:
-  - `raw/`: unframed original, lossless, never sent to the model;
-  - step image: framed, 2x, for the report;
-  - `ai/`: whole screen at **1280 px**, readable, about **1,370 tokens**; the one the model opens.
-- **No `ai/` copy, or older than the image** → `DS evidence prepare --case <case folder>` (or `--image <file>`) first. A tester's screenshots are only resized.
-- **Hook**: with the skill gate, the first Read of an evidence image outside `ai/` is denied with the `ai/` path or the prepare command; a second Read passes only without Pillow (prepare BLOCKED).
+- **Two copies per step**:
+  - `output/`: framed, the whole screen at its captured size (2x, 2880 px), never cropped or resized; the report and the model use it (about **1,530 tokens**);
+  - `raw/`: unframed original, lossless, never drawn on, never sent to the model.
+- **After capturing a case** → `DS evidence prepare --case <case folder>` (or `--image <output image>`):
+  - checks each `output/` image has frames and matches its `raw/` size; stores `raw/` as lossless WebP;
+  - moves an older run's step images from the case folder into `output/` and removes its `ai/` copies.
+- **A tester's screenshots** stay where they were given and are judged as they are; no copy.
+- **Hook**: with the skill gate, the first Read of a `raw/` original, an older step image or an `ai/` copy is denied with the `output/` path or the prepare command; a second Read passes.
 
 ## Labels, writing and pages (E2E-012…E2E-015)
 
@@ -188,7 +189,7 @@ Tokens follow pixels, not file size: a 2880 px image costs more and the model sc
 
 **Tools before tokens (E2E-015).** `DS` does the mechanical work:
 - render the checklist and report; frame a developer's screenshots (`evidence frame`);
-- make the `ai/` and `raw/` copies (`evidence prepare`); embed images; count and track progress.
+- check frames and compact `raw/` (`evidence prepare`); embed images; count and track progress.
 - Capture with `page.screenshot({ path })`.
 - Never open images to re-encode them, hand-write HTML or read a report back to count it: tokens go only to judging and summaries.
 
@@ -197,9 +198,9 @@ Tokens follow pixels, not file size: a 2880 px image costs more and the model sc
 Each call re-sends the runner's whole context, so the number of calls drives the cost more than the images (measured: about 3 images and 45k re-sent tokens per call).
 
 - **Capture every step of a case in one script run**, then `DS evidence prepare --case <case folder>`.
-- **Open every `ai/` image of the case in one message**, with parallel Read calls; more than 8 → groups of up to 8.
-- **Judge each image as E2E-005 says**: same images, same 1280 px, every value compared; nothing is skipped to save tokens.
-- **Retake only what fails the frame check**, then open only that step's new `ai/` copy.
+- **Open every `output/` image of the case in one message**, whole, with parallel Read calls; more than 8 → groups of up to 8.
+- **Judge each image as E2E-005 says**: the whole framed screen, every value compared; nothing is cropped or skipped to save tokens.
+- **Retake only what fails the frame check**, then open only that step's new `output/` image.
 - **Record the case in one go**: judge lines, progress lines, summary and the block's end line.
 
 ## Rules (E2E-001…E2E-019)
@@ -207,8 +208,8 @@ Each call re-sends the runner's whole context, so the number of calls drives the
 - E2E-001 one gitignored evidence root, one folder per task, one `<case-id>_<slug>` folder per case; nothing from it is committed or uploaded.
 - E2E-002 the checklist exists before the run: task-prefixed ids, concrete data, exact expected results in vi/en/ja, derived from evidence (diff, specs, tests), assumptions marked.
 - E2E-003 no clicks on a non-local or unknown target without approval for those cases and their data effects; never production; no real payments, recipients or calendars without explicit approval.
-- E2E-004 a screenshot per step with an expected result, named by step, its unframed original in `<case>/raw/`; red frames and a caption in the system's language mark what it proves (Vietnamese in brackets only on a developer's screenshots, framed with `DS evidence frame`); a tester's screenshots are never moved, renamed or drawn on.
-- E2E-005 judge from the screenshot, not from the action succeeding; recompute numbers yourself; open the `ai/` copies, never the step image or `raw/`.
+- E2E-004 a screenshot per step with an expected result, named by step, framed in `<case>/output/`, its unframed original in `<case>/raw/`; red frames and a caption in the system's language mark what it proves (Vietnamese in brackets only on a developer's screenshots, framed with `DS evidence frame`); a tester's screenshots are never moved, renamed or drawn on.
+- E2E-005 judge from the screenshot, not from the action succeeding; recompute numbers yourself; open the `output/` images whole, never `raw/`.
 - E2E-006 results are OK, NG, PARTIAL, BLOCKED or NOT_RUN only; never OK with a missing screenshot.
 - E2E-007 the report comes from `DS evidence report`, never by hand, and reruns after any case folder changes.
 - E2E-008 a failed case gets a reproduction (steps, data, expected vs observed) before any fix. In a test-only run the fix is a separate task with its own checklist run. In the task that implements the change, fix a confirmed in-scope regression as verify-ui FE-010 says, rerun the case as a new run and keep the NG observation in its summary's Notes.
@@ -221,7 +222,7 @@ Each call re-sends the runner's whole context, so the number of calls drives the
 - E2E-015 rendering, image resizing and embedding, counting and progress run in `DS`, not in the model.
 - E2E-016 more than 8 cases or 40 step screenshots → batches of 5–8 cases, one fresh runner each, one after another unless isolated; each launch is announced with its model, never above the session's own model; the main thread reviews NG/PARTIAL steps and runs the report once.
 - E2E-017 one `<task>/output.log` is the run's only log: one block per case run with its steps, every operation and the judge part; every block has timed start and end lines; secrets are masked; blocks never interleave; a rerun appends a new block.
-- E2E-018 the model opens only the 1280 px copy in `<case>/ai/`, never the step image or `raw/`; missing or outdated → `DS evidence prepare` first.
-- E2E-019 a case is captured in one script run and judged in one pass: all its `ai/` images in one message (groups of up to 8), each judged as E2E-005 says, then its log, progress and summary written together; batches use the `e2e-runner` agent when installed.
+- E2E-018 one framed image per step in `<case>/output/`, the whole screen at its captured size, never cropped or resized: the report embeds it and the model opens it, never `raw/`; `DS evidence prepare` checks it after each case.
+- E2E-019 a case is captured in one script run and judged in one pass: all its `output/` images in one message (groups of up to 8), each judged as E2E-005 says, then its log, progress and summary written together; batches use the `e2e-runner` agent when installed.
 
 The real run this skill was learned from: [worked-example.md](references/worked-example.md). Diagnosing findings: [common-mistakes.md](references/common-mistakes.md).

@@ -4,11 +4,11 @@
 
 For every step of the case, in order:
 
-0. `DS evidence prepare --image <case>/stepNN_….png` (or `--case <case folder>`), then open only what it prints:
-   - `ai/stepNN_….png`: the whole framed screen, never cut, at 1280 px (about 1,370 tokens, 13 px text readable);
-   - never the full step image or `raw/`: the model would scale them itself, at more tokens;
-   - it also flags a step image without frames (`EVIDENCE-PREPARE-NO-FRAMES`) and stores `raw/` as lossless WebP;
-   - without Pillow it reports BLOCKED: open the step image itself.
+0. `DS evidence prepare --case <case folder>` (or `--image <case>/output/stepNN_….png`), then open what it prints:
+   - `output/stepNN_….png`: the whole framed screen at its captured size, never cropped or resized (about 1,530 tokens);
+   - never `raw/`: it has no frames and is only the base for framing again;
+   - it flags a step image without frames (`EVIDENCE-PREPARE-NO-FRAMES`) and stores `raw/` as lossless WebP;
+   - without Pillow it reports BLOCKED: the frames are not checked, open `output/` as it is.
 1. Read what the image shows: URL, screen title, the fields and values under test, messages.
    - Each value the step names has a red frame with a numbered tag; missing, misplaced or covering → retake, not pass.
    - The frame shows where to look: read the value itself, never the tag.

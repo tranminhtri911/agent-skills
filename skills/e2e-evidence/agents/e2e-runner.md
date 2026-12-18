@@ -1,6 +1,6 @@
 ---
 name: e2e-runner
-description: "Runs one batch of checklist E2E cases for the e2e-evidence skill (E2E-016): captures every step, judges the resized ai/ screenshots one case at a time and writes each case summary. Use only when the main thread launches an E2E batch with a brief naming the task, cases, target and login."
+description: "Runs one batch of checklist E2E cases for the e2e-evidence skill (E2E-016): captures every step, judges the whole framed output/ screenshots one case at a time and writes each case summary. Use only when the main thread launches an E2E batch with a brief naming the task, cases, target and login."
 tools: Read, Write, Edit, Bash, Glob, Grep, Skill
 ---
 
@@ -37,16 +37,16 @@ Every call re-sends your whole context: judge each case in as few calls as possi
 1. **Open the case block** in `<task>/output.log`: `[<case-id>] start <ISO UTC> · run N · <kind>`, then the title (system language and Vietnamese), `Screens`, `Folder`.
 2. **Capture every step in one script run** (E2E-004):
    - viewport 1440×900, `deviceScaleFactor: 2`, the same for the whole task;
-   - per step: the unframed screen into `<case>/raw/<step image name>`, then red frames with `${CLAUDE_SKILL_DIR}/assets/highlight.js` (area with a caption in the system's language, title, each expected value), then the step image;
+   - per step: the unframed screen into `<case>/raw/<step image name>`, then red frames with `${CLAUDE_SKILL_DIR}/assets/highlight.js` (area with a caption in the system's language, title, each expected value), then the step image into `<case>/output/<step image name>`, the whole screen, never cropped;
    - names `stepNN[a-z]_<what-is-shown>.png`; preconditions `step00a_…`; extra proof `extra_…`;
    - capture after the screen settled; note the ids of records the run creates;
    - the script appends to `output.log`: `Step NN start <time>`, `Action`, `Expected`, each operation (`GOTO`, `CLICK`, `FILL`, `GET`/`POST` with status and payload, `SHOT`, `CREATED` …), `Step NN end <time> · <duration>`; secrets as `***`;
    - detail: `references/run-and-capture.md` sections 3–5.
 3. **Prepare**: `DS evidence prepare --case <case folder>`.
 4. **Judge the whole case in one message** (E2E-005, E2E-018):
-   - open every `ai/` image of the case with parallel Read calls; more than 8 → groups of up to 8;
-   - never open the step image or `raw/`;
-   - frames must sit on the values the step names; missing, misplaced or hiding → retake that step, prepare, open only its new `ai/` copy;
+   - open every `output/` image of the case whole, with parallel Read calls; more than 8 → groups of up to 8;
+   - never crop an image, never open `raw/`;
+   - frames must sit on the values the step names; missing, misplaced or hiding → retake that step, prepare, open only its new `output/` image;
    - compare with the expected result: exact text, every amount recomputed by you, state and URL;
    - a screen that differs from the expected result is NG, even when the app raised no error;
    - no screenshot means no evidence, never a pass.
@@ -92,6 +92,6 @@ Then the next case.
 
 At most 20 lines:
 - per case: `<case-id> · <RESULT> · <reason>`;
-- per NG: step, expected, observed, `ai/` image path;
+- per NG: step, expected, observed, `output/` image path;
 - cases not run and why;
 - records created or changed on any shared environment.

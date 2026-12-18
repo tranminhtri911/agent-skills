@@ -21,7 +21,7 @@
 | A 40-minute background run; the user hears nothing until it ends | Runner appends to `progress.md`; the user watches it, the chat gets NG and stops (E2E-011) |
 | The runner cannot deliver updates directly | One Haiku tracker at low effort relays `DS evidence progress`, only where background messages work |
 | 25 cases in one runner until its context is full of screenshots | Batches of 5–8 cases, one runner each, one after another (E2E-016) |
-| 3 screenshots per call, 12 calls for 34 images, the whole context re-sent each time | Capture a case in one script run, open all its `ai/` images in one message (E2E-019) |
+| 3 screenshots per call, 12 calls for 34 images, the whole context re-sent each time | Capture a case in one script run, open all its `output/` images in one message (E2E-019) |
 | A general-purpose runner carrying every MCP tool and the whole skill | `subagent_type: e2e-runner` when installed (E2E-016) |
 | Two batches at once against the same app and database | One after another; parallel only with an isolated stack per batch (E2E-016) |
 | Nobody can tell which model or effort judged a batch | `▶ Session E2E … · model … · effort …` before each launch (E2E-016) |

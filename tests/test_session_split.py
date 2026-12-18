@@ -165,7 +165,7 @@ class E2EOnePassJudgingTest(unittest.TestCase):
         rule = rule_line("e2e-evidence", "E2E-019")
         self.assertIn("one message", rule)
         self.assertIn("each judged as E2E-005 says", rule)
-        self.assertIn("nothing is skipped", section("e2e-evidence", "(E2E-019)"))
+        self.assertIn("nothing is cropped or skipped", section("e2e-evidence", "(E2E-019)"))
         verify = read(SKILLS / "e2e-evidence" / "references" / "step-evidence.md")
         self.assertIn("in one message", verify)
 
@@ -181,7 +181,7 @@ class E2EOnePassJudgingTest(unittest.TestCase):
         tools = next(line for line in text.splitlines() if line.startswith("tools:"))
         self.assertNotIn("mcp__", tools, "no MCP tools: their listing is re-sent every call")
         self.assertIn("Skill", tools, "the project's suite runs through test-safely")
-        for needed in ("never open the step image or `raw/`", "every amount recomputed by you",
+        for needed in ("never crop an image, never open `raw/`", "every amount recomputed by you",
                        "no screenshot means no evidence, never a pass", "NG, even when the app raised no error",
                        "approval quoted in the brief", "never read `.env`", "do not run `DS evidence report`",
                        "`[<case-id>] stopped <ISO UTC> · <duration> ·", "secrets as `***`"):
@@ -213,11 +213,14 @@ class E2EOutputLogTest(unittest.TestCase):
             self.assertIn(helper, capture)
         self.assertIn("in the E2E-017 shape", capture)
 
-    def test_the_model_opens_only_the_resized_copy(self):
+    def test_the_model_and_the_report_use_the_whole_framed_image_in_output(self):
         rule = rule_line("e2e-evidence", "E2E-018")
-        self.assertIn("`<case>/ai/`", rule)
-        self.assertIn("never the step image or `raw/`", rule)
+        self.assertIn("`<case>/output/`", rule)
+        self.assertIn("never cropped or resized", rule)
+        self.assertIn("never `raw/`", rule)
         self.assertIn("DS evidence prepare", rule)
+        self.assertNotIn("1280", read(SKILLS / "e2e-evidence" / "SKILL.md"), "no resized copy any more")
+        self.assertIn("evidence images whole", read(SKILLS / "dev-orchestrate" / "SKILL.md"))
         self.assertIn("Rules (E2E-001…E2E-019)", read(SKILLS / "e2e-evidence" / "SKILL.md"))
 
     def test_eval_scenario_covers_the_output_log(self):

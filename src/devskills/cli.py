@@ -429,7 +429,8 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
         "frame", help="draw a step's red frames on a screenshot a developer took; the original goes to <case>/raw/")
     _add_common(evidence_frame)
     evidence_frame.add_argument("--image", required=True, help="the screenshot as given (PNG, JPEG or WebP)")
-    evidence_frame.add_argument("--output", required=True, help="framed step image, stepNN[a-z]_<what-is-shown>.png")
+    evidence_frame.add_argument("--output", required=True, help="framed step image, stepNN[a-z]_<what-is-shown>.png; "
+                                                              "always saved in <case>/output/")
     evidence_frame.add_argument("--targets", required=True, metavar="FILE",
                                 help="JSON list of {kind: area|title|value, rect: [x, y, w, h] in image pixels, label}")
     evidence_frame.add_argument("--system-language", choices=["vi", "en", "ja"],
@@ -437,14 +438,13 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
     evidence_frame.add_argument("--highlight-js", metavar="FILE", help="highlight.js to use (default: the skill's asset)")
     evidence_frame.set_defaults(handler="devskills.evidence_frame:cmd_frame")
     evidence_prepare = evidence_actions.add_parser(
-        "prepare", help="the images the model opens to judge a step: the whole screen at 1280 px in <case>/ai/; "
-                        "checks a step image's frames against raw/ and stores raw/ as lossless WebP (needs Pillow)")
+        "prepare", help="checks the framed step images in <case>/output/ (the images the report and the model use, "
+                        "whole, as captured) against raw/ and stores raw/ as lossless WebP (needs Pillow)")
     _add_common(evidence_prepare)
     prepare_target = evidence_prepare.add_mutually_exclusive_group(required=True)
-    prepare_target.add_argument("--image", help="one image in a case folder: a framed step image "
-                                                "<case>/stepNN_<...>.png or a tester's screenshot")
-    prepare_target.add_argument("--case", metavar="DIR", help="every image of a case folder whose ai/ copy is "
-                                                              "missing or older than the image (E2E-018)")
+    prepare_target.add_argument("--image", help="one framed step image, <case>/output/stepNN_<...>.png")
+    prepare_target.add_argument("--case", metavar="DIR", help="every step image of a case folder; an older run's step "
+                                                              "images move into output/ and its ai/ copies go (E2E-018)")
     evidence_prepare.set_defaults(handler="devskills.evidence_prepare:cmd_prepare")
     evidence_progress = evidence_actions.add_parser(
         "progress", help="how far a run is: cases done per result, the case in progress, the last progress.md lines")

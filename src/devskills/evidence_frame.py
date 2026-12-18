@@ -25,7 +25,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from devskills.evidence import CHECKLIST_JSON, FRAME_KINDS, IMAGE_NAME_PATTERN, IMAGE_SUFFIXES, LANGUAGES, RAW_DIR
+from devskills.evidence import CHECKLIST_JSON, FRAME_KINDS, IMAGE_NAME_PATTERN, IMAGE_SUFFIXES, LANGUAGES, OUTPUT_DIR, RAW_DIR
 from devskills.fsutil import resolve_repo_root
 from devskills.models import (
     EXEC_COMPLETED,
@@ -135,16 +135,23 @@ def load_targets(path: Path, width: int, height: int) -> list[dict[str, Any]]:
     return targets
 
 
+def framed_image_path(output: Path) -> Path:
+    """Where the framed step image goes: `<case>/output/<step name>`, also when --output names the case folder."""
+    if output.parent.name == OUTPUT_DIR:
+        return output
+    return output.parent / OUTPUT_DIR / output.name
+
+
 def keep_original(image: Path, step_image: Path) -> Path:
-    """Move the given screenshot to `<case>/raw/<step name>`: the unframed original beside the framed step image.
+    """Move the given screenshot to `<case>/raw/<step name>`: the unframed original of `<case>/output/<step name>`.
 
     The raw copy has the step image's name (and the screenshot's own suffix), so the report can tell which
-    original belongs to which step; the report ignores sub folders. A retake replaces the earlier original;
+    original belongs to which step; the report never shows raw/. A retake replaces the earlier original;
     an image already in raw/ (framing again) is used as it is.
     """
     if image.parent.name == RAW_DIR:
         return image
-    raw = step_image.parent / RAW_DIR / f"{step_image.stem}{image.suffix.lower()}"
+    raw = step_image.parent.parent / RAW_DIR / f"{step_image.stem}{image.suffix.lower()}"
     raw.parent.mkdir(exist_ok=True)
     shutil.move(str(image), raw)
     return raw
@@ -186,10 +193,10 @@ def image_size(path: Path) -> tuple[int, int]:
 
 
 def cmd_frame(args: argparse.Namespace) -> int:
-    """Frame one given screenshot as the step image `--output`; the original goes to raw/."""
+    """Frame one given screenshot as the step image `<case>/output/<--output name>`; the original goes to raw/."""
     repo_root = resolve_repo_root(getattr(args, "repo", None))
     image = Path(args.image).resolve()
-    output = Path(args.output).resolve()
+    output = framed_image_path(Path(args.output).resolve())
     if not image.is_file() or image.suffix.lower() not in IMAGE_SUFFIXES:
         raise UsageError(f"--image {image}: a PNG, JPEG or WebP file")
     if not IMAGE_NAME_PATTERN.match(output.name) or output.suffix.lower() != ".png":
@@ -222,6 +229,7 @@ def cmd_frame(args: argparse.Namespace) -> int:
         findings.append(Finding("EVIDENCE-FRAME-NO-CAPTION", "low", f"{output.name}: no area caption; add an area "
                                 "target with a label saying what the step checks, in the system's language",
                                 path=output.name))
+    output.parent.mkdir(exist_ok=True)
     source = keep_original(image, output)
     try:
         drawn = draw_frames(source, output, targets, highlight_js, width, height)

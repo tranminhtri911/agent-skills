@@ -879,13 +879,14 @@ class HookEndToEndTest(unittest.TestCase):
         self.launch("d1", agent_id="sub1")
         self.assertIsNone(self.launch("d2", agent_id="sub1"))
 
-    def test_full_size_evidence_images_are_denied_once_and_point_to_the_resized_copy(self):
+    def test_evidence_images_are_read_from_output_and_raw_or_older_copies_are_denied_once(self):
         project = make_temp_dir(self)
         write(project, "evidence/no63_5/checklist.json", "{}")
         case = "evidence/no63_5/no63_5-TC01_main"
-        step = write(project, f"{case}/step01_list.png", "png")
+        framed = write(project, f"{case}/output/step01_list.png", "png")
         raw = write(project, f"{case}/raw/step01_list.webp", "webp")
-        resized = write(project, f"{case}/ai/step01_list.png", "png")
+        old_step = write(project, f"{case}/step02_total.png", "png")
+        old_resized = write(project, f"{case}/ai/step02_total.png", "png")
         tester = write(project, f"{case}/IMG_0012.jpg", "jpg")
         elsewhere = write(project, "docs/screen.png", "png")
 
@@ -893,14 +894,16 @@ class HookEndToEndTest(unittest.TestCase):
             output = self.hook("read", cwd=str(project), tool_name="Read", tool_input={"file_path": str(path)})
             return output.get("hookSpecificOutput", {}) if output else {}
 
-        denied = read(step)
+        self.assertEqual(read(framed), {}, "output/ holds the framed image the model judges, whole")
+        self.assertEqual(read(tester), {}, "a tester's screenshot is judged as given")
+        denied = read(raw)
         self.assertEqual(denied.get("permissionDecision"), "deny")
-        self.assertIn(str(resized), denied["permissionDecisionReason"])
-        self.assertEqual(read(raw).get("permissionDecision"), "deny")
-        missing = read(tester)["permissionDecisionReason"]
-        self.assertIn("evidence prepare --case", missing)
-        self.assertEqual(read(step), {}, "a second Read of the same file passes (no Pillow)")
-        self.assertEqual(read(resized), {})
+        self.assertIn(str(framed), denied["permissionDecisionReason"])
+        for older in (old_step, old_resized):
+            reason = read(older)["permissionDecisionReason"]
+            self.assertIn("evidence prepare --case", reason)
+            self.assertIn("output/", reason)
+        self.assertEqual(read(raw), {}, "a second Read of the same file passes")
         self.assertEqual(read(elsewhere), {}, "images outside an evidence task are not touched")
 
 
