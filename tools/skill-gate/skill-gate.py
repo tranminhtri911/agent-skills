@@ -86,6 +86,14 @@ STOP_REQUIRED = BUSINESS_AREAS | {"dev-orchestrate", "design-infrastructure", "t
 # re-sent the whole context (about 250k tokens) once more. A turn without a code edit, test, DB or commit
 # command, or delegated work, is not asked for them at Stop.
 CHANGE_ONLY = set(BASE_EDIT[2:]) | {"review-code", "test-safely", SP_TDD, SP_VERIFY}
+# Suggested when a request starts, never a reason to block Stop. Measured 2026-11-02 to 2026-12-22: 442 Stop blocks,
+# 52 led to a skill load; replayed on the prompts since 2026-12-02, these two generic process skills lead the blocks
+# that remained. test-safely and review-code, which hold the rules for changed code, stay required.
+STOP_SUGGESTED = {SP_TDD, SP_VERIFY}
+# Every dialog the gate asks for offers this answer: the user ends the request there, with no further work.
+STOP_OPTION = "Không làm gì nữa"
+STOP_OPTION_RULE = ("Last option: \"%s\" (in the user's language); if picked, do nothing more and end the turn"
+                    % STOP_OPTION)
 
 
 def superpowers_enabled():
@@ -1229,7 +1237,7 @@ MULTI_AGENT_DENY = (
     "DLG-006: this launch (%s) runs more than one subagent for this request, and the user has not picked the plan. Ask "
     "first with AskUserQuestion, title `🤖 Subagent · <what>`: one option per plan (the split you planned, and one "
     "agent or the main thread), each with agents, model, estimated input tokens, peak context and the main risk; "
-    "the cheaper plan first as (Recommended). Then launch the plan the user picked.")
+    "the cheaper plan first as (Recommended). " + STOP_OPTION_RULE + ". Then launch the plan the user picked.")
 
 
 def record_text(record):
@@ -1541,10 +1549,12 @@ def compact_hint(tp, st):
     return ("\nCONTEXT: about %dk tokens are re-sent on every call. Before other work, ask the user with the "
             "interactive question tool. Question: one line, `🧠 Context · %dk tokens: what next?`; put the reason as a "
             "`-` list in the option previews, never in the question line. Options in this order: continue; "
-            "\"I will run `/compact`\" to keep working on this task; \"I will run `/clear`\" before a new one. Say "
+            "\"I will run `/compact`\" to keep working on this task; \"I will run `/clear`\" before a new one. "
+            "%s. Say "
             "that one of them helps before stepping away (an idle cache expiry writes the whole context again). "
             "You cannot run either command: on compact or clear, stop and wait for the user. No such tool: "
-            "one line at the start of your reply instead (CTX-010)." % (tokens // 1000, tokens // 1000))
+            "one line at the start of your reply instead (CTX-010)."
+            % (tokens // 1000, tokens // 1000, STOP_OPTION_RULE))
 
 
 def last_assistant_text(tp):
@@ -1707,9 +1717,10 @@ def cmd_stop(p):
         problems.append(
             "your reply asks the user to choose in prose (\"%s\"). Ask it with the AskUserQuestion tool (OPS-016): "
             "a one-line question, 2-4 options; approvals and deletes put \"no\" first with no recommendation, "
-            "how-to choices put your pick first as (Recommended). A question without options may stay a bullet"
-            % choice)
-    unrouted = [s for s in st.get("request_required", []) if norm(s) not in loaded and s not in skipped]
+            "how-to choices put your pick first as (Recommended). %s. A question without options may stay a bullet"
+            % (choice, STOP_OPTION_RULE))
+    unrouted = [s for s in st.get("request_required", [])
+                if norm(s) not in loaded and s not in skipped and s not in STOP_SUGGESTED]
     if any(s in CHANGE_ONLY for s in unrouted) and not turn_changed_code(tp):
         unrouted = [s for s in unrouted if s not in CHANGE_ONLY]
     if unrouted:
@@ -1957,12 +1968,13 @@ def handoff_note(facts, sid):
 
 
 # CLOSE-001: task artifacts (evidence runs, logs, E2E screenshots) grow with long tasks and E2E runs.
-# At session start the hook measures them and asks Claude to offer `DS closeout` when EITHER the folders pass
-# the size threshold OR some run, check log or E2E task folder has not changed for the given number of days.
+# At session start the hook measures them and asks Claude to offer `DS closeout` when the folders pass the size
+# threshold. The age trigger (a run, check log or E2E task folder unchanged for N days) is off unless its variable
+# is set: 22 of 43 closeout dialogs ended with nothing deleted, so the user kept only the size limit (2026-12-22).
 CLOSEOUT_AT_ENV = "DEVSKILLS_CLOSEOUT_AT_MB"
 DEFAULT_CLOSEOUT_AT_MB = 500
 CLOSEOUT_AFTER_DAYS_ENV = "DEVSKILLS_CLOSEOUT_AFTER_DAYS"
-DEFAULT_CLOSEOUT_AFTER_DAYS = 7
+DEFAULT_CLOSEOUT_AFTER_DAYS = 0
 STATE_ARTIFACT_DIR = ".devskills"
 EVIDENCE_ARTIFACT_DIRS = ("evidence", "deploy/evidence", "docs/evidence", "tests/evidence", "e2e/evidence")
 # Same unit names as `ds.py closeout`: generated run ids and `<check>-<stamp>` logs; hand-named runs never age out.

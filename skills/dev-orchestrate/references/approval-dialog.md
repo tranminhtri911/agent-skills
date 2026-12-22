@@ -36,7 +36,7 @@ The same dialog rules (short title, details, "no" first, silence is no) apply to
 | Work beyond the request (CTX-007, AGENT-012) | ➕ Mở rộng phạm vi · <area> | `Chỉ làm đúng yêu cầu` / `Làm thêm: <exact extra work>` | files and behavior it adds, why it is needed, risk of leaving it |
 | Data repair script for damage a bug left (local DB) | 🛠️ Sửa dữ liệu · local | `Chỉ chạy dry-run` / `Chạy thật trên DB local` | the script, the rows it changes (dry-run count), backup or undo |
 | Closeout of task artifacts (CLOSE-001) | 🧹 Dọn dẹp · local | `Keep everything` / one option per category | checklist of every path and size, why each category is safe |
-| Context budget (CTX-010) | 🧠 Context · <N>k tokens | continue / `I will run /compact` / `I will run /clear` | why: every call re-sends the context |
+| Context budget (CTX-010) | 🧠 Context · <N>k tokens | continue / `I will run /compact` / `I will run /clear` / `Không làm gì nữa` | why: every call re-sends the context |
 
 - A repair script on a non-local database stays OPS-012 + OPS-013 (`🗄️ Sửa dữ liệu · STG`).
 - No answer: continue only the work already in scope; never start the extra work or the real run.
@@ -49,6 +49,9 @@ A question the user answers by picking goes in the question tool, never only in 
 - **Choice:** 2–4 concrete answers, e.g. "fill the 2 cells from the Portal or leave them blank?", "Japanese time or device time?".
 - **Yes/no on an action:** delete, overwrite, commit, push, run a command, keep or drop a file.
 - One dialog per reply, at most 4 questions; the question line stays one line, details go in option previews.
+- **Last option: `Không làm gì nữa`** (in the user's language), so at most 3 real answers. If picked: no more work, no follow-up question, end the turn with one line on the current state.
+  - It differs from "no", which refuses one action while the rest of the request goes on.
+  - The closeout list needs none: `Keep everything` already means that.
 
 Two kinds, by what the answer does:
 

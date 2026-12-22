@@ -2,6 +2,16 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.47 (2026-12-22)
+
+Fewer interruptions at the end of a turn. Measured 2026-11-02 to 2026-12-22: 442 Stop blocks led to 52 skill loads, and 22 of 43 closeout dialogs deleted nothing.
+
+- Skill gate, Stop: `superpowers:test-driven-development` and `superpowers:verification-before-completion` no longer block; they are still suggested when the request starts, and test-driven-development is still loaded before a code edit.
+- Safety skills, `test-safely`, `review-code` and the PreToolUse checks are unchanged.
+- OPS-016: choice dialogs end with `Không làm gì nữa` (do nothing more), which ends the turn; the gate asks for it in the Stop, `CONTEXT:` and DLG-006 messages.
+- CLOSE-001: closeout is offered only when task artifacts pass 500 MB or the user asks. The 7-day trigger is off by default; `DEVSKILLS_CLOSEOUT_AFTER_DAYS=7` turns it on.
+- Other skills change their version line only.
+
 ## 1.0.46 (2026-12-22)
 
 Every screenshot shows the whole screen and is kept whole. Before, only E2E evidence was; other screenshots were captured by element and opened cropped, at most 1280 px.

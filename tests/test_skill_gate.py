@@ -618,6 +618,32 @@ class HookEndToEndTest(unittest.TestCase):
         self.load("change-database")
         self.assertIsNone(self.hook("stop"))
 
+    # Measured 2026-11-02 to 2026-12-22: 442 Stop blocks, 52 led to a skill load.
+    def test_stop_never_blocks_for_the_generic_process_skills_even_after_a_code_edit(self):
+        self.enable_superpowers(True)
+        prompt = "Xóa các khảo sát test khỏi danh sách kết quả"
+        self.hook("prompt", prompt=prompt)
+        self.user_prompt(prompt)
+        self.load("dev-orchestrate", "discover-codebase", "change-database")
+        self.use_tool("Edit", file_path="app/survey.py", new_string="x")
+        self.say("Done.")
+        reason = self.hook("stop")["reason"]
+        self.assertIn("test-safely", reason, "devskills rules for changed code stay required")
+        self.assertNotIn(SP + "test-driven-development", reason)
+        self.assertNotIn(SP + "verification-before-completion", reason)
+        self.load("test-safely", "write-maintainable-code", "code-style", "review-code")
+        self.assertIsNone(self.hook("stop"))
+
+    def test_every_dialog_the_gate_asks_for_offers_to_stop(self):
+        self.user_prompt("file report đâu rồi?")
+        self.load("dev-orchestrate")
+        self.say("- Bạn có muốn xóa `_edited.xlsx` không?")
+        self.assertIn(skill_gate.STOP_OPTION, self.hook("stop")["reason"])
+        self.assertIn(skill_gate.STOP_OPTION, skill_gate.MULTI_AGENT_DENY)
+        self.transcript.write_text(json.dumps({"type": "assistant", "message": {"usage": {
+            "cache_read_input_tokens": skill_gate.COMPACT_HINT_STEP_TOKENS}}}) + "\n")
+        self.assertIn(skill_gate.STOP_OPTION, skill_gate.compact_hint(str(self.transcript), {}))
+
     def test_stop_asks_for_code_change_skills_once_the_turn_edits_code_or_delegates(self):
         for tool, tool_input in (("Edit", {"file_path": "app/survey.py", "new_string": "x"}),
                                  ("Bash", {"command": "python3 -m unittest"}),

@@ -2,7 +2,7 @@
 name: delegate-subagent
 description: "Use when a task needs to read a new document, source tree or reference beyond what this session already holds, or has independent long-running work (build, test suite, E2E run, log analysis) that can run beside the main thread. Keeps the main context small by delegating to subagents with their own context. Triggers (vi): subagent, tách agent, chạy song song, chạy nền, đọc tài liệu khác, tóm tắt tài liệu, tiết kiệm context, tràn context."
 metadata:
-  version: "1.0.46"
+  version: "1.0.47"
   suite: devskills
 ---
 
@@ -87,7 +87,8 @@ The user picks the plan before a request runs more than one subagent: batches, g
   - inside a subagent.
 - **One dialog** with the question tool, title `🤖 Subagent · <what>`, one option per plan:
   - the split you planned (agents, model, grouping);
-  - one agent, or the main thread when the work is small.
+  - one agent, or the main thread when the work is small;
+  - last, `Không làm gì nữa`: launch nothing and end the turn (OPS-016).
 - **Every option shows the comparison**, estimated from the material:
   - agents × model;
   - estimated input tokens;

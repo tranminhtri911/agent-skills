@@ -47,6 +47,18 @@ class DialogRulesTest(unittest.TestCase):
             handoff = next(line for line in text.splitlines() if "HANDOFF-001" in line)
             self.assertIn("question tool", handoff, "open-question bullets must not replace the dialog")
 
+    def test_choice_dialogs_offer_to_do_nothing_more(self):
+        for relative in ("skills/dev-orchestrate/references/approval-dialog.md", "skills/dev-orchestrate/SKILL.md",
+                         "tools/agent-rules.md"):
+            self.assertIn("`Không làm gì nữa`", read(relative), relative)
+
+    def test_closeout_is_offered_only_above_the_size_limit(self):
+        for relative in ("skills/dev-orchestrate/references/closeout.md", "skills/dev-orchestrate/SKILL.md",
+                         "skills/dev-orchestrate/references/execution-workflow.md", "tools/agent-rules.md"):
+            closeout_text = " ".join(line for line in read(relative).splitlines() if "500 MB" in line)
+            self.assertIn("only", closeout_text, relative)
+        self.assertNotIn("any task that created artifacts", read("tools/agent-rules.md"))
+
     def test_closeout_checklist_comes_before_the_dialog(self):
         closeout = read("skills/dev-orchestrate/references/closeout.md")
         self.assertLess(closeout.index("**checklist**"), closeout.index("**dialog**"))
