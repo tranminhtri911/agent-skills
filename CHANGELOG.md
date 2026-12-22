@@ -2,6 +2,18 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.48 (2026-12-22)
+
+Project files are created in the project being worked on. Before, a project without its own git inside a parent repository (for example `Projects/pet/aws`) wrote them to that parent.
+
+- Hooks and `ds.py` share one rule for the project folder: the git top-level, or the project folder inside a repository that only holds projects. Monorepos are unchanged.
+- A session opened in such a parent uses the project whose code it edits, and writes nothing before that. `ds.py` commands run there stop and ask for a project.
+- The large-read hint no longer points to a parent folder's index.
+- The handoff counts and lists only the project's own changes.
+- Session start creates a missing `.knowledge` index in the background when the project has documents; it ignores itself in git (`knowledge init --local-only`). `DEVSKILLS_KNOWLEDGE_AUTO=off` turns it off.
+- Session start asks the agent for a missing `docs/project-brief.md`. `DEVSKILLS_BRIEF_AUTO=off` turns it off.
+- Other skills change their version line only.
+
 ## 1.0.47 (2026-12-22)
 
 Fewer interruptions at the end of a turn. Measured 2026-11-02 to 2026-12-22: 442 Stop blocks led to 52 skill loads, and 22 of 43 closeout dialogs deleted nothing.

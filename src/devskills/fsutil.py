@@ -183,12 +183,56 @@ def run_git(root: Path, args: list[str], timeout_seconds: float = 30) -> str | N
     return completed.stdout.decode("utf-8", errors="replace")
 
 
-def resolve_repo_root(repo_argument: str | None) -> Path:
+# Files that say "this folder is a project". tools/skill-gate/skill-gate.py keeps the same list; a test compares them.
+PROJECT_MARKERS = (
+    "README.md", "README.rst", "AGENTS.md", "CLAUDE.md", "GEMINI.md", "package.json", "pyproject.toml",
+    "requirements.txt", "composer.json", "go.mod", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts",
+    "Gemfile", "pubspec.yaml", "Package.swift", "Dockerfile", "docker-compose.yml", "Makefile", "justfile",
+)
+
+
+def _has_project_marker(folder: Path) -> bool:
+    return any((folder / name).is_file() for name in PROJECT_MARKERS)
+
+
+def _is_workspace(top: Path) -> bool:
+    """A git repository that only holds projects.
+
+    It has no project file or documents of its own and a direct child with its own git. A repository inside another
+    one is always a project, even when it is made of several repositories.
+    """
+    if _has_project_marker(top) or (top / ".gitmodules").is_file():
+        return False
+    if any((top / name).is_dir() for name in ("docs", "specs")) or any((parent / ".git").exists() for parent in top.parents):
+        return False
+    return any((child / ".git").exists() for child in top.iterdir() if child.is_dir())
+
+
+def project_root(folder: Path, top: Path) -> Path | None:
+    """The project that `folder` belongs to in the repository `top`.
+
+    Normally `top`, also for a monorepo package. Inside a workspace it is the outermost folder with a project file,
+    so `deploy/package.json` does not split its project; None when there is no such folder.
+    """
+    if not is_within(folder, top) or not _is_workspace(top):
+        return top
+    current = top
+    for part in folder.relative_to(top).parts:
+        current = current / part
+        if _has_project_marker(current):
+            return current
+    return None
+
+
+def resolve_repo_root(repo_argument: str | None, require_project: bool = True) -> Path:
     """Resolve the repository root.
 
     An explicit `--repo PATH` is used as given (it may be a package inside a
-    monorepo). Without it, the git top-level of the current directory is used,
-    falling back to the current directory outside git.
+    monorepo). Without it, the project of the current directory is used (the git
+    top-level, or the project folder inside a workspace repository), falling back
+    to the current directory outside git. In a workspace folder that belongs to no
+    project it raises UsageError, so nothing is written there, unless
+    `require_project` is False (read-only commands).
     """
     if repo_argument:
         root = Path(repo_argument).expanduser().resolve()
@@ -197,9 +241,16 @@ def resolve_repo_root(repo_argument: str | None) -> Path:
 
             raise UsageError(f"repository path does not exist: {root}")
         return root
-    current = Path.cwd()
+    current = Path.cwd().resolve()
     top_level = run_git(current, ["rev-parse", "--show-toplevel"])
-    return Path(top_level.strip()).resolve() if top_level else current.resolve()
+    if not top_level:
+        return current
+    project = project_root(current, Path(top_level.strip()).resolve())
+    if project is None and require_project:
+        from devskills.models import UsageError
+
+        raise UsageError(f"{current} only holds projects; run this inside one of them or pass --repo <project>")
+    return project or current
 
 
 def git_prefix(root: Path) -> str | None:

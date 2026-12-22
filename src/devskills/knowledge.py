@@ -97,7 +97,8 @@ def cmd_init(args: argparse.Namespace, root: Path) -> int:
             **layout,
         }
         atomic_write_json(config_path, template_config)
-    atomic_write_text(knowledge_dir / ".gitignore", "__pycache__/\n*.pyc\n.venv/\n")
+    ignored = "# Created automatically by devskills: the index stays local.\n*\n" if args.local_only else "__pycache__/\n*.pyc\n.venv/\n"
+    atomic_write_text(knowledge_dir / ".gitignore", ignored)
     if _has_pdf(root, layout["roots"]):
         try:
             requirement = f"pypdf=={importlib.metadata.version('pypdf')}"

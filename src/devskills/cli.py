@@ -388,6 +388,7 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
     knowledge_init.add_argument("--title")
     knowledge_init.add_argument("--language", choices=["en", "vi", "ja"], default="en", help="language of INDEX.md boilerplate")
     knowledge_init.add_argument("--force", action="store_true", help="reinstall build.py and regenerate config.json")
+    knowledge_init.add_argument("--local-only", action="store_true", help="make .knowledge/ ignore itself in git (used by the session hook)")
     knowledge_init.set_defaults(handler="devskills.knowledge:run")
     knowledge_build = knowledge_actions.add_parser("build", help="rebuild mirrors and INDEX.md")
     _add_common(knowledge_build)

@@ -32,6 +32,7 @@ Subcommands (hook payload JSON on stdin):
   The handoff commands run even with SKILL_GATE=off; DEVSKILLS_HANDOFF=off turns them off.
   handoff-start also rebuilds a STALE .knowledge index in a detached `knowledge-refresh <root>` process, only when
   .knowledge/build.py equals the installed generator; DEVSKILLS_KNOWLEDGE_AUTO=off turns that off.
+  It creates a missing index the same way, and asks for a missing docs/project-brief.md (DEVSKILLS_BRIEF_AUTO=off).
 
 The prompt hook also asks Claude to offer /compact or /clear once each time the context passes another
 700k tokens; env SKILL_GATE_COMPACT_AT=<tokens> changes the step, 0 turns the hint off.
@@ -973,7 +974,8 @@ def cmd_gate(p):
     if p.get("tool_name") not in EDIT_TOOLS:
         add_context(read_hint)
         return
-    add_context(style_hint(p, path, st))
+    notes = [active_project_note(p, path, st), style_hint(p, path, st)]
+    add_context("\n".join(note for note in notes if note))
 
 
 def add_context(text):
@@ -1049,7 +1051,9 @@ def file_size(path, cwd):
 def whole_file_advice(full_path):
     if os.path.splitext(full_path)[1].lower() in CODE_EXT:
         return "Read the symbol you need with `codegraph_node`, or a range with offset/limit."
-    if find_upwards(os.path.dirname(full_path), os.path.join(".knowledge", "INDEX.md")):
+    # Only the project's own index: the advised command runs from the project folder.
+    index_root = find_upwards(os.path.dirname(full_path), os.path.join(".knowledge", "INDEX.md"))
+    if index_root and not is_workspace(index_root):
         return 'Find the passage with `python3 .knowledge/build.py --search "<terms>"` and read only the listed lines.'
     return "Read the part you need with offset/limit or `grep -n`."
 
@@ -1791,17 +1795,61 @@ def git_output(cwd, *args):
     return completed.stdout.rstrip("\n") if completed.returncode == 0 else None
 
 
-def repo_facts(cwd):
-    """Branch, HEAD, uncommitted paths and unpushed count of the repository at `cwd`; None outside one."""
+# Files that say "this folder is a project". src/devskills/fsutil.py keeps the same list; a test compares them.
+PROJECT_MARKERS = (
+    "README.md", "README.rst", "AGENTS.md", "CLAUDE.md", "GEMINI.md", "package.json", "pyproject.toml",
+    "requirements.txt", "composer.json", "go.mod", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts",
+    "Gemfile", "pubspec.yaml", "Package.swift", "Dockerfile", "docker-compose.yml", "Makefile", "justfile",
+)
+
+
+def has_project_marker(folder):
+    return any(os.path.isfile(os.path.join(folder, name)) for name in PROJECT_MARKERS)
+
+
+def is_workspace(top):
+    """A git repository that only holds projects.
+
+    It has no project file or documents of its own and a direct child with its own git. A repository inside another
+    one is always a project, even when it is made of several repositories.
+    """
+    if has_project_marker(top) or os.path.isfile(os.path.join(top, ".gitmodules")):
+        return False
+    if (any(os.path.isdir(os.path.join(top, name)) for name in ("docs", "specs"))
+            or find_upwards(os.path.dirname(top), ".git", levels=64)):
+        return False
+    return any(os.path.exists(os.path.join(top, name, ".git")) for name in os.listdir(top))
+
+
+def project_root(cwd):
+    """The project folder of `cwd`; None outside git and in a workspace folder that belongs to no project.
+
+    Normally the git top-level, also for a monorepo package. A project without its own git inside a workspace
+    repository is its outermost folder with a project file, so its state never lands in the shared parent.
+    """
     top = git_output(cwd, "rev-parse", "--show-toplevel") if cwd and os.path.isdir(cwd) else None
+    if not top or not is_workspace(top):
+        return top
+    current = os.path.realpath(top)
+    relative = os.path.relpath(os.path.realpath(cwd), current)
+    for part in relative.split(os.sep):
+        current = os.path.normpath(os.path.join(current, part))
+        if has_project_marker(current):
+            return current
+    return None
+
+
+def repo_facts(cwd):
+    """Branch, HEAD, uncommitted paths and unpushed count of the project at `cwd`; None outside one."""
+    top = project_root(cwd)
     if not top:
         return None
-    ahead = git_output(top, "rev-list", "--count", "@{u}..HEAD")
+    ahead = git_output(top, "rev-list", "--count", "@{u}..HEAD", "--", ".")
     return {
         "top": top,
         "branch": git_output(top, "rev-parse", "--abbrev-ref", "HEAD") or "detached",
         "head": git_output(top, "log", "-1", "--format=%h %s") or "(no commit)",
-        "changes": [line for line in (git_output(top, "status", "--porcelain") or "").splitlines() if line.strip()],
+        "changes": [line for line in (git_output(top, "status", "--porcelain", "--", ".") or "").splitlines() if line.strip()],
         "ahead": int(ahead) if ahead and ahead.isdigit() else 0,
     }
 
@@ -1912,7 +1960,9 @@ def render_handoff(facts, session, requests, skills, report):
 
 
 def write_handoff(p, new_request=None):
-    facts = repo_facts(p.get("cwd") or os.getcwd())
+    # A session opened outside any project works in the one whose files it edited last.
+    facts = (repo_facts(p.get("cwd") or os.getcwd())
+             or repo_facts(load_state(p.get("session_id") or "").get("active_project")))
     if not facts:
         return
     path = handoff_path(facts)
@@ -2095,6 +2145,34 @@ def trusted_generator_hashes():
     return {digest for digest in map(script_sha256, paths) if digest}
 
 
+# `knowledge init` indexes these; without any of them a project has nothing to index yet.
+KNOWLEDGE_DOC_DIRS = ("docs", "doc", "specs", "spec", "plans", "requirements", "design", "adr", "ticket", "tickets",
+                      "wiki")
+KNOWLEDGE_GUIDE_FILES = ("README.md", "README.rst", "CLAUDE.md", "AGENTS.md", "GEMINI.md", "CONTRIBUTING.md",
+                         "ARCHITECTURE.md", "CHANGELOG.md")
+
+
+def installed_knowledge_cli():
+    """`ds.py` of the index-project-knowledge skill installed in the user's home; None when it is not installed."""
+    paths = (os.path.join(HOME, base, "skills", "index-project-knowledge", "scripts", "ds.py")
+             for base in (".claude", ".codex", ".agents"))
+    return next((path for path in paths if os.path.isfile(path)), None)
+
+
+def can_create_knowledge(root):
+    """True for a project with documents, no index yet, and an installed skill to build it.
+
+    A `.knowledge` folder with only leftovers (mirrors, data) is completed; one with an index or script, or a link,
+    is never touched.
+    """
+    folder = os.path.join(root, ".knowledge")
+    kept = any(os.path.lexists(os.path.join(folder, name)) for name in ("INDEX.md", "build.py", "config.json"))
+    if kept or os.path.islink(folder) or not installed_knowledge_cli():
+        return False
+    return (any(os.path.isdir(os.path.join(root, name)) for name in KNOWLEDGE_DOC_DIRS)
+            or any(os.path.isfile(os.path.join(root, name)) for name in KNOWLEDGE_GUIDE_FILES))
+
+
 def knowledge_python(script, *arguments):
     """The command that runs a verified build script without its folder on sys.path."""
     return [sys.executable, "-P", script, *arguments]
@@ -2138,20 +2216,25 @@ def start_knowledge_refresh(root):
 
 
 def run_knowledge_refresh(root):
-    """The detached rebuild: `build.py` with its output in the log, then `exit <code>`; always releases the lock.
+    """The detached build with its output in the log, then `exit <code>`; always releases the lock.
 
-    The script is verified again here, since it may have changed after the hook checked it."""
+    A missing index is created by the installed skill. An existing `build.py` is verified again here, since it may
+    have changed after the hook checked it."""
     script = os.path.join(root, ".knowledge", "build.py")
     lock, log = knowledge_state_files(root)
     try:
         with open(log, "w", encoding="utf-8") as handle:
             handle.write("started %s\n" % time.strftime("%Y-%m-%d %H:%M:%S"))
             handle.flush()
-            if script_sha256(script) not in trusted_generator_hashes():
+            if can_create_knowledge(root):
+                command = [sys.executable, installed_knowledge_cli(), "knowledge", "init", "--repo", root, "--local-only"]
+            elif script_sha256(script) in trusted_generator_hashes():
+                command = knowledge_python(script)
+            else:
                 handle.write("skipped: build.py is not the installed devskills generator\n")
                 return
             try:
-                completed = subprocess.run(knowledge_python(script), cwd=root, stdin=subprocess.DEVNULL, stdout=handle,
+                completed = subprocess.run(command, cwd=root, stdin=subprocess.DEVNULL, stdout=handle,
                                            stderr=subprocess.STDOUT, timeout=KNOWLEDGE_BUILD_TIMEOUT_SECONDS,
                                            env={**os.environ, **KNOWLEDGE_CHILD_ENV}, check=False)
                 handle.write("exit %d\n" % completed.returncode)
@@ -2172,6 +2255,79 @@ def last_knowledge_refresh_failure(log):
         return ""
     match = KNOWLEDGE_EXIT_LINE.fullmatch(lines[-1].strip()) if lines else None
     return "exit %s" % match.group(1) if match and match.group(1) != "0" else ""
+
+
+def begin_knowledge_build(root):
+    """Start the background build; `(started, log)`, where started is None when the process could not be created."""
+    lock, log = knowledge_state_files(root)
+    if not acquire_knowledge_lock(lock):
+        return False, log
+    try:
+        start_knowledge_refresh(root)
+    except OSError:
+        release_knowledge_lock(lock)
+        return None, log
+    prune_newest(knowledge_state_dir(), ".log", KNOWLEDGE_LOG_KEEP, protected=log)
+    return True, log
+
+
+def knowledge_create_note(project):
+    """Create a missing `.knowledge` index of `project` in the background and say so in one line; "" otherwise."""
+    if os.environ.get(KNOWLEDGE_AUTO_ENV) == "off" or not project or not can_create_knowledge(project):
+        return ""
+    previous_failure = last_knowledge_refresh_failure(knowledge_state_files(project)[1])
+    started, log = begin_knowledge_build(project)
+    if started is None:
+        return ""
+    note = ("KNOWLEDGE: this project had no .knowledge index; a background build is creating it in %s (log: %s). "
+            "Git ignores it. Wait for `.knowledge/INDEX.md` before searching; do not run `knowledge init` by hand."
+            % (project, log))
+    if previous_failure:
+        note += " The previous automatic build failed (%s)." % previous_failure
+    return note
+
+
+# The brief needs judgment, so the hook only asks for it; the agent writes it while it works in the project.
+BRIEF_AUTO_ENV = "DEVSKILLS_BRIEF_AUTO"
+PROJECT_BRIEF = os.path.join("docs", "project-brief.md")
+
+
+def brief_note(project):
+    """One line asking for the project brief when `project` has none; "" otherwise."""
+    if os.environ.get(BRIEF_AUTO_ENV) == "off" or not project or not has_project_marker(project):
+        return ""
+    path = os.path.join(project, PROJECT_BRIEF)
+    if os.path.lexists(path):
+        return ""
+    return ("BRIEF: this project has no brief. When the user's request does work in this project (not for a single "
+            "question), write %s before the final report: purpose, scope, stack, structure, how to run and test, key "
+            "rules, open questions; at most 120 lines, in the language of the project's documents, only facts read in "
+            "its documents and code, no secrets. Do not commit it unless the user asks." % path)
+
+
+def active_project_note(p, path, st):
+    """The missing-index and brief notes of the project that `path` belongs to, once per project and session.
+
+    It also records that project, so a session opened outside any project saves its handoff there. The project of
+    the session folder got its notes at session start.
+    """
+    folder = os.path.dirname(os.path.abspath(os.path.join(p.get("cwd") or os.getcwd(), path)))
+    while not os.path.isdir(folder):
+        folder = os.path.dirname(folder)
+    project = project_root(folder)
+    if not project:
+        return ""
+    noted = st.setdefault("noted_projects", [])
+    is_new = project not in noted
+    if not is_new and st.get("active_project") == project:
+        return ""
+    st["active_project"] = project
+    if is_new:
+        noted.append(project)
+    save_state(p.get("session_id") or "", st)
+    if not is_new or project == project_root(p.get("cwd") or os.getcwd()):
+        return ""
+    return "\n".join(note for note in (knowledge_create_note(project), brief_note(project)) if note)
 
 
 def knowledge_refresh_note(root):
@@ -2195,15 +2351,11 @@ def knowledge_refresh_note(root):
     if check.returncode == 0 or not check.stdout.startswith("STALE"):
         return ""
     changes = sum(1 for line in check.stdout.splitlines() if line.startswith("- "))
-    lock, log = knowledge_state_files(root)
-    previous_failure = last_knowledge_refresh_failure(log)
-    if acquire_knowledge_lock(lock):
-        try:
-            start_knowledge_refresh(root)
-        except OSError:
-            release_knowledge_lock(lock)
-            return ""
-        prune_newest(knowledge_state_dir(), ".log", KNOWLEDGE_LOG_KEEP, protected=log)
+    previous_failure = last_knowledge_refresh_failure(knowledge_state_files(root)[1])
+    started, log = begin_knowledge_build(root)
+    if started is None:
+        return ""
+    if started:
         note = ("KNOWLEDGE: the .knowledge index was STALE (%d change(s)); a background rebuild started (log: %s)."
                 % (changes, log))
     else:
@@ -2220,9 +2372,12 @@ def cmd_handoff_start(p):
     prune_newest(STATE_DIR, ".json", keep_count(STATE_KEEP_ENV, DEFAULT_STATE_KEEP), protected=state_path(sid))
     cwd = p.get("cwd") or os.getcwd()
     facts = repo_facts(cwd) if handoff_enabled() else None
-    top = facts["top"] if facts else (git_output(cwd, "rev-parse", "--show-toplevel") if os.path.isdir(cwd) else None)
-    candidates = (handoff_note(facts, sid) if facts else "", closeout_note(top),
-                  knowledge_refresh_note(top or (cwd if os.path.isdir(cwd) else None)))
+    project = facts["top"] if facts else project_root(cwd)
+    # Outside git the session folder may hold an index; a workspace folder without a project is left alone.
+    outside_git = os.path.isdir(cwd) and git_output(cwd, "rev-parse", "--show-toplevel") is None
+    candidates = (handoff_note(facts, sid) if facts else "", closeout_note(project),
+                  knowledge_refresh_note(project or (cwd if outside_git else None)), knowledge_create_note(project),
+                  brief_note(project))
     notes = [note for note in candidates if note]
     if notes:
         emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(notes)}})

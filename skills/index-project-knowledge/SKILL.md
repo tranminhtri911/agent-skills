@@ -2,7 +2,7 @@
 name: index-project-knowledge
 description: "Use when locating or verifying project requirements and documents, or building or refreshing their searchable index. Triggers (vi): đọc docs, tìm tài liệu, index tài liệu, đọc spec, file Excel, file Word, PDF."
 metadata:
-  version: "1.0.47"
+  version: "1.0.48"
   suite: devskills
 ---
 
@@ -21,6 +21,8 @@ Keep a searchable, source-traceable Markdown copy of the project's documents in 
 
 - Search blocks with **STALE** until the index is rebuilt.
 - With the skill gate installed, a session start rebuilds a STALE index in the background and adds a `KNOWLEDGE:` note. Then wait a few seconds and search again; do not run `build.py` by hand meanwhile.
+- It also creates a missing index for a project with documents; that index ignores itself in git.
+- On a `BRIEF:` note, write the named `docs/project-brief.md` while working in the project, from facts read in its documents and code.
 - Use `--skip-freshness-check` for repeated searches after a successful check when the indexed files have stayed unchanged.
 - Use `DS knowledge build --refresh-script` to update an older generated script and rebuild with the existing configuration and manual notes.
 

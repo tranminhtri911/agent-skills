@@ -111,7 +111,7 @@ def collect_capabilities() -> dict[str, Any]:
 def run(args: argparse.Namespace) -> int:
     """CLI handler for `doctor`; exit 4 when the interpreter is older than the supported minimum."""
     capabilities = collect_capabilities()
-    repo_root = resolve_repo_root(args.repo)
+    repo_root = resolve_repo_root(args.repo, require_project=False)
     profile, _warnings = load_profile(repo_root)
     capabilities["code_graph"] = detect(repo_root, resolve_mode(None, profile)).to_dict()
     capabilities["ui_ux_pro_max"] = find_ui_ux_pro_max(repo_root)

@@ -153,11 +153,26 @@ The same SessionStart hook keeps a project's `.knowledge` index usable:
 - The session gets one `KNOWLEDGE:` line with the log path.
 - Runs `build.py` only when it equals the generator installed in your home (`~/.claude`, `~/.codex`, `~/.agents` skills), with `python -P`; a cloned repository's own `build.py` is never run.
 - An older or edited `build.py` is skipped with a note; `DS knowledge build --refresh-script` updates your own project's copy once.
-- Looks only at the git top-level (or the session folder outside git).
+- Looks only at the project folder (or the session folder outside git).
 - Lock and log in `~/.devskills/knowledge-refresh/` (newest 20 logs); one rebuild at a time, a lock older than 31 minutes is treated as abandoned.
 - A failed rebuild is named in the next session's note by its exit code only.
-- Projects without `.knowledge/build.py` are left alone; create the index with index-project-knowledge.
-- `DEVSKILLS_KNOWLEDGE_AUTO=off` turns it off. `SKILL_GATE=off` and `DEVSKILLS_HANDOFF=off` do not.
+- A project in git with documents but no `.knowledge/` gets one, built the same way by the installed skill. It ignores itself in git; run `DS knowledge init --force` to make it committable.
+- A `.knowledge/` that holds only leftovers (no `INDEX.md`, `build.py` or `config.json`) is completed; any other existing one is not replaced.
+- `DEVSKILLS_KNOWLEDGE_AUTO=off` turns both off. `SKILL_GATE=off` and `DEVSKILLS_HANDOFF=off` do not.
+
+### Project brief
+
+- A project without `docs/project-brief.md` gets a `BRIEF:` note at session start; the agent writes the file while it works there, and does not commit it unless asked.
+- `DEVSKILLS_BRIEF_AUTO=off` turns the note off.
+
+### Which folder is the project
+
+`.devskills/`, `.knowledge/` and the brief go to the project of the session folder:
+
+- Normally the git top-level, also when the session is in a monorepo package.
+- A git repository that only holds projects (not inside another repository; no README, guide, manifest or `docs/` of its own; a direct child with its own `.git`) is a **workspace**. There, the project is the outermost folder with such a file, for example `pet/aws`.
+- A session opened in the workspace itself uses the project whose code it edits; until then it writes nothing.
+- `ds.py` commands run in the workspace itself stop with a message; run them inside a project or pass `--repo <project>`.
 
 ## 4. Remove the legacy guard
 
