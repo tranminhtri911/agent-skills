@@ -65,7 +65,7 @@ def hook_entries(hook_path):
     def cmd(sub, timeout=15):
         return {"type": "command", "command": f"{base} {sub}", "timeout": timeout}
 
-    # handoff-* keep ~/.devskills/handoff current without model tokens; they run even when the gate is off.
+    # handoff-* keep <project>/.devskills/handoff.md current without model tokens; they run even when the gate is off.
     return {
         "UserPromptSubmit": [{"hooks": [cmd("prompt"), cmd("handoff-prompt")]}],
         "PreToolUse": [{"matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell", "hooks": [cmd("gate", 30)]},

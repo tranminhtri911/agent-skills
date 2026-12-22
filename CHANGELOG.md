@@ -2,6 +2,17 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.45 (2026-12-22)
+
+One handoff file per project, kept inside it. Before, `~/.devskills/handoff/` held one file per project branch, the newest 10 of all projects.
+
+- HANDOFF-001: hooks write `<project>/.devskills/handoff.md`; the folder and its `.gitignore` are created when missing.
+- All branches of a project share the file; a `Branch:` line replaces `Repo:`, and the `HANDOFF:` note names that branch.
+- `DEVSKILLS_HANDOFF_KEEP` is gone: there is nothing left to prune.
+- Nothing is read or written when `.devskills` is a link or the repository has committed its own `handoff.md`, so a cloned repository cannot redirect the write or put text into a session.
+- `~/.devskills/handoff/` is no longer read; delete it.
+- Other skills change their version line only.
+
 ## 1.0.44 (2026-12-18)
 
 e2e-evidence: one framed image per step, kept whole. Before, each step had three copies: `raw/`, the framed step image (report) and a 1280 px copy in `ai/` (model).

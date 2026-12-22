@@ -2,7 +2,7 @@
 name: dev-orchestrate
 description: "Use when a repository task needs routing, from a question about its code to a ticket, fix, test, review or commit. Start here, then apply the skills for the requested work. Triggers (vi): làm task, sửa lỗi, tính năng, test, review, commit. General programming questions can be answered directly."
 metadata:
-  version: "1.0.44"
+  version: "1.0.45"
   suite: devskills
 ---
 
@@ -77,7 +77,7 @@ Business behavior changes load test-safely (TEST-013). Maintenance keeps behavio
 Short, with evidence: what changed and why, blast radius, tests run and not run, risks, next actions, `Skills applied`.
 
 - **CLOSE-001**: after a long task, an E2E run, a `CLOSEOUT:` note or any task that created artifacts, run `DS closeout --json` (deletes nothing), show its checklist, then one dialog (`🧹 Dọn dẹp · local`, "keep everything" first), then `DS closeout --delete <picked ids>` ([closeout.md](references/closeout.md)).
-- **HANDOFF-001**: hooks keep unfinished work in `~/.devskills/handoff/<project>__<branch>.md`; end with the next step and open questions as bullets; a question with options goes in the question tool instead (OPS-016). On a `HANDOFF:` note, read that file instead of re-exploring.
+- **HANDOFF-001**: hooks keep unfinished work in the project's one `.devskills/handoff.md`; end with the next step and open questions as bullets; a question with options goes in the question tool instead (OPS-016). On a `HANDOFF:` note, read that file instead of re-exploring.
 
 ## Red flags — stop and correct course
 

@@ -133,12 +133,14 @@ Then open `/hooks` once or restart Claude Code. Debug escape hatch: `SKILL_GATE=
 
 ### Handoff of unfinished work (HANDOFF-001)
 
-The same hook script keeps one short file per project branch in `~/.devskills/handoff/`, so a session stopped by a usage limit, crash or closed window can be resumed without re-reading everything:
+The same hook script keeps **one short file per project**, `.devskills/handoff.md`, so a session stopped by a usage limit, crash or closed window can be resumed without re-reading everything:
 
 - Written by hooks, no model tokens: the user's request (UserPromptSubmit), then Stop, PreCompact and SessionEnd.
 - Holds key points only (about 30–45 lines): status, the last 3 requests, up to 10 uncommitted paths, loaded skills, the last reply's key lines. Never code blocks, logs or file contents.
 - **Status** is `open` while there are uncommitted or unpushed changes, otherwise `done`.
-- A new session on a branch with `open` work gets a short `HANDOFF:` note (SessionStart) with the file path; the agent reads the file only when the user continues that work.
+- The file is created when missing and replaced on every write. All branches share it; `Branch:` names the last one. `.devskills/` ignores itself, so it never shows in `git status`.
+- Nothing is read or written when `.devskills` is a link or the repository has committed its own `handoff.md`.
+- A new session in a project with `open` work gets a short `HANDOFF:` note (SessionStart) with the branch and file path; the agent reads the file only when the user continues that work.
 - Codex gets the same hooks in `~/.codex/hooks.json`; trust them once in `/hooks`.
 - `DEVSKILLS_HANDOFF=off` turns it off. `SKILL_GATE=off` does not.
 
@@ -281,7 +283,7 @@ Old backups are removed automatically:
 - `DEVSKILLS_STATE_KEEP=5` keeps more, for example when a preservation baseline run must outlive several later runs.
 - Runs started with a hand-picked id are never removed.
 - Every install or update also prunes the backups of the other targets (for example `~/.agents/skills`) to the same count.
-- Handoff files keep the newest **10** in `~/.devskills/handoff/`; `DEVSKILLS_HANDOFF_KEEP=20` keeps more.
+- Each project has **one** handoff file, `.devskills/handoff.md`, replaced on every write. Versions before 1.0.45 used `~/.devskills/handoff/`; nothing reads that folder any more, so delete it.
 - Skill-gate session state keeps the newest **20** files in `~/.claude/state/skill-gate/`, pruned when a session starts; `SKILL_GATE_STATE_KEEP=50` keeps more.
 - Project task artifacts are not pruned silently: `ds.py closeout` lists old versions, artifacts unchanged for **7** days and caches, and deletes only what the user picks. A session-start note asks for it when **either** `.devskills/` and evidence folders pass **500 MB** or a run, check log or E2E task folder is unchanged for **7 days**. `DEVSKILLS_CLOSEOUT_AT_MB=1000` and `DEVSKILLS_CLOSEOUT_AFTER_DAYS=5` change them; `0` turns that trigger off.
 

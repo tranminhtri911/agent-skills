@@ -26,9 +26,9 @@ Subcommands (hook payload JSON on stdin):
   stop      Stop              -> block finishing a request whose skills were neither loaded nor validly skipped, or a
                                  "Skills applied" list naming skills that were never loaded (once per stop); skills
                                  that only govern changing code are not asked for a turn that changed no code
-  handoff-prompt UserPromptSubmit           -> record the request in ~/.devskills/handoff/<project>__<branch>.md
+  handoff-prompt UserPromptSubmit           -> record the request in <project>/.devskills/handoff.md
   handoff-save   Stop, PreCompact, SessionEnd -> refresh that file: git state, skills, the reply's key lines
-  handoff-start  SessionStart               -> prune old gate state; point a new session at open work on the branch
+  handoff-start  SessionStart               -> prune old gate state; point a new session at the project's open work
   The handoff commands run even with SKILL_GATE=off; DEVSKILLS_HANDOFF=off turns them off.
   handoff-start also rebuilds a STALE .knowledge index in a detached `knowledge-refresh <root>` process, only when
   .knowledge/build.py equals the installed generator; DEVSKILLS_KNOWLEDGE_AUTO=off turns that off.
@@ -51,6 +51,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
 
@@ -1732,9 +1733,9 @@ def cmd_stop(p):
 
 
 # --------------------------------------------------------------------------- handoff of unfinished work
-# One small Markdown file per project branch with the key points a new session needs after an abrupt stop
-# (usage limit, crash, closed window). Hooks write it, so it costs no model tokens; old files are pruned.
-HANDOFF_KEEP_ENV, DEFAULT_HANDOFF_KEEP = "DEVSKILLS_HANDOFF_KEEP", 10
+# One small Markdown file inside each project with the key points a new session needs after an abrupt stop
+# (usage limit, crash, closed window). Hooks write it, so it costs no model tokens; each write replaces it.
+HANDOFF_FILE = "handoff.md"
 STATE_KEEP_ENV, DEFAULT_STATE_KEEP = "SKILL_GATE_STATE_KEEP", 20
 HANDOFF_REQUESTS = 3
 HANDOFF_REQUEST_CHARS = 300
@@ -1743,10 +1744,6 @@ HANDOFF_REPORT_LINES = 15
 HANDOFF_LINE_CHARS = 200
 HANDOFF_REMINDER_REQUEST_CHARS = 150
 GIT_TIMEOUT_SECONDS = 5
-
-
-def handoff_dir():
-    return os.path.join(HOME, ".devskills", "handoff")
 
 
 def handoff_enabled():
@@ -1799,12 +1796,38 @@ def repo_facts(cwd):
 
 
 def handoff_path(facts):
-    def slug(text):
-        return re.sub(r"[^A-Za-z0-9._-]+", "-", text).strip("-") or "x"
+    """The project's handoff file, or None when the repository could redirect the write or supply the content.
 
-    digest = hashlib.sha1(facts["top"].encode("utf-8")).hexdigest()[:6]
-    name = "%s-%s__%s.md" % (slug(os.path.basename(facts["top"])), digest, slug(facts["branch"]))
-    return os.path.join(handoff_dir(), name)
+    A link would send the write elsewhere; a committed file would put a stranger's text into the session. Names are
+    compared without case because macOS and Windows open `.DevSkills` as `.devskills`.
+    """
+    folder = os.path.join(facts["top"], STATE_ARTIFACT_DIR)
+    path = os.path.join(folder, HANDOFF_FILE)
+    if os.path.islink(folder) or os.path.islink(path):
+        return None
+    tracked = git_output(facts["top"], "ls-files", "--", ":(icase)" + STATE_ARTIFACT_DIR)
+    if tracked is None:
+        return None
+    committed = {name.lower() for name in tracked.splitlines()}
+    if committed & {STATE_ARTIFACT_DIR, STATE_ARTIFACT_DIR + "/" + HANDOFF_FILE}:
+        return None
+    return path
+
+
+def replace_handoff(path, content):
+    """Write the file in one step, in a folder that git ignores."""
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    try:
+        with open(os.path.join(folder, ".gitignore"), "x", encoding="utf-8") as fh:
+            fh.write("# Created by devskills: run evidence stays local.\n*\n")
+    except FileExistsError:
+        pass
+    # A new random name: a fixed one could be a link that the repository already holds.
+    descriptor, temporary = tempfile.mkstemp(dir=folder, prefix=HANDOFF_FILE, suffix=".tmp")
+    with os.fdopen(descriptor, "w", encoding="utf-8") as fh:
+        fh.write(content)
+    os.replace(temporary, path)
 
 
 def read_sections(path):
@@ -1861,7 +1884,7 @@ def render_handoff(facts, session, requests, skills, report):
         "- Status: " + status,
         "- Updated: " + time.strftime("%Y-%m-%d %H:%M"),
         "- Session: " + session,
-        "- Repo: " + facts["top"],
+        "- Branch: " + facts["branch"],
         "- HEAD: " + facts["head"],
         "",
         "## Requests (newest first)",
@@ -1882,6 +1905,8 @@ def write_handoff(p, new_request=None):
     if not facts:
         return
     path = handoff_path(facts)
+    if not path:
+        return
     old = read_sections(path)
     requests = old.get("Requests (newest first)", [])
     if new_request:
@@ -1901,12 +1926,7 @@ def write_handoff(p, new_request=None):
             pass
         skills = sorted(loaded) or skills
     content = render_handoff(facts, p.get("session_id") or "unknown", requests[:HANDOFF_REQUESTS], skills, report)
-    os.makedirs(handoff_dir(), exist_ok=True)
-    temporary = path + ".tmp"
-    with open(temporary, "w", encoding="utf-8") as fh:
-        fh.write(content)
-    os.replace(temporary, path)
-    prune_newest(handoff_dir(), ".md", keep_count(HANDOFF_KEEP_ENV, DEFAULT_HANDOFF_KEEP), protected=path)
+    replace_handoff(path, content)
 
 
 def cmd_handoff_prompt(p):
@@ -1921,8 +1941,10 @@ def cmd_handoff_save(p):
 
 
 def handoff_note(facts, sid):
-    """One line pointing a new session at open work on this branch; "" when there is none."""
+    """One line pointing a new session at the project's open work; "" when there is none."""
     path = handoff_path(facts)
+    if not path:
+        return ""
     sections = read_sections(path)
     status = header_field(sections, "Status")
     if not status.startswith("**open**") or header_field(sections, "Session") == sid:
@@ -1930,7 +1952,7 @@ def handoff_note(facts, sid):
     request = (sections.get("Requests (newest first)") or ["(unknown)"])[0]
     return ("HANDOFF: unfinished work on %s, %s, updated %s: \"%s\". If the user continues it, read %s "
             "instead of re-exploring; otherwise ignore it." % (
-                facts["branch"], status.replace("**", ""), header_field(sections, "Updated"),
+                header_field(sections, "Branch"), status.replace("**", ""), header_field(sections, "Updated"),
                 one_line(request, HANDOFF_REMINDER_REQUEST_CHARS), path))
 
 
