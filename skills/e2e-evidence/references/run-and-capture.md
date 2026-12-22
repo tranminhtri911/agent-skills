@@ -43,7 +43,7 @@ Do not install packages or browsers without the user's approval.
 ## 3. Capture rules
 
 - At least one screenshot per step with an expected result, taken after the screen settled (spinner gone, estimate recalculated, toast shown).
-- The value under test is inside the image and framed (section 4). Long forms: scroll to the section or capture the element; the next part is `step02b_...`.
+- The value under test is inside the image and framed (section 4). Long forms: scroll to the section and capture the whole screen again, never one element; the next part is `step02b_...`.
 - Names `stepNN[a-z]_<what-is-shown>.png`, lowercase, words joined by `-`: `step03b_booking-detail-amounts-qty3.png`.
   - Preconditions `step00a_...`; extra proof `extra_...`; one image for two steps `step02-03_...`.
 - Viewport 1440×900 for the whole task, unless the case is about another device.

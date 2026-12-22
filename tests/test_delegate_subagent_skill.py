@@ -197,7 +197,7 @@ class DelegateSubagentRoutingTest(unittest.TestCase):
         # plan grew contexts to 800-930k tokens; idle cache expiries re-wrote up to 892k at once.
         router = read(REPO_ROOT / "skills" / "dev-orchestrate" / "SKILL.md")
         budget = router.split("## Context budget (CTX-010)", 1)[1].split("\n## ", 1)[0]
-        for phrase in ("`/compact`", "`/clear`", "steps away", "1280 px", "about 40 images", "--search"):
+        for phrase in ("`/compact`", "`/clear`", "steps away", "about 40 images", "--search"):
             self.assertIn(phrase, budget)
         rules = read(REPO_ROOT / "tools" / "agent-rules.md")
         self.assertIn("Context budget (CTX-010)", rules)

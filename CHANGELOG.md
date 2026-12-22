@@ -2,6 +2,16 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.46 (2026-12-22)
+
+Every screenshot shows the whole screen and is kept whole. Before, only E2E evidence was; other screenshots were captured by element and opened cropped, at most 1280 px.
+
+- CTX-010 (dev-orchestrate, agent rules, plan): any screenshot is kept and opened as captured, never cropped or resized.
+- verify-ui: no element or clip capture; content below the fold uses `--full-page` or a second whole-screen capture.
+- e2e-evidence: a long form is scrolled and captured again as a whole screen, no longer by element.
+- Context is saved by opening fewer images: each once, about 40 per context, text checked in the DOM.
+- Other skills change their version line only.
+
 ## 1.0.45 (2026-12-22)
 
 One handoff file per project, kept inside it. Before, `~/.devskills/handoff/` held one file per project branch, the newest 10 of all projects.

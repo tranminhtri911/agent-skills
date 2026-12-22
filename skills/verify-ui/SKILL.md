@@ -2,7 +2,7 @@
 name: verify-ui
 description: "Use when inspecting rendered web or mobile UI, diagnosing layout defects, capturing screenshots or running UI E2E. Triggers (vi): kiểm tra UI, review giao diện, kiểm tra responsive, vỡ layout, tràn chữ, chụp màn hình."
 metadata:
-  version: "1.0.45"
+  version: "1.0.46"
   suite: devskills
 ---
 
@@ -75,6 +75,7 @@ Checklist per state and common issues: [visual-checklist.md](references/visual-c
 Images stay in the context for every later call, about 1.4–1.8k tokens each (CTX-010):
 
 - Assert text, values and structure from the DOM or the accessibility snapshot. Open an image only for layout and visual checks.
-- Capture the element or region under review at most 1280 px wide, not the full page at device resolution.
+- Every screenshot shows the whole screen, whatever tool takes it: no element or clip capture. Content below the fold: add `--full-page`, or scroll and capture the whole screen again.
+- Keep and open the image as captured, never cropped or resized. Save context with fewer images, not smaller ones.
 - Open each image once; record the finding instead of re-opening it.
 - More than about 40 images for one task: split by screen into fresh runner subagents (E2E-016).

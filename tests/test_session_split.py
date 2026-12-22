@@ -220,8 +220,22 @@ class E2EOutputLogTest(unittest.TestCase):
         self.assertIn("never `raw/`", rule)
         self.assertIn("DS evidence prepare", rule)
         self.assertNotIn("1280", read(SKILLS / "e2e-evidence" / "SKILL.md"), "no resized copy any more")
-        self.assertIn("evidence images whole", read(SKILLS / "dev-orchestrate" / "SKILL.md"))
+        self.assertIn("E2E evidence: the framed `output/` image", read(SKILLS / "dev-orchestrate" / "SKILL.md"))
         self.assertIn("Rules (E2E-001…E2E-019)", read(SKILLS / "e2e-evidence" / "SKILL.md"))
+
+    def test_every_screenshot_is_the_whole_screen_and_is_never_cropped(self):
+        """Not only E2E evidence: a crop hides what surrounds the value, so no rule may ask for one."""
+        budget = read(SKILLS / "dev-orchestrate" / "SKILL.md").split("## Context budget (CTX-010)", 1)[1].split("\n## ", 1)[0]
+        plan = read(REPO_ROOT / "docs" / "developer_skills_python_plan.md")
+        plan_rule = next(line for line in plan.splitlines() if line.startswith("- **CTX-010"))
+        for text in (budget, read(REPO_ROOT / "tools" / "agent-rules.md"), plan_rule, read(SKILLS / "verify-ui" / "SKILL.md")):
+            self.assertIn("whole screen", text)
+            self.assertIn("never cropped or resized", text)
+            self.assertNotIn("1280 px", text)
+        self.assertNotIn("Capture the element or region", read(SKILLS / "verify-ui" / "SKILL.md"))
+        self.assertNotIn("Capture viewport/element", plan)
+        for reference in sorted((SKILLS / "e2e-evidence" / "references").glob("*.md")):
+            self.assertNotIn("capture the element", read(reference).lower(), reference.name)
 
     def test_eval_scenario_covers_the_output_log(self):
         scenarios = json.loads(read(REPO_ROOT / "evals" / "scenarios.json"))["scenarios"]

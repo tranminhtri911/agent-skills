@@ -3,7 +3,7 @@
 | Mistake | Fix |
 | --- | --- |
 | "PASS" because the save button worked | Open the saved record and compare its values with the expected result |
-| The screenshot cuts off the line being checked | Scroll or capture the element; take `step02b` |
+| The screenshot cuts off the line being checked | Scroll to it and capture the whole screen again as `step02b` |
 | Only the framed image saved: the original screen is lost | Capture `raw/stepNN_….png` first, then frame and capture `stepNN_….png` (E2E-004) |
 | A full screen with nothing marked: the reader hunts for the value | Red frames on the area, title and values before capturing (E2E-004) |
 | `Screenshot 2026-11-18 at 16.37.12.png` in the folder | Rename to `stepNN_<what-is-shown>.png` after checking which step it proves |
