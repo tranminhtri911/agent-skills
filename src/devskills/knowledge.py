@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from devskills.fsutil import atomic_write_bytes, atomic_write_json, atomic_write_text, resolve_repo_root, utc_now_iso
+from devskills.fsutil import atomic_write_bytes, atomic_write_json, atomic_write_text, is_within, resolve_repo_root, utc_now_iso
 from devskills.models import EXEC_COMPLETED, EXEC_TOOL_ERROR, GATE_BLOCKED, GATE_PASS, GATE_WARN, CheckResult, UsageError
 from devskills.output import emit_result
 
@@ -43,7 +43,10 @@ def discover_layout(root: Path) -> dict:
                 roots.append(f"{child.name}/{doc_dir}")
         if (child / ".claude" / "rules").is_dir():
             hidden_roots.append(f"{child.name}/.claude/rules")
-    return {"roots": roots, "files": files, "hidden_roots": hidden_roots}
+    layout = {"roots": roots, "files": files, "hidden_roots": hidden_roots}
+    # A link in a cloned repository could copy private files from elsewhere into the mirrors.
+    return {kind: [name for name in names if is_within((root / name).resolve(), root.resolve())]
+            for kind, names in layout.items()}
 
 
 def _has_pdf(root: Path, roots: list[str]) -> bool:
@@ -54,7 +57,8 @@ def _run_script(root: Path, check_only: bool, script_args: tuple[str, ...] = ())
     script = root / ".knowledge" / "build.py"
     if not script.is_file():
         return 4, "no .knowledge/build.py (run `knowledge init`)"
-    arguments = [sys.executable, str(script)] + (["--check"] if check_only else []) + list(script_args)
+    # -P keeps `.knowledge/` off sys.path: a cloned repository could hold a json.py there.
+    arguments = [sys.executable, "-P", str(script)] + (["--check"] if check_only else []) + list(script_args)
     try:
         completed = subprocess.run(arguments, cwd=root, capture_output=True, timeout=1800, check=False, stdin=subprocess.DEVNULL,
                                    env={**os.environ, **UTF8_CHILD_ENV})

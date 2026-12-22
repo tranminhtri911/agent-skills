@@ -2,6 +2,15 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.49 (2026-12-22)
+
+Security: opening a session in a cloned repository could run its code. 1.0.48 also built the index in a `.knowledge/` folder that held no index, and Python could import a module such as `json.py` from it.
+
+- The session hook creates an index only when `.knowledge` does not exist at all.
+- `ds.py knowledge` runs `build.py` with `python -P`, as the hook already did, so nothing is imported from the repository.
+- An index with links, or whose `config.json` points outside the project, is not refreshed automatically; `knowledge init` skips documents linked from outside.
+- Skills change their version line only.
+
 ## 1.0.48 (2026-12-22)
 
 Project files are created in the project being worked on. Before, a project without its own git inside a parent repository (for example `Projects/pet/aws`) wrote them to that parent.

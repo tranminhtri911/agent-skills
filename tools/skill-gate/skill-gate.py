@@ -2160,17 +2160,42 @@ def installed_knowledge_cli():
 
 
 def can_create_knowledge(root):
-    """True for a project with documents, no index yet, and an installed skill to build it.
+    """True for a project with documents, no `.knowledge` of any kind, and an installed skill to build it.
 
-    A `.knowledge` folder with only leftovers (mirrors, data) is completed; one with an index or script, or a link,
-    is never touched.
+    Whatever is already there may have come with a cloned repository (links, modules that shadow the standard
+    library), so building in it needs the user.
     """
-    folder = os.path.join(root, ".knowledge")
-    kept = any(os.path.lexists(os.path.join(folder, name)) for name in ("INDEX.md", "build.py", "config.json"))
-    if kept or os.path.islink(folder) or not installed_knowledge_cli():
+    if os.path.lexists(os.path.join(root, ".knowledge")) or not installed_knowledge_cli():
         return False
     return (any(os.path.isdir(os.path.join(root, name)) for name in KNOWLEDGE_DOC_DIRS)
             or any(os.path.isfile(os.path.join(root, name)) for name in KNOWLEDGE_GUIDE_FILES))
+
+
+def knowledge_stays_inside(root):
+    """True when the index of `root` neither reads nor writes outside it: no links in `.knowledge`, and every
+    configured source resolves inside the project. A cloned repository supplies both."""
+    folder, real_root = os.path.join(root, ".knowledge"), os.path.realpath(root)
+    if os.path.islink(folder):
+        return False
+    for current, folders, files in os.walk(folder):
+        if current == folder and ".venv" in folders:
+            folders.remove(".venv")  # the user's optional PDF environment holds links; the build never uses it
+        if any(os.path.islink(os.path.join(current, name)) for name in folders + files):
+            return False
+    try:
+        with open(os.path.join(folder, "config.json"), encoding="utf-8") as handle:
+            config = json.load(handle)
+    except FileNotFoundError:
+        return True  # the generator's defaults name only folders of the project
+    except (OSError, ValueError):
+        return False
+    for name in [entry for key in ("roots", "files", "hidden_roots") for entry in config.get(key, [])]:
+        path = os.path.join(root, name)
+        for target in (path, *glob.glob(path)):
+            real_target = os.path.realpath(target)
+            if real_target != real_root and not real_target.startswith(real_root + os.sep):
+                return False
+    return True
 
 
 def knowledge_python(script, *arguments):
@@ -2228,10 +2253,10 @@ def run_knowledge_refresh(root):
             handle.flush()
             if can_create_knowledge(root):
                 command = [sys.executable, installed_knowledge_cli(), "knowledge", "init", "--repo", root, "--local-only"]
-            elif script_sha256(script) in trusted_generator_hashes():
+            elif script_sha256(script) in trusted_generator_hashes() and knowledge_stays_inside(root):
                 command = knowledge_python(script)
             else:
-                handle.write("skipped: build.py is not the installed devskills generator\n")
+                handle.write("skipped: build.py is not the installed devskills generator, or the index leaves the project\n")
                 return
             try:
                 completed = subprocess.run(command, cwd=root, stdin=subprocess.DEVNULL, stdout=handle,
@@ -2341,6 +2366,9 @@ def knowledge_refresh_note(root):
         return ("KNOWLEDGE: automatic refresh skipped: .knowledge/build.py is not the installed devskills generator "
                 "(an older version or edited). In your own project, `DS knowledge build --refresh-script` updates it "
                 "once; never run an unknown build.py.")
+    if not knowledge_stays_inside(root):
+        return ("KNOWLEDGE: automatic refresh skipped: .knowledge has a link or a config.json entry that points outside "
+                "the project. Check them before running build.py.")
     try:
         check = subprocess.run(knowledge_python(script, "--check"), cwd=root, stdin=subprocess.DEVNULL,
                                capture_output=True, text=True, encoding="utf-8", errors="replace",

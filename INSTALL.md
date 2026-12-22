@@ -157,7 +157,8 @@ The same SessionStart hook keeps a project's `.knowledge` index usable:
 - Lock and log in `~/.devskills/knowledge-refresh/` (newest 20 logs); one rebuild at a time, a lock older than 31 minutes is treated as abandoned.
 - A failed rebuild is named in the next session's note by its exit code only.
 - A project in git with documents but no `.knowledge/` gets one, built the same way by the installed skill. It ignores itself in git; run `DS knowledge init --force` to make it committable.
-- A `.knowledge/` that holds only leftovers (no `INDEX.md`, `build.py` or `config.json`) is completed; any other existing one is not replaced.
+- An index with a link inside `.knowledge/`, or a `config.json` entry that points outside the project, is not refreshed; linked documents from outside are never indexed automatically.
+- An existing `.knowledge/` without `build.py`, even an empty one, is left alone because it may have come with a cloned repository; run `DS knowledge init` in your own project.
 - `DEVSKILLS_KNOWLEDGE_AUTO=off` turns both off. `SKILL_GATE=off` and `DEVSKILLS_HANDOFF=off` do not.
 
 ### Project brief

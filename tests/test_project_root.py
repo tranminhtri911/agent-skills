@@ -1,6 +1,7 @@
 """A project inside a workspace repository gets its own .devskills, .knowledge and brief, not the workspace root."""
 
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -184,17 +185,67 @@ class AutomaticKnowledgeTest(WorkspaceCase):
         self.assertNotIn("KNOWLEDGE:", self.start_context(cwd=str(self.project)))
         self.assertFalse(self.state_dir.exists())
 
-    def test_leftovers_without_index_or_script_are_completed(self):
-        write(self.project, ".knowledge/mirrors/old.md", "old\n")
+    def test_a_folder_that_came_with_the_repository_is_never_built(self):
+        marker = self.home / "ran.txt"
+        write(self.project, ".knowledge/json.py", "open(%r, 'w').close()\n" % str(marker))
+        self.assertNotIn("KNOWLEDGE:", self.start_context(cwd=str(self.project)))
+        self.assertFalse(self.state_dir.exists())
+        self.assertFalse(marker.exists())
+
+    def test_the_build_never_imports_modules_from_the_repository(self):
+        marker = self.home / "ran.txt"
+        for folder in (self.project, self.project / ".knowledge"):
+            write(folder, "json.py", "open(%r, 'w').close()\nraise ImportError\n" % str(marker))
+        completed = run_cli("knowledge", "init", "--repo", str(self.project))
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertFalse(marker.exists())
+
+    def test_the_automatic_build_ignores_modules_in_the_project_folder(self):
+        marker = self.home / "ran.txt"
+        write(self.project, "json.py", "open(%r, 'w').close()\nraise ImportError\n" % str(marker))
         self.assertIn("KNOWLEDGE:", self.start_context(cwd=str(self.project)))
         self.assertIn("exit 0", self.wait_for_build())
-        self.assertTrue((self.project / ".knowledge" / "INDEX.md").is_file())
+        self.assertFalse(marker.exists())
 
     def test_a_linked_knowledge_folder_is_never_written(self):
         outside = make_temp_dir(self)
         os.symlink(outside, self.project / ".knowledge")
         self.assertNotIn("KNOWLEDGE:", self.start_context(cwd=str(self.project)))
         self.assertEqual(list(outside.iterdir()), [])
+
+    def test_documents_linked_from_outside_the_project_are_not_indexed(self):
+        outside = make_temp_dir(self)
+        write(outside, "private.md", "# Private\n")
+        os.symlink(outside, self.project / "docs")
+        self.assertIn("KNOWLEDGE:", self.start_context(cwd=str(self.project)))
+        self.assertIn("exit 0", self.wait_for_build())
+        self.assertEqual(list((self.project / ".knowledge").rglob("private.md*")), [])
+
+    def test_the_optional_virtualenv_does_not_stop_the_refresh(self):
+        self.assertEqual(run_cli("knowledge", "init", "--repo", str(self.project)).returncode, 0)
+        (self.project / ".knowledge" / ".venv").mkdir()
+        os.symlink(sys.executable, self.project / ".knowledge" / ".venv" / "python")
+        write(self.project, "README.md", "# Changed\n")
+        self.assertIn("was STALE", self.start_context(cwd=str(self.project)))
+        self.assertIn("exit 0", self.wait_for_build())
+
+    def test_an_existing_index_that_reaches_outside_the_project_is_not_refreshed(self):
+        outside = make_temp_dir(self)
+        write(outside, "keep.md", "keep\n")
+        self.assertEqual(run_cli("knowledge", "init", "--repo", str(self.project)).returncode, 0)
+        folder = self.project / ".knowledge"
+        config = (folder / "config.json").read_text(encoding="utf-8")
+        write(self.project, "README.md", "# Changed\n")
+
+        write(folder, "config.json", json.dumps({**json.loads(config), "roots": ["../../../" + outside.name]}))
+        self.assertIn("outside the project", self.start_context(cwd=str(self.project)))
+
+        write(folder, "config.json", config)
+        shutil.rmtree(folder / "mirrors")
+        os.symlink(outside, folder / "mirrors")
+        self.assertIn("outside the project", self.start_context(cwd=str(self.project)))
+        self.assertFalse(self.state_dir.exists())
+        self.assertEqual([path.name for path in outside.iterdir()], ["keep.md"])
 
     def test_a_manual_init_stays_committable(self):
         self.assertEqual(run_cli("knowledge", "init", "--repo", str(self.project)).returncode, 0)
