@@ -1,4 +1,4 @@
-# Fallback matrix (plan §22.2)
+# Fallback matrix
 
 | Failure | Default action | Forbidden |
 | --- | --- | --- |

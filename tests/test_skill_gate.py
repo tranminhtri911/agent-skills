@@ -58,6 +58,10 @@ class PromptRoutingTest(unittest.TestCase):
         ("flow này Ok đảm bảo chất lượng nhung ôtis ưu token chư", [], ["review-security"]),
         ("refresh token hết hạn thì app bị logout, sửa đi", ["review-security"], []),
         ("token của API bị lộ trong log", ["review-security"], []),
+        # "push" in the user's requests is git's; a push message names the notification or the web push.
+        ("xong thì commit + push + install đi", ["review-code"], ["design-reliability"]),
+        ("gửi push notification khi có lịch mới", ["design-reliability"], []),
+        ("thêm web push cho app lịch", ["design-reliability"], []),
     ]
 
     def test_requests_route_to_the_skills_their_work_touches(self):
@@ -592,6 +596,47 @@ class HookEndToEndTest(unittest.TestCase):
         self.assertIn("change-database", self.hook("stop")["reason"])
         self.say("Skills applied: implement-frontend\nSkipped skill: implement-frontend — Not needed.")
         self.assertIn("'Skills applied' names skills never loaded", self.hook("stop")["reason"])
+
+    # Measured on the user's sessions up to 2026-12-24: 88 of 91 blocks for "unloaded" claims hit a reply that explained
+    # why a skill was not used; each block re-sent the whole context once more.
+    def test_explaining_why_a_skill_was_not_used_is_not_a_claim(self):
+        self.load("dev-orchestrate")
+        for explanation in (
+            "\nSkipped skill: code-style, verify-ui — chỉ đọc",
+            "\n**Skipped skill:** code-style — chỉ đọc",
+            "\n- Skipped skill: code-style / verify-ui: không có diff",
+            "\nSkipped skill: change-database (TX-001) — không có migration",
+            ". Skipped skill: review-security, vì chỉ đọc source.",
+            ". Không nạp review-security, verify-ui vì chỉ sửa câu chữ.",
+            ". `implement-backend` không áp dụng vì chỉ là câu hỏi.",
+            ". I didn't load review-security because nothing touched secrets.",
+            "; design-reliability không áp dụng, vì không có job.",
+            "\n- implement-backend: không sửa code server",
+        ):
+            with self.subTest(explanation=explanation):
+                self.say("Xong.\n\n**Skills applied:** dev-orchestrate (ROUTE-001: chỉ đọc)" + explanation)
+                self.assertIsNone(self.hook("stop"))
+
+    def test_an_unloaded_claim_is_still_caught_next_to_an_explanation(self):
+        self.load("dev-orchestrate")
+        for report in (
+            "Skills applied: dev-orchestrate (ROUTE-001), design-reliability (dừng ngay, không gửi xuống máy)",
+            "Skills applied: dev-orchestrate, design-reliability (REL-001), không nạp verify-ui vì không có UI",
+            "Skills applied\n- dev-orchestrate: ROUTE-001\n- design-reliability: REL-001, không đổi job\n- verify-ui: không có UI",
+        ):
+            with self.subTest(report=report):
+                self.say("Xong.\n\n" + report)
+                reason = self.hook("stop")["reason"]
+                self.assertIn("design-reliability", reason)
+                self.assertNotIn("verify-ui", reason)
+
+    def test_one_skip_line_may_name_several_skills(self):
+        self.hook("prompt", prompt="phân tích lỗi app bị treo")
+        self.load("dev-orchestrate")
+        self.say("Đã phân tích.\nSkipped skill: `implement-frontend`, review-performance — lỗi nằm ở tiến trình nền.")
+        self.assertIsNone(self.hook("stop"))
+        self.say("Đã phân tích.\nSkipped skill: implement-frontend, review-performance")
+        self.assertIn("implement-frontend", self.hook("stop")["reason"], "a skip needs its reason")
 
     def test_prompt_does_not_repeat_the_route_when_its_skills_are_already_loaded(self):
         prompt = "phân tích lỗi app bị treo"

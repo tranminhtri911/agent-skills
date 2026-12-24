@@ -1,5 +1,7 @@
 # Developer skills checklist audit
 
+> History, not the current state: since then the skill gate is installed by default (`--without-skill-gate` opts out), the CI workflow was removed and the suite grew to 21 skills. README and INSTALL describe today's behavior.
+
 Review date: 2026-11-17. Baseline: `8d15642e450dc9f5824523db922ced3bac8c2832`, initially clean working tree.
 
 The supplied checklist combines reproduced defects, policy preferences and proposals for new products/tooling. It is not a list of twenty proven bugs. The changes below preserve cloud/remote-DB approvals, evidence honesty, scope controls and the user's commit identity/attribution policy.

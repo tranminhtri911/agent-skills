@@ -41,18 +41,23 @@ flowchart LR
         DC["discover-codebase"]
         IK["index-project-knowledge"]
         DS["design-change"]
+        SPEC["task-spec"]
     end
     subgraph build["Implement"]
         WM["write-maintainable-code"]
+        STY["code-style"]
+        DOC["code-documentation"]
         BE["implement-backend"]
         API["design-api"]
         FE["implement-frontend"]
         DB["change-database"]
         PF["review-performance"]
         RL["design-reliability"]
+        INF["design-infrastructure"]
     end
     subgraph verify["Verify"]
         TS["test-safely"]
+        EV["e2e-evidence"]
         UI["verify-ui"]
         SEC["review-security"]
         RC["review-code"]
@@ -60,7 +65,12 @@ flowchart LR
     ORC["dev-orchestrate<br/>(orchestration + dangerous-operation rules + report)"] --> understand
     ORC --> build
     ORC --> verify
+    ORC -.->|"large reads, independent runs"| SUB["delegate-subagent"]
     DC -.->|"no .knowledge yet"| IK
+    SPEC -.->|"options, risks"| DS
+    WM -.->|"loaded together"| STY
+    WM -.->|"new code to document"| DOC
+    TS -.->|"checklist cases"| EV
     BE -.-> API
     BE -.-> DB
     RL -.->|"simulate payment"| TS

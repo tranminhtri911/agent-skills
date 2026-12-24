@@ -2,6 +2,20 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.50 (2026-12-24)
+
+Fewer wasted turns, and an E2E capture sample that follows its own rules. Measured on the user's sessions up to 2026-12-24: 88 of 91 Stop blocks for "unloaded" claims hit a reply that explained why a skill was not used; each block re-sent the whole context.
+
+- Skill gate, Stop: a clause that says a skill was not used (`Skipped skill: …`, "không nạp … vì …") is no longer read as a claim, unless a rule ID follows the name. Replayed on the 91 blocked replies, only the 3 real claims are still blocked.
+- One `Skipped skill: a, b — reason` line may name several skills. The reason is still required, and safety skills still cannot be skipped.
+- Routing: `push` alone is git's, so "commit + push + install" no longer asks for design-reliability.
+- e2e-evidence: the capture sample saves the unframed original and the framed image of the same view, at device scale 2, with a caption and the label language check. Before, it saved no original, and drawing the frames scrolled the page.
+- e2e-evidence: every document sends step images to `output/` and `raw/`; Claude Code uses no tracker; the log example is in `references/output-log.md`, which the runner agent can open. SKILL.md is 270 words shorter.
+- discover-codebase links `project-conventions.md`, which no document led to; `validate-skills` now reports such files (`SKILL-ORPHAN-REFERENCE`).
+- Handoff: key lines no longer keep stray `**`.
+- Documents: FLOW.md shows all 21 skills, README lists `style` and every `evidence` action, and the audit of 2026-11-17 is marked as history. Skills no longer point to sections of the plan, which is not installed with them.
+- Other skills change their version line only.
+
 ## 1.0.49 (2026-12-22)
 
 Security: opening a session in a cloned repository could run its code. 1.0.48 also built the index in a `.knowledge/` folder that held no index, and Python could import a module such as `json.py` from it.

@@ -1,4 +1,4 @@
-# Integrity without database foreign keys (plan §14.2)
+# Integrity without database foreign keys
 
 Use this reference only when the project explicitly sets `foreign_key_policy = "discouraged"` or `"forbidden"`. The suite default is `"allowed"`; existing FKs remain untouched. A missing FK moves responsibility for referential integrity into the application, so it must be designed, not assumed.
 

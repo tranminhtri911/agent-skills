@@ -404,7 +404,7 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
     knowledge_search.add_argument("--skip-freshness-check", action="store_true", help="reuse a checked index when its sources have not changed")
     knowledge_search.set_defaults(handler="devskills.knowledge:run")
 
-    evidence = commands.add_parser("evidence", help="E2E/manual test evidence by checklist: init, checklist, frame, progress, report")
+    evidence = commands.add_parser("evidence", help="E2E/manual test evidence by checklist: init, checklist, frame, prepare, progress, report")
     evidence_actions = evidence.add_subparsers(dest="evidence_action", required=True, metavar="ACTION")
     evidence_init = evidence_actions.add_parser("init", help="create <root>/<task>/ and add the evidence root to .gitignore")
     evidence_checklist = evidence_actions.add_parser(

@@ -50,6 +50,17 @@ class SkillPackageTest(unittest.TestCase):
         self.assertTrue({"SKILL-NAME", "SKILL-DESCRIPTION-TRIGGER", "SKILL-NONPORTABLE-KEY", "SKILL-UNKNOWN-COMMAND",
                          "SKILL-BROKEN-LINK", "SKILL-SCRIPT-MISSING"} <= rules, rules)
 
+    def test_validator_reports_a_reference_that_no_document_links_to(self):
+        root = make_temp_dir(self)
+        write(root, "good-skill/SKILL.md", "---\nname: good-skill\ndescription: Use when testing\n---\n"
+                                          "Read [first](references/first.md).\n")
+        write(root, "good-skill/references/first.md", "Then [second](second.md#part).\n")
+        write(root, "good-skill/references/second.md", "# Part\n")
+        write(root, "good-skill/references/lost.md", "Only [first](first.md) is linked from here.\n")
+        findings = validate_skill(root / "good-skill", {"inspect"})
+        self.assertEqual([(finding.rule_id, os.path.basename(finding.path)) for finding in findings],
+                         [("SKILL-ORPHAN-REFERENCE", "lost.md")])
+
 
 class InstallerTest(unittest.TestCase):
     def setUp(self):

@@ -2,7 +2,7 @@
 name: discover-codebase
 description: "Use when tracing existing repository code, callers, data flow or the impact of a proposed change. Triggers (vi): đọc code, tìm code, code này chạy thế nào, luồng hiện tại, ảnh hưởng file nào, bảng nào bị tác động."
 metadata:
-  version: "1.0.49"
+  version: "1.0.50"
   suite: devskills
 ---
 
@@ -33,7 +33,7 @@ Build an evidence-based picture of a feature before editing: screens, routes, cl
 
 - CTX-006: never import or run application modules just to explore; read and parse statically.
 - AGENT-003: do not open `.env`, keys or credential files for context; `inspect` lists them without reading. Only target classification before a destructive or data-changing command (OPS-014) may read the connection-target keys (host, port, database name) of the env file the command loads, never printing or storing secret values.
-- CTX-009: new code extends the project's own bases, helpers and reference module; a new base class, helper, library or pattern needs a stated reason (nothing existing fits) in the design.
+- CTX-009: new code extends the project's own bases, helpers and reference module; a new base class, helper, library or pattern needs a stated reason (nothing existing fits) in the design. How to learn them and what to look for per stack: [project-conventions.md](references/project-conventions.md).
 - DES-007: note the patterns in use and the import direction between layers (reference module + `rg` on imports); they are the architecture to follow.
 - CODE-011: note the enums/choices/constant groups, settings and i18n catalogues the feature touches (`inspect` lists values and key constants) so the code uses them instead of literals.
 - CTX-008: claim understanding only for what you read ("the order flow"), not the whole system.

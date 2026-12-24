@@ -3,7 +3,7 @@
 
 Every prompt the user typed is routed again with the current gate (tools/skill-gate/skill-gate.py) and compared with
 what happened in that turn:
-  - skipped   the gate still requires a skill that Claude reported as `Skipped skill: <skill> — <reason>`;
+  - skipped   the gate still requires a skill that Claude reported as `Skipped skill: <skill>[, <skill>] — <reason>`;
   - blocks    Stop blocks the transcript recorded, and how many the current gate would still raise.
 Prompts whose required skills keep being skipped are candidates for a keyword exclusion and a routing test case.
 Every skill load and every Stop block costs tokens, so fewer misroutes means a smaller token quota.
@@ -90,7 +90,7 @@ def turns_of(path, gate):
                 if not isinstance(item, dict):
                     continue
                 if item.get("type") == "text":
-                    turn.skipped |= {name.lower() for _, name in gate.SKIPPED_SKILL_RE.findall(item.get("text", ""))}
+                    turn.skipped |= gate.skipped_skills(item.get("text", ""))
                 elif item.get("type") == "tool_use":
                     tool_input = item.get("input") or {}
                     skill_file = SKILL_FILE_RE.search(tool_input.get("file_path") or "")
@@ -106,7 +106,7 @@ def turns_of(path, gate):
 def would_block(turn, gate, code_change_check=True):
     """Skills the current gate would ask for at the end of this turn; without the code-change check as before 1.0.31."""
     valid_skips = turn.skipped - gate.STOP_REQUIRED  # as in the gate, a skip line never excuses a safety skill
-    missing = [s for s in turn.required if gate.norm(s) not in turn.loaded and s not in valid_skips]
+    missing = [s for s in turn.required if gate.norm(s) not in turn.loaded and gate.norm(s) not in valid_skips]
     if code_change_check and not turn.changed:
         missing = [s for s in missing if s not in gate.CHANGE_ONLY]
     return missing
@@ -130,7 +130,7 @@ def analyse(projects_dir, since, project, gate):
                 totals["blocked_turns"] += 1
                 totals["blocked_turns_still_blocked"] += bool(still_blocking)
             blocking.update(still_blocking)
-            for skill in turn.skipped & set(turn.required):
+            for skill in [s for s in turn.required if gate.norm(s) in turn.skipped]:
                 skipped[skill] += 1
                 excerpt = " ".join(turn.prompt.split())[:EXCERPT_CHARS]
                 if len(examples[skill]) < EXAMPLES_PER_SKILL and excerpt not in examples[skill]:

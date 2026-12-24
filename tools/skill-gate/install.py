@@ -127,12 +127,20 @@ def merge_claude_md(text, install):
     return text.rstrip("\n") + "\n"
 
 
+def uses_windows_line_endings(path):
+    """Whether an existing file uses CRLF, so that rewriting it keeps its line endings."""
+    if not os.path.isfile(path):
+        return False
+    with open(path, "rb") as fh:
+        return b"\r\n" in fh.read()
+
+
 def write(path, content, dry_run, log):
     if dry_run:
         log(f"  skill gate: would write {path}  (dry run)")
         return
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    newline = "\r\n" if os.path.isfile(path) and b"\r\n" in open(path, "rb").read() else "\n"  # keep line endings
+    newline = "\r\n" if uses_windows_line_endings(path) else "\n"
     with open(path, "w", encoding="utf-8", newline=newline) as fh:
         fh.write(content)
 
@@ -177,7 +185,10 @@ def apply(install=True, dry_run=False, claude_dir=None, log=print):
     if updated != raw or install:
         write(settings_path, updated, dry_run, log)
 
-    md = open(claude_md, encoding="utf-8-sig").read() if os.path.exists(claude_md) else ""
+    md = ""
+    if os.path.exists(claude_md):
+        with open(claude_md, encoding="utf-8-sig") as fh:
+            md = fh.read()
     new_md = merge_claude_md(md, install)
     if new_md != md:
         write(claude_md, new_md, dry_run, log)

@@ -90,6 +90,13 @@ class HandoffHookTest(HandoffCase):
         self.hook("handoff-save", last_assistant_message="- Next: add the migration")
         self.assertIn("add the migration", self.handoff_files()[0].read_text(encoding="utf-8"))
 
+    def test_key_lines_carry_no_bold_markers(self):
+        write(self.repo, "app/new.py", "x = 1\n")
+        self.hook("handoff-save", last_assistant_message="**Kết luận:** còn 1 lỗi\n- **Next:** sửa migration")
+        text = self.handoff_files()[0].read_text(encoding="utf-8")
+        self.assertIn("- Kết luận: còn 1 lỗi", text)
+        self.assertIn("- Next: sửa migration", text)
+
     def test_a_clean_tree_is_done_and_no_session_is_reminded(self):
         self.hook("handoff-prompt", prompt="giải thích luồng lưu")
         self.hook("handoff-save")

@@ -58,6 +58,7 @@ Do not install packages or browsers without the user's approval.
 Before every step screenshot draw red frames so the image says what it proves; clear them before the next action.
 
 - [ ] **Raw original first**: capture the unframed screen into `<case>/raw/<the step image's name>` (`raw/step02_memo-lines.png`), then frame and capture the step image into `<case>/output/` (`output/step02_memo-lines.png`), the whole screen, never cropped.
+  - Both show the same part of the page: `e2eHighlight` scrolls to its first target, so scroll first (section 5).
   - The raw copy proves a frame hides nothing and is the base for framing again.
   - Retake a step → retake both.
   - `DS evidence report` flags a step image without its raw copy (`EVIDENCE-RAW-MISSING`).
@@ -97,7 +98,7 @@ Load it from `<skill dir>/assets/highlight.js`; a browser tool that only evaluat
 ]
 ```
 
-- [ ] Run `DS evidence frame --image "<case>/Screenshot … .png" --output <case>/step03_pdf-total.png --targets <scratch>/targets.json`:
+- [ ] Run `DS evidence frame --image "<case>/Screenshot … .png" --output <case>/output/step03_pdf-total.png --targets <scratch>/targets.json`:
   - the original moves to `<case>/raw/` under the step name (the report ignores sub folders); a retake replaces it;
   - the framed image gets the step name, no separate rename;
   - labels are drawn as `<system language> (<Vietnamese>)`; the system language comes from the checklist's `system_language` (or `--system-language`);
@@ -116,6 +117,8 @@ const { chromium } = require('playwright'); // an installed copy; do not add it 
   const caseId = '<case-id>';
   const caseDir = `/abs/path/<root>/<task>/${caseId}_<slug>`;
   const outputLog = '/abs/path/<root>/<task>/output.log'; // E2E-017: the whole run, one block per case
+  const highlightJs = '/abs/path/.claude/skills/e2e-evidence/assets/highlight.js';
+  const systemLanguage = 'ja'; // the checklist's system_language: every label is checked against it
   const write = (line) => fs.appendFileSync(outputLog, `${line}\n`);
   const clock = () => new Date().toISOString().slice(11); // HH:MM:SS.mmmZ
   const seconds = (since) => `${((Date.now() - since) / 1000).toFixed(1)}s`;
@@ -132,8 +135,9 @@ const { chromium } = require('playwright'); // an installed copy; do not add it 
   write(`[${caseId}] start ${new Date().toISOString()} · run 1 · main`);
   write(`  Folder   : ${caseId}_<slug>`);
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo' });
-  const highlightJs = '/abs/path/.claude/skills/e2e-evidence/assets/highlight.js';
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: 'ja-JP', timezoneId: 'Asia/Tokyo',
+  });
   page.on('response', (response) => { // every HTTP call of the app, under the step that made it
     const request = response.request();
     if (['document', 'xhr', 'fetch'].includes(request.resourceType())) {
@@ -141,33 +145,44 @@ const { chromium } = require('playwright'); // an installed copy; do not add it 
       log(request.method(), `${new URL(request.url()).pathname} → ${response.status()} ${body}`);
     }
   });
-  const shot = async (name) => {
-    await page.screenshot({ path: `${caseDir}/output/${name}.png`, fullPage: false }); // whole viewport, never clipped
+  const draw = (targets, options) => page.evaluate(
+    ([list, settings]) => window.e2eHighlight(list, settings), [targets, { language: systemLanguage, ...options }]);
+  const clearFrames = () => page.evaluate(() => window.e2eClearHighlight());
+  // One step: the unframed original in raw/ and the framed image in output/, the same whole view (E2E-004, E2E-018).
+  const shot = async (name, targets) => {
+    await page.addScriptTag({ path: highlightJs }); // again for every shot: a navigation drops it
+    const frames = await draw(targets); // scrolls to the first target and looks for all of them
+    const problem = frames.find((frame) => !frame.found || frame.languageWarning);
+    if (problem) {
+      log('ERROR', `frame target ${JSON.stringify(problem)}`);
+      write(`[${caseId}] stopped ${new Date().toISOString()} · ${seconds(caseStarted)} · fix the frame target of ${name}`);
+      throw new Error(JSON.stringify(problem)); // fix the target instead of capturing without its frame
+    }
+    await clearFrames();
+    await page.screenshot({ path: `${caseDir}/raw/${name}.png` });
+    await draw(targets, { scroll: false });
+    await page.screenshot({ path: `${caseDir}/output/${name}.png` }); // whole viewport, never clipped
+    await clearFrames();
     log('SHOT', `${name}.png`);
   };
   // ... log in with the test account the user gave (the response listener masks the password as ***)
   stepStart('01', '案件登録を開く', '入力フォームが表示される');
   await page.goto('http://127.0.0.1:8000/bookings/create');
-  await shot('step01_create-form');
+  await shot('step01_create-form', [
+    { kind: 'area', selector: '#booking-form', label: '手順1 · 案件登録の入力フォーム' },
+    { kind: 'title', text: '案件登録' },
+  ]);
   stepEnd('01');
   stepStart('02', '数量 3 を入力', 'カレンダーメモ = (1,100円)×3');
   await page.fill('#quantity', '3');
   log('FILL', '#quantity = 3');
   await page.waitForTimeout(1000); // the estimate recalculates after input
-  await page.addScriptTag({ path: highlightJs }); // again after every navigation: a new page drops it
-  const frames = await page.evaluate((targets) => window.e2eHighlight(targets), [
-    { kind: 'area', selector: '#calendar-memo-section' },
+  await shot('step02_memo-equipment-lines', [
+    { kind: 'area', selector: '#calendar-memo-section', label: '手順2 · カレンダーメモの備品' },
     { kind: 'title', text: 'カレンダーメモ' },
     { kind: 'value', selector: '#calendar-memo', line: '(1,100円)×3', label: '備品 = (1,100円)×3' },
   ]);
-  if (frames.some((frame) => !frame.found)) {
-    log('ERROR', `frame target not found ${JSON.stringify(frames)}`);
-    write(`[${caseId}] stopped ${new Date().toISOString()} · ${seconds(caseStarted)} · frame target not found`);
-    throw new Error(JSON.stringify(frames)); // fix the target instead of capturing without its frame
-  }
-  await shot('step02_memo-equipment-lines');
   stepEnd('02');
-  await page.evaluate(() => window.e2eClearHighlight());
   await browser.close();
   // the runner appends the Judge part and the `[<case-id>] end <RESULT> <time> · <duration>` line after judging (E2E-019)
 })();
@@ -176,7 +191,7 @@ const { chromium } = require('playwright'); // an installed copy; do not add it 
 - Selectors and URLs come from the real screens: read the page before writing the script.
 - A finished script is not a passed case: open every screenshot afterwards (procedure step 5).
 
-## 6. Track progress with a small model
+## 6. Progress lines and the fallback tracker
 
 The runner (main thread or a background subagent) appends to `<task>/progress.md` as each event happens (E2E-011). A runner subagent's brief carries these lines:
 
@@ -185,15 +200,16 @@ The runner (main thread or a background subagent) appends to `<task>/progress.md
 
 Relay:
 
-- Ask the background runner to send each case result, NG and stop to the main conversation when the host can deliver them mid-run.
-- If the runner cannot relay updates and a separate background agent can, start one read-only tracker with the first runner: in Claude Code `subagent_type: "general-purpose"`, `model: "haiku"`, `effort: "low"` and the brief below.
+- **Claude Code: no tracker.** A Monitor on `progress.md` reports NG and stops at no model cost ([run-progress.md](run-progress.md#who-tells-the-user)).
+- Another host: ask the background runner to send each case result, NG and stop to the main conversation when the host can deliver them mid-run.
+- If the runner cannot relay updates and a separate background agent can, start one read-only tracker with the first runner (`model: "haiku"` or the host's smallest model, low effort) and the brief below.
 - Announce it as `▶ Session E2E <task> tracker · model haiku · effort low`. One tracker covers the whole run, batches included (E2E-016).
 
 ```
 Goal: tell the user how far the E2E run of task <task> has got, while it runs.
 Command: python3 "<e2e-evidence skill dir>/scripts/ds.py" evidence progress --task <task> --wait 90
   (working directory: <repository root>). Run it again each time it returns.
-Send to the main conversation (SendMessage to "main"), one line each, only when something moved:
+Send to the main conversation, one line each, only when something moved:
 - a case got its result:   E2E <task> · <done>/<total> done · OK n · NG n · now <case-id> step NN/MM
 - a log line with NG:      NG <case-id> step NN: expected <value> / screen <value>   (copy the values from the log line)
 - a log line with stopped: STOP <case-id>: <what is needed>

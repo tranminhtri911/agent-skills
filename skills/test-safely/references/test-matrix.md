@@ -1,4 +1,4 @@
-# Test matrix by situation (plan §19.2)
+# Test matrix by situation
 
 ## Derive scenarios from the real flow
 
@@ -9,7 +9,7 @@
 
 ## What each test double proves
 
-Mocks prove interactions; fakes prove simple domain behavior; stateful simulators prove timeouts/duplicates/out-of-order; only a real disposable DB proves SQL/locking/migrations (plan §18.3).
+Mocks prove interactions; fakes prove simple domain behavior; stateful simulators prove timeouts/duplicates/out-of-order; only a real disposable DB proves SQL/locking/migrations.
 
 ## Affected tests with CodeGraph
 

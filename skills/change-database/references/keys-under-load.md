@@ -55,7 +55,7 @@ FK-free integrity (fk-free-integrity.md) adds parent locks or conditional insert
 | Risk | Rule |
 | --- | --- |
 | Deadlock: batch locks `orders` then `order_items`, new code locks `order_items` then `orders` | Follow the lock order the existing large transactions already use (parent → child is the usual one); write the order in the use-case docstring (TX-005) |
-| New code blocked for the whole batch duration | The batch updates in chunks with a commit per chunk (MIG-003, plan §11), so no lock is held longer than one chunk |
+| New code blocked for the whole batch duration | The batch updates in chunks with a commit per chunk (MIG-003), so no lock is held longer than one chunk |
 | Parent check stronger than needed | PostgreSQL: `SELECT … FOR KEY SHARE` for "parent must exist and keep its key" — compatible with ordinary `UPDATE`s of non-key columns; use `FOR UPDATE` only when the parent's data changes. MySQL: `FOR SHARE`, and expect gap locks under REPEATABLE READ |
 | Updates of key columns | An `UPDATE` touching a PK/unique column takes the strongest row lock (PostgreSQL `FOR UPDATE`) and blocks every child check on that parent; keep keys immutable |
 | Delete parent checks children without an index | The existence check scans the child table while holding the parent lock: index every reference column, composite with `tenant_id` (DB-001, fk-free-integrity.md §4) |

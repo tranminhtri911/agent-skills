@@ -5,7 +5,7 @@
 **Run and capture (E2E-004).** Detail: [run-and-capture.md](run-and-capture.md#4-frame-what-the-step-checks).
 
 - Drive the steps: the project's E2E suite through test-safely, else the browser step by step, else the user's screenshots of a manual run.
-- At least one screenshot per step with an expected result, straight into the case folder, value under test inside the image.
+- At least one screenshot per step with an expected result, value under test inside the image: framed in `<case>/output/`, its unframed original in `<case>/raw/`.
 - Names: `stepNN[a-z]_<what-is-shown>.png`; preconditions `step00[a-z]_…`; extra proof `extra_…`; one image for two steps `step02-03_…`.
 - Device scale 2 (`deviceScaleFactor: 2`, 1440×900 → 2880 px), or text blurs on a Retina screen.
 - Per step:
@@ -48,7 +48,7 @@
 
 **Report (E2E-007).** `DS evidence report --task <task>` writes the task's only report, `<task>/report.html`.
 
-- One self-contained file: the command resizes and embeds the screenshots (E2E-014).
+- One self-contained file: the command embeds the screenshots, lossless and at their captured size up to 2880 px (E2E-014).
 - Content:
   - verdict and counts;
   - every case grouped NG → BLOCKED → PARTIAL → NOT RUN → OK, with its reason and links to its block, folder and summary;

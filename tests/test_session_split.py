@@ -197,14 +197,18 @@ class E2EOutputLogTest(unittest.TestCase):
 
     def test_the_block_format_has_start_end_and_stop_lines(self):
         body = section("e2e-evidence", "## Action log per case (E2E-017)")
-        for line in ("==== setup start", "==== setup end", "==== run 4 start", "==== run 4 end",
-                     "[no75_1_stg-TC01] start", "[no75_1_stg-TC01] end OK", "  Step 01 start", "  Step 01 end",
-                     "  Judge ", "Observed :", '"password":"***"'):
-            self.assertIn(line, body)
         self.assertIn("No second log", body)
         self.assertIn("start line and an end line", body)
         self.assertIn("A rerun appends a new case block", body)
-        self.assertIn("] stopped ", body)
+        self.assertIn("(references/output-log.md)", body)
+        example = read(SKILLS / "e2e-evidence" / "references" / "output-log.md")
+        for line in ("==== setup start", "==== setup end", "==== run 4 start", "==== run 4 end",
+                     "[no75_1_stg-TC01] start", "[no75_1_stg-TC01] end OK", "  Step 01 start", "  Step 01 end",
+                     "  Judge ", "Observed :", '"password":"***"', "] stopped "):
+            self.assertIn(line, example)
+        runner = read(SKILLS / "e2e-evidence" / "agents" / "e2e-runner.md")
+        self.assertIn("`references/output-log.md`", runner, "the runner does not load SKILL.md, so it needs the file itself")
+        self.assertNotIn("SKILL.md E2E-017", runner)
 
     def test_runners_and_scripts_write_the_log(self):
         self.assertIn("case blocks to `output.log` (E2E-017)", section("e2e-evidence", "(E2E-016)"))

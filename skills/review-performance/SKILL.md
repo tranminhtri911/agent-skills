@@ -2,7 +2,7 @@
 name: review-performance
 description: "Use when diagnosing slow code, resource growth or bottlenecks in threads, queries, caches, workers or large streams. Triggers (vi): chạy chậm, lag, treo, tối ưu hiệu năng, rò rỉ bộ nhớ, N+1, cache."
 metadata:
-  version: "1.0.49"
+  version: "1.0.50"
   suite: devskills
 ---
 
@@ -20,7 +20,7 @@ Load each with the Skill tool before working on that part; dev-orchestrate route
 - Timeouts, queues, retries or back-pressure → **REQUIRED:** design-reliability.
 - Load or performance tests → **REQUIRED:** test-safely.
 
-## Pick the model by workload (plan §17.1)
+## Pick the model by workload
 
 | Workload | Use | Watch for |
 | --- | --- | --- |

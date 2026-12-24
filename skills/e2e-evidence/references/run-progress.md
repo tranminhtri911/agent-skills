@@ -38,7 +38,7 @@ Line shapes:
   - when the run's notification arrives, print `✔` with the counts from `DS evidence progress --task <task>`;
   - a Haiku tracker is no cheaper in Claude Code: its calls come on top, and each message it sends wakes the main thread too.
 - **Runner or host can deliver messages mid-run** → the runner sends each case result, NG and stop directly.
-- **Runner cannot relay, another background agent can** → one read-only **Haiku tracker** at effort `low`, with the [relay brief](run-and-capture.md#6-track-progress-with-a-small-model).
+- **Runner cannot relay, another background agent can** → one read-only **Haiku tracker** at effort `low`, with the [relay brief](run-and-capture.md#6-progress-lines-and-the-fallback-tracker).
 - **Host cannot send messages from a background subagent** → the main thread runs `DS evidence progress --task <task>` at each notification and when the user asks.
 
 ### Progress line for the chat

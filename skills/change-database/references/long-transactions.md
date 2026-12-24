@@ -16,7 +16,7 @@ One slow transaction rarely fails alone. It holds locks and a pooled connection;
 | --- | --- |
 | HTTP/payment/email/upload/sleep inside the transaction | After commit: `transaction.on_commit`, `DB::afterCommit`/`afterCommit` jobs, outbox (design-reliability). `check-code` flags `PY-SLOW-CALL-IN-TRANSACTION` / `PHP-SLOW-CALL-IN-TRANSACTION` |
 | Request-wide transaction: Django `ATOMIC_REQUESTS`, Spring `@Transactional` on controllers + open-session-in-view, middleware that wraps the request, streaming responses/generators consumed inside it | Transaction around the use case only; `spring.jpa.open-in-view=false`; build the response after commit |
-| Whole batch/import/report in one transaction | Chunks with a checkpoint committed per chunk (MIG-003, plan §11) |
+| Whole batch/import/report in one transaction | Chunks with a checkpoint committed per chunk (MIG-003) |
 | Hot row locked first, slow work after | Lock hot rows **last**, as the final short statement; or conditional `UPDATE`, append-only rows aggregated later, sharded counters |
 | `SELECT … FOR UPDATE` on a range or an unindexed predicate | Lock by primary key; index the predicate (gap/next-key locks in InnoDB) |
 | `BEGIN` in a console, admin script or paused debugger; exception path that neither commits nor rolls back | Context managers; server-side idle-in-transaction timeout; pool resets connections on return |

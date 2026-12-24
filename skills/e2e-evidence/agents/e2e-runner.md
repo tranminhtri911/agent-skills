@@ -37,7 +37,7 @@ Every call re-sends your whole context: judge each case in as few calls as possi
 1. **Open the case block** in `<task>/output.log`: `[<case-id>] start <ISO UTC> · run N · <kind>`, then the title (system language and Vietnamese), `Screens`, `Folder`.
 2. **Capture every step in one script run** (E2E-004):
    - viewport 1440×900, `deviceScaleFactor: 2`, the same for the whole task;
-   - per step: the unframed screen into `<case>/raw/<step image name>`, then red frames with `${CLAUDE_SKILL_DIR}/assets/highlight.js` (area with a caption in the system's language, title, each expected value), then the step image into `<case>/output/<step image name>`, the whole screen, never cropped;
+   - per step: scroll to the target, the unframed screen into `<case>/raw/<step image name>`, then red frames with `${CLAUDE_SKILL_DIR}/assets/highlight.js` (area with a caption in the system's language, title, each expected value), then the step image of the same view into `<case>/output/<step image name>`, the whole screen, never cropped;
    - names `stepNN[a-z]_<what-is-shown>.png`; preconditions `step00a_…`; extra proof `extra_…`;
    - capture after the screen settled; note the ids of records the run creates;
    - the script appends to `output.log`: `Step NN start <time>`, `Action`, `Expected`, each operation (`GOTO`, `CLICK`, `FILL`, `GET`/`POST` with status and payload, `SHOT`, `CREATED` …), `Step NN end <time> · <duration>`; secrets as `***`;
@@ -77,7 +77,7 @@ Then the next case.
 
 ## Logs and progress (E2E-011, E2E-017)
 
-- `output.log` (shape: SKILL.md E2E-017) is the run's only log: one block per case run, never interleaved, appended at once, never rebuilt from memory.
+- `output.log` (shape: `references/output-log.md`) is the run's only log: one block per case run, never interleaved, appended at once, never rebuilt from memory.
   - Every block (`==== run N`, `[<case-id>]`, `Step NN`) has start and end lines with time and duration.
   - Operation lines: `HH:MM:SS.mmmZ <KIND> <target> → <status> <payload>`.
   - A stop closes the open blocks: `[<case-id>] stopped <ISO UTC> · <duration> · <what is needed>`.

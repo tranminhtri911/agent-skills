@@ -923,6 +923,101 @@ class HighlightAssetTest(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
 
 
+# Stands in for the `playwright` package: records what the sample does, and that drawing frames scrolls the page.
+PLAYWRIGHT_STUB = """
+const fs = require('fs');
+const calls = [];
+let framed = false;
+let position = 'top';
+global.window = {
+  e2eHighlight(targets, options = {}) {
+    framed = true;
+    if (options.scroll !== false) {
+      position = JSON.stringify(targets[0]);
+    }
+    calls.push({ call: 'highlight', targets, options });
+    return targets.map((target, index) => ({ index, found: true }));
+  },
+  e2eClearHighlight() { framed = false; },
+};
+const page = {
+  on() {},
+  async goto() { framed = false; position = 'top'; },
+  async fill() {},
+  async waitForTimeout() {},
+  async addScriptTag() {},
+  async evaluate(run, argument) { return run(argument); },
+  async screenshot({ path }) { calls.push({ call: 'screenshot', path, framed, position }); },
+};
+const browser = {
+  async newPage(options) { calls.push({ call: 'newPage', options }); return page; },
+  async close() { fs.writeFileSync('calls.json', JSON.stringify(calls)); },
+};
+module.exports = { chromium: { async launch() { return browser; } } };
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class CaptureSampleTest(unittest.TestCase):
+    """The capture script agents copy from run-and-capture.md follows E2E-004, E2E-017 and E2E-018 itself."""
+
+    def setUp(self):
+        self.folder = make_temp_dir(self)
+        document = (REPO_ROOT / "skills/e2e-evidence/references/run-and-capture.md").read_text(encoding="utf-8")
+        script = re.search(r"```js\n(// capture\.cjs.*?)```", document, re.DOTALL).group(1)
+        script = script.replace("/abs/path/<root>/<task>", (self.folder / "task").as_posix())
+        (self.folder / "task").mkdir()
+        write(self.folder, "node_modules/playwright/index.js", PLAYWRIGHT_STUB)
+        (self.folder / "capture.cjs").write_text(script, encoding="utf-8")
+        completed = subprocess.run(["node", "capture.cjs"], cwd=self.folder, capture_output=True, text=True,
+                                   encoding="utf-8", check=False, timeout=60)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.calls = json.loads((self.folder / "calls.json").read_text(encoding="utf-8"))
+
+    def images(self, folder_name):
+        """The recorded screenshots saved in one folder of the case, by file name."""
+        shots = [call for call in self.calls if call["call"] == "screenshot"]
+        return {Path(shot["path"]).name: shot for shot in shots if Path(shot["path"]).parent.name == folder_name}
+
+    def test_every_step_has_a_raw_original_of_the_same_view_and_a_framed_image(self):
+        framed_images, originals = self.images("output"), self.images("raw")
+        self.assertEqual(len(framed_images), 2)
+        self.assertEqual(sorted(originals), sorted(framed_images))
+        for name, image in framed_images.items():
+            self.assertTrue(image["framed"], f"{name}: the step image has no frames")
+            self.assertFalse(originals[name]["framed"], f"{name}: the raw original is drawn on")
+            self.assertEqual(originals[name]["position"], image["position"], f"{name}: the page scrolled in between")
+
+    def test_the_page_and_the_labels_follow_the_capture_rules(self):
+        page_options = next(call["options"] for call in self.calls if call["call"] == "newPage")
+        self.assertEqual(page_options["viewport"], {"width": 1440, "height": 900})
+        self.assertEqual(page_options.get("deviceScaleFactor"), 2)
+        for call in self.calls:
+            if call["call"] == "highlight":
+                self.assertEqual(call["options"].get("language"), "ja")
+                self.assertTrue([target for target in call["targets"] if target.get("kind") == "area" and target.get("label")],
+                                "an area frame carries the caption of the step")
+
+    def test_the_log_has_a_block_per_step(self):
+        log = (self.folder / "task/output.log").read_text(encoding="utf-8")
+        for step in ("01", "02"):
+            self.assertIn(f"  Step {step} start ", log)
+            self.assertIn(f"  Step {step} end ", log)
+        self.assertEqual(log.count(" SHOT "), 2)
+
+
+class StepImageFolderTest(unittest.TestCase):
+    """Step images live in output/ and raw/ of the case (E2E-018); no document sends them to the case folder itself."""
+
+    def test_no_document_saves_a_step_image_straight_into_the_case_folder(self):
+        skill = REPO_ROOT / "skills/e2e-evidence"
+        documents = [skill / "SKILL.md", *skill.glob("references/*.md"), *skill.glob("agents/*.md"), *skill.glob("assets/*.js")]
+        for document in documents:
+            text = document.read_text(encoding="utf-8")
+            self.assertEqual(re.findall(r"<case(?: dir| folder)?>/step\w+", text), [], document.name)
+            self.assertNotIn("straight into the case folder", text, document.name)
+
+
 class MarkdownTest(unittest.TestCase):
     def test_tables_lists_and_escaping(self):
         rendered = evidence.markdown_html("# T\n\n| a | b |\n|---|---|\n| `x` | <b>y</b> |\n\n- one\n- **two**\n")

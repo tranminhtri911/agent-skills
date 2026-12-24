@@ -2,7 +2,7 @@
 name: design-change
 description: "Use when evaluating approaches, feasibility, impact, tradeoffs, rollout or risks for a repository change, including cross-system changes. Triggers (vi): đề xuất giải pháp, khả thi, phân tích tác động, lên kế hoạch, ước lượng, kiến trúc."
 metadata:
-  version: "1.0.49"
+  version: "1.0.50"
   suite: devskills
 ---
 
@@ -35,7 +35,7 @@ Follow the project's existing convention (look for `docs/`, `specs/`, `docs/spec
 
 Never leave plans only in chat or in random root files. After adding documents, rebuild the knowledge index if the project has one (`python3 .knowledge/build.py`). Record the memo as run evidence: `DS attest --run <id> --check-id design.memo --file docs/plans/<file>.md`.
 
-## Decision memo checklist (plan §8.1)
+## Decision memo checklist
 
 When the context map shows `code_graph.available`, take the blast radius for the memo from `codegraph impact <Symbol> --depth 2 --json` (read-only) instead of estimating it.
 

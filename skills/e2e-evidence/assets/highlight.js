@@ -2,21 +2,16 @@
  * e2e-evidence highlight (E2E-004): red frames drawn into the page just before a step screenshot, so whoever
  * opens the image sees at once which area, which title and which value the step checks.
  *
- * Capture the original, load, draw, capture, clear (Playwright; any browser tool that evaluates JavaScript
- * works the same way). Open the page at device scale 2 so the text stays sharp on Retina:
- *   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
- * The first capture, without frames, is the raw original the report checks for:
- *   await page.screenshot({ path: '<case dir>/raw/step02_memo-equipment-lines.png' });
- *   await page.addScriptTag({ path: '<skill dir>/assets/highlight.js' });
- *   const found = await page.evaluate((targets) => window.e2eHighlight(targets), [
- *     { kind: 'area',  selector: '#calendar-memo-section' },
+ * Per step: load this file, draw once (it scrolls to the first target), clear, capture the unframed screen into
+ * <case>/raw/, draw again with { scroll: false }, capture the framed screen into <case>/output/, clear. Both images
+ * then show the same view. Complete Playwright script: references/run-and-capture.md, section 5. Any browser tool
+ * that evaluates JavaScript works the same way. Open the page at device scale 2 so the text stays sharp on Retina.
+ *   window.e2eHighlight([
+ *     { kind: 'area',  selector: '#calendar-memo-section', label: '手順2 · カレンダーメモの備品' },
  *     { kind: 'title', text: 'カレンダーメモ' },
  *     { kind: 'value', selector: 'textarea[name=memo]', line: '(1,100円)×1', label: '備品 = (1,100円)×1' },
- *   ]);
- *   // pass { language: '<checklist system_language>' } as the second argument of e2eHighlight;
- *   // every entry of `found` must have found: true and no languageWarning, otherwise fix it and draw again
- *   await page.screenshot({ path: '<case dir>/step02_memo-equipment-lines.png' });
- *   await page.evaluate(() => window.e2eClearHighlight());
+ *   ], { language: 'ja' }); // the checklist's system_language
+ * Every returned entry must have found: true and no languageWarning; otherwise fix the target and draw again.
  *
  * A target names one thing on the screen:
  *   selector: 'css'          the first visible element matching the selector (`nth` picks another match)

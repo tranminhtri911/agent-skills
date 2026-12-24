@@ -171,7 +171,8 @@ PROMPT_AREAS = {
     "design-reliability": [
         "re:google\\s+driv\\w*", "drive", "backup", "sao luu", "khoi phuc", "restore", "upload", "tai len",
         "retry", "thu lai", "timeout", "het thoi gian", "queue", "hang doi", "outbox", "fallback",
-        "thanh toan", "payment", "email", "sms", "push", "notification", "thong bao", "nhac nho", "reminder",
+        # Not "push" alone: in the user's requests it is git's ("commit + push + install").
+        "thanh toan", "payment", "email", "sms", "web push", "notification", "thong bao", "nhac nho", "reminder",
         "google drive", "firebase", "external", "ben thu ba", "third party", "goi api", "ket noi",
         # Duplicate effects only: "trùng lặp" / "duplicate" alone is usually duplicated code (write-maintainable-code).
         "mat ket noi", "offline", "dong bo", "sync", "chay hai lan", "tao trung", "ghi trung",
@@ -745,7 +746,7 @@ RULE = (
     "SKILL GATE: load dev-orchestrate first if it is not already loaded. Follow ROUTE-001/002 for process, domain, "
     "implementation and verification phases. Route from the current request and confirmed effects. "
     "Print `Skills: ...` before the first edit and list only loaded skills under `Skills applied`. "
-    "For an inapplicable inferred skill, report one line as `Skipped skill: <skill> — <reason>`. "
+    "For inapplicable inferred skills, report one line: `Skipped skill: <skill>[, <skill>] — <reason>`. "
     "Required safety skills and tool checks still apply. "
     "Load code-documentation for new code that needs documentation or when the user explicitly asks to add comments or docstrings, "
     "if the skill is available. Keep the comments in scope. For routine maintenance, follow write-maintainable-code. "
@@ -1656,10 +1657,51 @@ def turn_changed_code(tp):
     return turn_has(tp, record_changes_code)
 
 
+# How a reply reports its skills. "Skills applied: a (RULE-001), b" claims use. A clause that says a skill was not used
+# ("Skipped skill: a, b — reason", "Không nạp a vì …") explains, and is no claim unless a rule ID follows the name.
+# Measured up to 2026-12-24: 88 of 91 blocks for unloaded claims hit such an explanation.
+SKILL_NAME = r"(?:superpowers:[a-z-]+|[a-z]+(?:-[a-z]+)+)(?![\w-])"
 SKIPPED_SKILL_RE = re.compile(
-    r"^[ \t]*(?:[-*][ \t]+)?Skipped skill:[ \t]*(`?)([a-z][a-z-]*(?::[a-z][a-z-]*)?)\1"
-    r"[ \t]+(?:—|-)[ \t]+\S[^\r\n]*$", re.I | re.M,
-)
+    r"\bskipped skills?\b[\s:*_`]*(%s(?:[\s*_`]*(?:,|/|\band\b|\bvà\b)[\s*_`]*%s)*)([^\r\n]*)"
+    % (SKILL_NAME, SKILL_NAME), re.I)
+NAME_WITH_RULE_RE = re.compile(r"(%s)[\s`*:(—–-]*[A-Z][A-Z0-9]*-\d{3}" % SKILL_NAME)
+NOT_USED_RE = re.compile(r"\b(?:skip(?:ped)?|bo qua|khong|ko|chua|not|no|without|\w+n['’]t)\b")  # matched on fold()
+BRACKETS_RE = re.compile(r"\([^()\r\n]*\)")
+CLAUSE_END_RE = re.compile(r"[\r\n]+|(?<=[.!?;。])\s+")
+
+
+def skipped_skills(text):
+    """Skills named by `Skipped skill: <skill>[, <skill>] — <reason>`, without prefix; no reason means no skip."""
+    skipped = set()
+    for names, reason in SKIPPED_SKILL_RE.findall(text):
+        if re.search(r"\w", reason):
+            skipped |= {norm(name) for name in re.findall(SKILL_NAME, names.lower())}
+    return skipped
+
+
+def without_brackets(text):
+    """The text without its (…) notes: rule IDs and remarks there do not say whether a skill was used."""
+    previous = None
+    while previous != text:
+        previous, text = text, BRACKETS_RE.sub(" ", text)
+    return text
+
+
+def claimed_skills(text):
+    """Skills the closing `Skills applied` section reports as used.
+
+    Only the last mention opens that section; an earlier one sits in the body, where skill names are examples.
+    """
+    mentions = list(re.finditer(r"skills applied", text, re.I))
+    if not mentions:
+        return []
+    section = SKIPPED_SKILL_RE.sub(" ", text[mentions[-1].end():])
+    clauses = CLAUSE_END_RE.split(without_brackets(section))
+    reported = [clause for clause in clauses if not NOT_USED_RE.search(fold(clause))]
+    reported += NAME_WITH_RULE_RE.findall(section)
+    used = "\n".join(reported)
+    claimed = [skill for skill in ALL_SKILLS if re.search(r"(?<![\w:-])%s(?![\w-])" % re.escape(skill), used)]
+    return claimed + ["superpowers:" + name for name in re.findall(r"superpowers:([a-z-]+)", used)]
 
 
 # OPS-016: a question the user answers by picking goes in the question tool. A prose question at the end of a
@@ -1714,7 +1756,7 @@ def cmd_stop(p):
     st = load_state(sid)
     loaded = loaded_skills(p, st)
     text = p.get("last_assistant_message") or last_assistant_text(tp)
-    skipped = {name.lower() for _, name in SKIPPED_SKILL_RE.findall(text)} - STOP_REQUIRED
+    skipped = skipped_skills(text) - STOP_REQUIRED
     problems = []
     choice = prose_choice_question(text)
     if choice and not turn_asked_question(tp):
@@ -1724,25 +1766,18 @@ def cmd_stop(p):
             "how-to choices put your pick first as (Recommended). %s. A question without options may stay a bullet"
             % (choice, STOP_OPTION_RULE))
     unrouted = [s for s in st.get("request_required", [])
-                if norm(s) not in loaded and s not in skipped and s not in STOP_SUGGESTED]
+                if norm(s) not in loaded and norm(s) not in skipped and s not in STOP_SUGGESTED]
     if any(s in CHANGE_ONLY for s in unrouted) and not turn_changed_code(tp):
         unrouted = [s for s in unrouted if s not in CHANGE_ONLY]
     if unrouted:
         problems.append(
             "this request touches skills you never loaded: %s. Load them, re-check your work and answer "
-            "against their rules. For an inapplicable inferred skill, use 'Skipped skill: <skill> — <reason>'"
+            "against their rules. For inapplicable inferred skills, use 'Skipped skill: <skill>[, <skill>] — <reason>'"
             % ", ".join(unrouted))
-    text = SKIPPED_SKILL_RE.sub("", text)
-    # The report section is the last mention; an earlier one in the body would turn example skill names into claims.
-    mentions = list(re.finditer(r"skills applied", text, re.I))
-    if mentions:
-        tail = text[mentions[-1].end():]
-        claimed = [s for s in ALL_SKILLS if re.search(r"(?<![\w:-])%s(?![\w-])" % re.escape(s), tail)]
-        claimed += ["superpowers:" + s for s in re.findall(r"superpowers:([a-z-]+)", tail)]
-        ghost = dedupe(s for s in claimed if norm(s) not in loaded)
-        if ghost:
-            problems.append("'Skills applied' names skills never loaded with the Skill tool: %s; load them or "
-                            "remove them from the list" % ", ".join(ghost))
+    ghost = dedupe(s for s in claimed_skills(text) if norm(s) not in loaded)
+    if ghost:
+        problems.append("'Skills applied' names skills never loaded with the Skill tool: %s; load them or "
+                        "remove them from the list" % ", ".join(ghost))
     if problems:
         emit({"decision": "block", "reason": "SKILL GATE: " + "; ".join(problems) + "."})
 
@@ -1924,7 +1959,7 @@ def report_key_lines(text):
     text = re.sub(r"```.*?(```|$)", "", text, flags=re.S)
     lines = []
     for raw in text.splitlines():
-        line = raw.strip().lstrip("#").strip()
+        line = raw.strip().lstrip("#").strip().replace("**", "")
         if not line or line.startswith("|") or set(line) <= set("-*_ "):
             continue
         lines.append(line if line.startswith(("- ", "> ")) else "- " + line.lstrip("*- ").strip())

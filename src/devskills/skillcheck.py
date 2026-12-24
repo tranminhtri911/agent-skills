@@ -1,9 +1,9 @@
 """Validate SKILL.md packages (Agent Skills specification + this project's rules).
 
 Checks: frontmatter syntax and allowed keys, name format and directory match,
-description length and trigger style, body length, relative links, and that
-every `ds.py <command>` mentioned in the docs exists in the CLI (so the docs
-cannot drift from the runtime).
+description length and trigger style, body length, relative links, references
+no link leads to, and that every `ds.py <command>` mentioned in the docs exists
+in the CLI (so the docs cannot drift from the runtime).
 """
 
 from __future__ import annotations
@@ -86,6 +86,22 @@ def _scalar(raw: str) -> str:
     return raw
 
 
+def linked_documents(skill_dir: Path) -> set[Path]:
+    """SKILL.md and every Markdown file of the skill an agent reaches from it by following links."""
+    linked: set[Path] = set()
+    waiting = [(skill_dir / "SKILL.md").resolve()]
+    while waiting:
+        document = waiting.pop()
+        if document in linked or not document.is_file():
+            continue
+        linked.add(document)
+        for link in LINK_PATTERN.findall(document.read_text(encoding="utf-8")):
+            target = (document.parent / link.split("#", 1)[0]).resolve()
+            if target.suffix == ".md" and target.is_relative_to(skill_dir.resolve()):
+                waiting.append(target)
+    return linked
+
+
 def validate_skill(skill_dir: Path, known_commands: set[str]) -> list[Finding]:
     """Validate one skill folder: frontmatter, naming, description, body length, links, referenced commands."""
     findings: list[Finding] = []
@@ -156,6 +172,11 @@ def validate_skill(skill_dir: Path, known_commands: set[str]) -> list[Finding]:
                     findings.append(Finding("SKILL-UNKNOWN-COMMAND", "high", f"`ds.py {command}` is not a runtime command", str(document_path), line_number))
             if re.search(r"/Users/[^/\s]+/|/home/[^/\s]+/|C:\\\\Users\\\\", line):
                 findings.append(Finding("SKILL-ABSOLUTE-PATH", "medium", "machine-specific absolute path", str(document_path), line_number))
+    linked = linked_documents(skill_dir)
+    for reference_path, _, _ in documents[1:]:
+        if reference_path.resolve() not in linked:
+            findings.append(Finding("SKILL-ORPHAN-REFERENCE", "high", "no link leads here from SKILL.md or a linked reference",
+                                    str(reference_path), 1))
     if "ds.py" in text and not (skill_dir / "scripts" / "ds.py").is_file():
         add("SKILL-SCRIPT-MISSING", "high", "SKILL.md references scripts/ds.py but the file is missing")
     return findings

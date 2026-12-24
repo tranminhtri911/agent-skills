@@ -2,7 +2,7 @@
 name: verify-ui
 description: "Use when inspecting rendered web or mobile UI, diagnosing layout defects, capturing screenshots or running UI E2E. Triggers (vi): kiểm tra UI, review giao diện, kiểm tra responsive, vỡ layout, tràn chữ, chụp màn hình."
 metadata:
-  version: "1.0.49"
+  version: "1.0.50"
   suite: devskills
 ---
 
@@ -27,7 +27,7 @@ Load each with the Skill tool before working on that part; dev-orchestrate route
 - Fixing what the capture shows → **REQUIRED:** implement-frontend.
 - Test data, seeds or a test server for the capture → **REQUIRED:** test-safely.
 
-## Choose the runner (plan §20.1)
+## Choose the runner
 
 - The repo already uses **Playwright Test (JS/TS)** with `toHaveScreenshot()`: run that suite through `DS run-tests --profile integration_isolated --check-id ui.visual --junit … -- npx playwright test …` and read its report. Python Playwright has no `toHaveScreenshot`.
 - Otherwise use the bundled capture: `DS screenshot`, which needs Playwright for Python and Chromium (`python3 -m pip install playwright && python3 -m playwright install chromium`). Without them the result is `BLOCKED` — never a fake image.
