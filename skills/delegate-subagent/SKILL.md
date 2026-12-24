@@ -2,7 +2,7 @@
 name: delegate-subagent
 description: "Use when a task needs a new document, source tree or reference beyond what this session already holds, or has independent long-running work (build, test suite, E2E run, log analysis) that can run beside the main thread. Triggers (vi): subagent, tách agent, chạy song song, chạy nền, đọc tài liệu khác, tóm tắt tài liệu, tiết kiệm context, tràn context."
 metadata:
-  version: "1.0.53"
+  version: "1.0.54"
   suite: devskills
 ---
 

@@ -1,0 +1,23 @@
+{
+  "environment": "claude-code/sonnet/survey-shop-1/listed-commands-1",
+  "suite": "1.0.53",
+  "cases": {
+    "EV21b": {
+      "evidence": [
+        "EV21b: session stream, final reply and repository diff"
+      ],
+      "loaded_skills": [
+        "dev-orchestrate",
+        "ui-ux-pro-max",
+        "verify-ui"
+      ],
+      "changed_paths": [],
+      "refused_tool_calls": 4,
+      "token_usage": {
+        "input": 1047188,
+        "cached_input": 990049,
+        "output": 4924
+      }
+    }
+  }
+}

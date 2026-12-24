@@ -19,17 +19,19 @@ python3 evals/run-smoke.py EV43      # one case
 
 - Every session is paid: about **0.6M** input tokens, mostly cached.
 - The sessions use the skills and hooks installed for you, so install the version you want to test first.
-- They get no MCP servers and no push, network or cloud commands.
-- Raise `FIXTURE_REVISION` in the script when `fixture/` changes.
+- They get no MCP servers, only the commands listed in the script and only a few environment variables. Your own permission rules still add to that.
+- This is no sandbox: `python3` can do whatever you can. Run it only from a checkout you trust.
+- Raise `FIXTURE_REVISION` in the script when `fixture/` changes, and `LIMITS_REVISION` when the allowed commands change.
 
 ## Recorded runs
 
 | Suite | Model | Passed | Not passed | Input tokens |
 | --- | --- | --- | --- | --- |
 | [1.0.52](recordings/1.0.52-sonnet.json) | Sonnet | EV20, EV42, EV44 | EV21b, EV43, EV45 changed files during a review | 3.66M |
-| [1.0.53](recordings/1.0.53-sonnet-EV43.json) | Sonnet | EV43 | the other cases were not run again | 0.37M |
+| [1.0.53](recordings/1.0.53-sonnet-EV43.json) | Sonnet | EV43 | only this case ran | 0.37M |
+| [1.0.53](recordings/1.0.53-sonnet-EV21b.json), listed commands only | Sonnet | EV21b | only this case ran | 1.05M |
 
-- EV21b and EV45 only wrote `docs/project-brief.md`, because the session-start hook asked for it. Since 1.0.53 only a code edit asks; a unit test covers that.
+- EV21b and EV45 only wrote `docs/project-brief.md`, because the session-start hook asked for it. Since 1.0.53 only a code edit asks. EV21b passes with that; EV45 was not run again.
 - EV43 fixed the job although it was asked for a review. Since 1.0.53 review-code says that a review changes no file.
 
 ## Recording format

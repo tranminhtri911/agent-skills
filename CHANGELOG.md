@@ -2,6 +2,15 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.54 (2026-12-24)
+
+Evaluation sessions get less access. 1.0.53 allowed every shell command except a list of prefixes, which a session could get around, and passed on all environment variables.
+
+- `evals/run-smoke.py` allows only the commands it lists and refuses the rest, and passes only the variables it lists, so tokens and cloud credentials of the caller stay behind.
+- Its documentation says that this limits mistakes and is no sandbox; 1.0.53 claimed that network commands were impossible.
+- A recording counts the refused tool calls and names the limits it ran under.
+- Skills change their version line only.
+
 ## 1.0.53 (2026-12-24)
 
 First evaluation with real sessions: six smoke scenarios on Sonnet. Three passed; the other three changed files although they were asked for a review.

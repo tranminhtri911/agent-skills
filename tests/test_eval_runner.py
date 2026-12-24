@@ -2,9 +2,11 @@
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from tests._support import REPO_ROOT, make_temp_dir, write
 
@@ -32,6 +34,28 @@ class SyntheticRepositoryTest(unittest.TestCase):
                 self.assertTrue(case["prompt"].strip())
                 for skill in case.get("required_skills", []):
                     self.assertNotIn(skill, case["prompt"])
+
+
+class SessionLimitsTest(unittest.TestCase):
+    """A paid session runs unattended under the user's account: it gets named commands and variables, not everything."""
+
+    def test_only_named_variables_reach_the_session(self):
+        inherited = {"PATH": "/bin", "HOME": "/home/u", "AWS_SECRET_ACCESS_KEY": "x", "GITHUB_TOKEN": "x", "CLAUDECODE": "1",
+                     "SKILL_GATE": "off", "DEVSKILLS_BRIEF_AUTO": "off"}
+        with mock.patch.dict(os.environ, inherited, clear=True):
+            environment = run_smoke.session_environment({"environment": {"PLAYWRIGHT_BROWSERS_PATH": "/nonexistent"}})
+        self.assertEqual(environment, {"PATH": "/bin", "HOME": "/home/u", "PLAYWRIGHT_BROWSERS_PATH": "/nonexistent"})
+
+    def test_commands_are_refused_unless_they_are_listed(self):
+        command = run_smoke.session_command("prompt", "sonnet")
+        allowed = command[command.index("--allowedTools") + 1:command.index("--disallowedTools")]
+        self.assertNotIn("Bash", allowed, "a bare Bash allows every command")
+        for listed in ("Bash(python3:*)", "Bash(git diff:*)", "Skill"):
+            self.assertIn(listed, allowed)
+        for risky in ("rm", "curl", "ssh", "git push", "git", "osascript", "security", "npm", "pip"):
+            self.assertNotIn(f"Bash({risky}:*)", allowed)
+        self.assertNotIn("bypassPermissions", command)
+        self.assertNotIn("--dangerously-skip-permissions", command)
 
 
 class ObservationTest(unittest.TestCase):
