@@ -388,8 +388,8 @@ def render_checklist(candidates: list[Candidate], keep: int, older_than_days: in
     """Checklist shown before the dialog: every path and size, grouped by category, largest first."""
     totals = category_totals(candidates)
     age_rule = f"unchanged for {older_than_days}+ days" if older_than_days > 0 else "age rule off"
-    lines = [f"closeout: {len(candidates)} item(s), {format_size(sum(totals.values()))} can be freed "
-             f"(newest {keep} of each version family stays; stale = {age_rule})"]
+    lines = [(f"closeout: {len(candidates)} item(s), {format_size(sum(totals.values()))} can be freed "
+              f"(newest {keep} of each version family stays; stale = {age_rule})")]
     for category in sorted(totals, key=lambda name: -totals[name]):
         text = CATEGORIES[category]
         members = [candidate for candidate in candidates if candidate.category == category]

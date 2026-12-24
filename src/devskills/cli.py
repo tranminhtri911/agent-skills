@@ -1,7 +1,7 @@
 """Command-line entry point for the devskills runtime.
 
-Each subcommand lives in its own module and is imported lazily, so frequently
-called commands such as the `guard` hook start fast.
+Each subcommand lives in its own module and is imported lazily, so every command
+starts fast.
 
 Exit codes (plan §24.6): 0 gates passed, 2 usage/config error, 3 check failed,
 4 blocked or missing capability, 5 internal runner error. Exit codes of the
@@ -484,13 +484,12 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
         _add_common(action_parser, record_check_id=check_id)
         action_parser.set_defaults(handler=handler)
 
-    guard = commands.add_parser("guard", help="PreToolUse hook: deny/ask for dangerous shell commands")
-    guard.add_argument("--check", metavar="COMMAND", help="evaluate one command instead of reading hook JSON from stdin")
-    guard.add_argument("--mode", choices=["standard", "strict", "ask"], default="standard",
-                       help="standard: ask for dangerous work, deny catastrophic; strict: deny all; ask: ask for all")
-    guard.add_argument("--lang", choices=["auto", "en", "vi"], default="auto",
-                       help="language of prompts; auto follows the user's latest message (env DEVSKILLS_GUARD_LANG overrides auto)")
-    guard.set_defaults(handler="devskills.guard:run")
+    # Retired with the approval hook. Settings of an older install may still run it before every Bash command, and a usage
+    # error (exit 2) would block that command, so it stays as a command without an opinion.
+    guard = commands.add_parser("guard", help="retired approval hook, does nothing; `agent-skills.py guard --remove` cleans old settings")
+    for old_option in ("--mode", "--lang", "--check"):
+        guard.add_argument(old_option, help=argparse.SUPPRESS)
+    guard.set_defaults(handler="devskills.cli:run_retired_guard")
 
     validate = commands.add_parser("validate-skills", help="validate SKILL.md packages (frontmatter, links, commands)")
     validate.add_argument("paths", nargs="*", help="skills directory or individual skill folders")
@@ -502,6 +501,13 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
     help_command.set_defaults(handler="")
     _fill_missing_help(parser)
     return parser
+
+
+def run_retired_guard(_args: argparse.Namespace) -> int:
+    """Leave the command to the host's own permission flow and say how to remove the leftover hook."""
+    print("devskills guard is retired and does nothing; remove the old hook with `python3 agent-skills.py guard --remove`",
+          file=sys.stderr)
+    return 0
 
 
 def subcommand_names() -> set[str]:

@@ -1,14 +1,12 @@
 """Automatic style routing: languages, frameworks and style tools detected from the source, per project root."""
 
 import json
-import os
 import subprocess
 import sys
 import unittest
 
-# tests._support puts src/ on sys.path, so it must be imported before devskills.
-from tests._support import REPO_ROOT, home_env, make_temp_dir, write  # noqa: I001
 from devskills.style_routing import detect_style, style_for_file
+from tests._support import REPO_ROOT, home_env, make_temp_dir, write
 
 CODE_STYLE_DS = REPO_ROOT / "skills" / "code-style" / "scripts" / "ds.py"
 GATE = REPO_ROOT / "tools" / "skill-gate" / "skill-gate.py"

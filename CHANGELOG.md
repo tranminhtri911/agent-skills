@@ -2,6 +2,16 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.51 (2026-12-24)
+
+The suite no longer applies to itself, and a question no longer counts as an order to change code.
+
+- Hooks do nothing in the suite's own repository: no gate, handoff, index or brief there. The hand-written rules of its index moved to README, "Developing the suite".
+- Routing: a prompt that ends as a question ("… ko?", "… ?") is not code work, unless it carries an imperative marker, a polite "có thể … ko?" or an action verb that opens a clause. The areas it names still apply. Replayed on 2,285 past prompts, wrong code routes fall from 371 to 272.
+- The retired approval guard is gone (820 lines). `ds.py guard` stays as a command that does nothing, so a leftover hook of an older install cannot block a command; `agent-skills.py guard --remove` still cleans the settings.
+- The code is clean under ruff 0.17.3; `pyproject.toml` names each intentional exception and its reason.
+- Skills change their version line only.
+
 ## 1.0.50 (2026-12-24)
 
 Fewer wasted turns, and an E2E capture sample that follows its own rules. Measured on the user's sessions up to 2026-12-24: 88 of 91 Stop blocks for "unloaded" claims hit a reply that explained why a skill was not used; each block re-sent the whole context.

@@ -239,8 +239,9 @@ def cmd_frame(args: argparse.Namespace) -> int:
                              details={"original": str(source),
                                       "install": ["python3 -m pip install playwright",
                                                   "python3 -m playwright install chromium"]})
-        return emit_result(args, repo_root, result, [f"frame: BLOCKED — Playwright for Python is missing; "
-                                                     f"the original is kept at {source}, no framed image was made"])
+        blocked = ("frame: BLOCKED — Playwright for Python is missing; "
+                   f"the original is kept at {source}, no framed image was made")
+        return emit_result(args, repo_root, result, [blocked])
     missing = [item for item in drawn if not item.get("found")]
     for item in missing:
         findings.append(Finding("EVIDENCE-FRAME-NOT-PLACED", "high",

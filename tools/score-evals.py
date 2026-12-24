@@ -16,7 +16,7 @@ def read_object(path: Path) -> dict[str, Any]:
     """Load a JSON mapping and reject a non-object at the argument boundary."""
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
-        raise ValueError(f"{path}: expected a JSON object")
+        raise ValueError(f"{path}: expected a JSON object")  # noqa: TRY004 - main reports every invalid input alike
     return data
 
 
@@ -81,7 +81,7 @@ def score(smoke: dict, recorded: dict) -> dict[str, Any]:
     """Score the same fixed set of cases in every run."""
     observations = recorded.get("cases")
     if not isinstance(observations, dict):
-        raise ValueError("recording must contain a cases object")
+        raise ValueError("recording must contain a cases object")  # noqa: TRY004 - main reports every invalid input alike
     cases = {case_id: score_case(assertions, observations.get(case_id)) for case_id, assertions in smoke.items()}
     return {
         "cases": cases,

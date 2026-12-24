@@ -3,9 +3,8 @@
 import io
 import unittest
 
-from tests._support import SRC_DIR  # noqa: F401  (puts src/ on sys.path)
-
 from devskills import cli
+from tests._support import SRC_DIR  # noqa: F401  (puts src/ on sys.path)
 
 
 class ConsoleOutputTest(unittest.TestCase):

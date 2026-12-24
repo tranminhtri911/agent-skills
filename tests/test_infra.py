@@ -1,9 +1,8 @@
-"""check-infra rules (IAM least privilege, private network, data/compute), Terraform native planning, roster and guard."""
+"""check-infra rules (IAM least privilege, private network, data/compute), Terraform native planning and roster."""
 
 import unittest
 from unittest import mock
 
-from devskills.guard import evaluate_command
 from devskills.infra_checks import check_infra_file
 from devskills.native import find_project_dirs, plan_checks
 from devskills.runs import build_default_roster, tag_changed_paths
@@ -213,19 +212,6 @@ class TerraformNativeAndRosterTest(unittest.TestCase):
         roster = {item["check_id"]: item for item in build_default_roster("R2", tags, [("native.lint.infra", "lint")])}
         self.assertTrue(roster["infra.static"]["required"])
         self.assertTrue(roster["native.lint.infra"]["required"])
-
-
-class GuardInfraTest(unittest.TestCase):
-    def test_access_and_state_changes_ask(self):
-        for command in ("aws iam attach-role-policy --role-name app --policy-arn arn:aws:iam::aws:policy/AdministratorAccess",
-                        "aws s3api put-bucket-policy --bucket b --policy file://p.json",
-                        "aws ec2 authorize-security-group-ingress --group-id sg-1 --cidr 0.0.0.0/0 --port 22",
-                        "gcloud projects add-iam-policy-binding p --member=user:a --role=roles/editor",
-                        "gcloud iam service-accounts keys create key.json --iam-account sa@p.iam.gserviceaccount.com",
-                        "terraform state rm aws_db_instance.main", "tofu import aws_s3_bucket.b b"):
-            self.assertEqual(evaluate_command(command)[0], "ask", command)
-        for command in ("terraform fmt -check -recursive", "terraform validate", "aws iam list-roles", "gcloud compute firewall-rules list"):
-            self.assertIsNone(evaluate_command(command)[0], command)
 
 
 if __name__ == "__main__":

@@ -1215,7 +1215,7 @@ This is a future source layout, not a request to create every folder now. Packag
 | Path | Content |
 | --- | --- |
 | `agent-skills.py` | install / status / update / rollback / uninstall / guard / sync (stdlib) |
-| `src/devskills/` | Runtime: `cli.py`, `models.py`, `fsutil.py`, `profile.py`, `runs.py`, `report.py`, `inventory.py`, `risk.py`, `code_checks.py`, `security_rules.py`, `sql_checks.py`, `secrets_scan.py`, `preflight.py`, `runner.py` + `netguard/`, `junit.py`, `pool_budget.py`, `simulators/payment.py`, `screenshot.py`, `png.py`, `visual.py`, `security_probe.py`, `knowledge.py` + `knowledge_template.py`, `guard.py`, `skillcheck.py`, `doctor.py` |
+| `src/devskills/` | Runtime: `cli.py`, `models.py`, `fsutil.py`, `profile.py`, `runs.py`, `report.py`, `inventory.py`, `risk.py`, `code_checks.py`, `security_rules.py`, `sql_checks.py`, `secrets_scan.py`, `preflight.py`, `runner.py` + `netguard/`, `junit.py`, `pool_budget.py`, `simulators/payment.py`, `screenshot.py`, `png.py`, `visual.py`, `security_probe.py`, `knowledge.py` + `knowledge_template.py`, `skillcheck.py`, `doctor.py` |
 | `skills/<skill>/` | `SKILL.md`, `references/`, `assets/`, `scripts/ds.py` (shim synced from `tools/ds_shim.py`) |
 | `tests/` | 164 unittests (runtime, installer, skill packaging; real Chromium capture tests) |
 | `evals/scenarios.json` | Agent behavior scenarios (not executed) |
@@ -1281,7 +1281,6 @@ ds.py rate-limit-probe --url http://127.0.0.1:8000/api/login
 ds.py knowledge init|build|check|search
 ds.py attest --run ID --check-id design.memo --file docs/plans/x.md
 ds.py report --run ID --summary-file summary.md
-ds.py guard --check COMMAND                    # legacy classifier for manual inspection; never install as a hook
 ds.py validate-skills skills/
 ```
 

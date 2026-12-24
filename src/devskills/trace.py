@@ -33,8 +33,15 @@ from pathlib import Path
 from typing import Any
 
 from devskills.fsutil import (
-    atomic_write_text, current_repo_state, is_secret_file, is_within, read_json, read_text_limited,
-    resolve_repo_root, select_target_files, sha256_file,
+    atomic_write_text,
+    current_repo_state,
+    is_secret_file,
+    is_within,
+    read_json,
+    read_text_limited,
+    resolve_repo_root,
+    select_target_files,
+    sha256_file,
 )
 from devskills.models import (
     EXEC_COMPLETED,

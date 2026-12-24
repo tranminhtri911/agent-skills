@@ -15,8 +15,8 @@ from tests.test_handoff import GATE, HandoffCase
 
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from devskills.fsutil import PROJECT_MARKERS, resolve_repo_root  # noqa: E402
-from devskills.models import UsageError  # noqa: E402
+from devskills.fsutil import PROJECT_MARKERS, resolve_repo_root
+from devskills.models import UsageError
 
 
 class WorkspaceCase(HandoffCase):

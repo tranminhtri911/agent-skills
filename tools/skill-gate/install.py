@@ -121,7 +121,7 @@ def merge_settings(data, install, hook_path, entries=None):
 
 
 def merge_claude_md(text, install):
-    text = re.sub(re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", "", text, flags=re.S).rstrip("\n")
+    text = re.sub(re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", "", text, flags=re.DOTALL).rstrip("\n")
     if install:
         text += "\n\n" + BLOCK
     return text.rstrip("\n") + "\n"

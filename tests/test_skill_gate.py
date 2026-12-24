@@ -2,7 +2,6 @@
 
 import importlib.util
 import json
-import os
 import subprocess
 import sys
 import unittest
@@ -76,6 +75,21 @@ class PromptRoutingTest(unittest.TestCase):
         for prompt in ("vì sao claude dùng ít skills vậy", "ok bỏ đi", "cùng 1 session thì ko cần đúng ko"):
             self.assertEqual(needs(prompt), [], prompt)
 
+    # Measured on 2,285 of the user's prompts: 371 of 581 routed as code work changed no code, 108 of them questions.
+    def test_a_question_about_work_does_not_order_a_code_change(self):
+        for prompt in ("có nên thêm 1 skill nếu yêu cầu khác nhau ko?", "bản này có sửa icon logo app ko",
+                       "nếu chỉ sửa mỗi màn hình này thì sao ?", "đã thêm API đăng nhập ở bản trước ?"):
+            with self.subTest(prompt=prompt):
+                self.assertFalse(skill_gate.route_prompt(prompt)["build"])
+                self.assertNotIn("write-maintainable-code", needs(prompt))
+        self.assertIn("design-api", needs("đã thêm API đăng nhập ở bản trước ?"), "the areas it names stay")
+
+    def test_an_order_phrased_as_a_question_is_still_code_work(self):
+        for prompt in ("có thể thêm nút xuất file ko?", "sửa nút lưu giúp tôi được ko?", "sửa màn hình đơn hàng đi, ok ko?",
+                       "nút lưu bị ẩn, thêm lại chứ ?"):
+            with self.subTest(prompt=prompt):
+                self.assertTrue(skill_gate.route_prompt(prompt)["build"])
+
     def test_token_audit_has_no_build_or_auth_requirements(self):
         for prompt in (
             "check lai source xem có skills nào gây ngốn token ko? và xem có thể tối ưu lại đc nữa ko",
@@ -96,8 +110,8 @@ class PromptRoutingTest(unittest.TestCase):
 
     def test_claude_log_audit_does_not_route_to_database_or_build(self):
         for prompt in (
-            "thôi bạn nên veriry lai toàn diện 1 lượt check xem có skills nào đang gây ngốn token ko? "
-            "ngoài ra đọc data từ claude dể nhận biết",
+            ("thôi bạn nên veriry lai toàn diện 1 lượt check xem có skills nào đang gây ngốn token ko? "
+            "ngoài ra đọc data từ claude dể nhận biết"),
             "đọc log Claude để đếm token, không sửa code",
             "Read Claude Code logs and count prompt tokens. Do not change code.",
         ):
@@ -218,7 +232,7 @@ class SkillDescriptionTest(unittest.TestCase):
         import re
         trigger_lists = set()
         for path in sorted((REPO_ROOT / "skills").glob("*/SKILL.md")):
-            description = re.search(r'^description: "(.*)"$', path.read_text(encoding="utf-8"), re.M).group(1)
+            description = re.search(r'^description: "(.*)"$', path.read_text(encoding="utf-8"), re.MULTILINE).group(1)
             description = description.replace('\\"', '"')
             self.assertIn("Triggers (vi):", description, path.parent.name)
             self.assertNotIn("Repo questions: làm sao sửa/kiểm tra?", description, path.parent.name)
@@ -1034,9 +1048,9 @@ class WindowsCompatibilityTest(unittest.TestCase):
         write(self.home, ".claude/settings.json",
               "\ufeff" + json.dumps({"enabledPlugins": {"superpowers@claude-plugins-official": True}}))
         env = home_env(self.home)
-        completed = subprocess.run([sys.executable, "-c", "import importlib.util,sys;"
+        completed = subprocess.run([sys.executable, "-c", ("import importlib.util,sys;"
                                     "s=importlib.util.spec_from_file_location('g',sys.argv[1]);g=importlib.util.module_from_spec(s);"
-                                    "s.loader.exec_module(g);print(g.superpowers_enabled())", str(GATE)],
+                                    "s.loader.exec_module(g);print(g.superpowers_enabled())"), str(GATE)],
                                    capture_output=True, text=True, encoding="utf-8", env=env, check=False)
         self.assertEqual(completed.stdout.strip(), "True", completed.stderr)
 

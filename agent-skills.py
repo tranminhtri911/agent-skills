@@ -517,11 +517,11 @@ def verify_installation(target_root: Path, names: list[str]) -> bool:
     if not names:
         return True
     shim = target_root / names[0] / "scripts" / "ds.py"
-    utf8 = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace", "check": False,
+    utf8 = {"capture_output": True, "text": True, "encoding": "utf-8", "errors": "replace",
             "env": dict(os.environ, PYTHONUTF8="1")}
-    version = subprocess.run([sys.executable, str(shim), "--version"], **utf8)
+    version = subprocess.run([sys.executable, str(shim), "--version"], check=False, **utf8)
     validation = subprocess.run([sys.executable, str(shim), "validate-skills", *[str(target_root / name) for name in names]],
-                                **utf8)
+                                check=False, **utf8)
     print(f"verify: {version.stdout.strip() or version.stderr.strip()}")
     if validation.returncode != 0:
         print(validation.stdout + validation.stderr)
@@ -714,9 +714,9 @@ def apply_skill_gate(args: argparse.Namespace, remove: bool = False) -> bool:
 
 def install_or_update(args: argparse.Namespace, update_only: bool) -> int:
     target_root, keep_placeholders = resolve_target(args)
-    if args.with_ui_ux_pro_max and not args.without_ui_ux_pro_max:
-        if not args.ui_ux_version or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.ui_ux_version):
-            raise InstallError("--with-ui-ux-pro-max requires --ui-ux-version X.Y.Z (review that release first)")
+    wants_ui_ux = args.with_ui_ux_pro_max and not args.without_ui_ux_pro_max
+    if wants_ui_ux and not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.ui_ux_version or ""):
+        raise InstallError("--with-ui-ux-pro-max requires --ui-ux-version X.Y.Z (review that release first)")
     names = selected_skills(args)
     stamp = now_stamp()
     print(f"target: {target_root}{'  (dry run)' if args.dry_run else ''}")
@@ -735,13 +735,13 @@ def install_or_update(args: argparse.Namespace, update_only: bool) -> int:
     for name in names:
         destination = target_root / name
         if args.link:
-            if destination.exists() or destination.is_symlink():
-                if not is_linked_install(destination):
-                    marker = read_marker(destination)
-                    if marker is None and not args.force:
-                        print(f"  skip {name}: an existing skill with this name was not installed by devskills (use --force to back it up and replace)")
-                        problems += 1
-                        continue
+            is_occupied = destination.exists() or destination.is_symlink()
+            if is_occupied and not is_linked_install(destination):
+                marker = read_marker(destination)
+                if marker is None and not args.force:
+                    print(f"  skip {name}: an existing skill with this name was not installed by devskills (use --force to back it up and replace)")
+                    problems += 1
+                    continue
             print(f"  link {name} -> {SKILLS_SOURCE / name}")
             if not args.dry_run:
                 staging = Path(tempfile.mkdtemp(prefix=f".{name}.staging-", dir=target_root))

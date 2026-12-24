@@ -31,12 +31,12 @@ from devskills.evidence import (
     _text_or_list,
     _text_value,
     esc,
-    is_wall_of_text,
-    lead_html,
     filter_group_html,
     filter_panel_html,
     heading_html,
+    is_wall_of_text,
     label_html,
+    lead_html,
     markdown_html,
     page_shell,
     pager_html,
@@ -767,8 +767,8 @@ def cmd_init(args: argparse.Namespace) -> int:
     has_requirement = bool(require_text(task_dir))
     lines = [f"specs root: {root}", f"task folder: {task_dir}",
              f"require.md: {'created' if created else 'kept'}{'' if has_requirement else ' — paste the requirement'}",
-             "next: write the plan and checklist JSON outside the folder and sub_tasks/taskNN_<slug>.md, then "
-             f"`spec build --task {args.task} --plan <file> --checklist <file>`"]
+             ("next: write the plan and checklist JSON outside the folder and sub_tasks/taskNN_<slug>.md, then "
+              f"`spec build --task {args.task} --plan <file> --checklist <file>`")]
     result = CheckResult(check_id=args.check_id, tool="devskills.spec", execution_status=EXEC_COMPLETED,
                          gate_result=GATE_PASS if has_requirement else GATE_WARN,
                          summary=f"task folder ready: {task_dir.name}",

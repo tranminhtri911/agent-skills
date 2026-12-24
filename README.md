@@ -114,7 +114,7 @@ The skill gate is installed by default (`--without-skill-gate` opts out): enforc
 
 ## `ds.py` runtime
 
-`doctor` · `run start/show` · `roster init/add/waive/show` · `attest` · `inspect` · `style` · `risk` · `check-code` · `check-sql` · `check-infra` · `scan-secrets` · `pool-budget` · `preflight` · `run-tests` · `native-checks` · `trace` · `api-diff` · `api-examples` · `footprint` · `closeout` · `simulate payment` · `screenshot` · `visual-diff` · `accept-baseline` · `rate-limit-probe` · `knowledge init/build/check/search` · `evidence init/checklist/frame/prepare/progress/report` · `spec init/build/source/groups` · `report` · `guard` · `validate-skills` · `help`. Use `ds.py help` for an overview/workflow, `ds.py help <command>` or `<command> --help` for explained arguments. The installer also provides `python3 agent-skills.py help [command]` with examples. `--json` is machine-readable; `--run <id>` records evidence.
+`doctor` · `run start/show` · `roster init/add/waive/show` · `attest` · `inspect` · `style` · `risk` · `check-code` · `check-sql` · `check-infra` · `scan-secrets` · `pool-budget` · `preflight` · `run-tests` · `native-checks` · `trace` · `api-diff` · `api-examples` · `footprint` · `closeout` · `simulate payment` · `screenshot` · `visual-diff` · `accept-baseline` · `rate-limit-probe` · `knowledge init/build/check/search` · `evidence init/checklist/frame/prepare/progress/report` · `spec init/build/source/groups` · `report` · `validate-skills` · `help`. Use `ds.py help` for an overview/workflow, `ds.py help <command>` or `<command> --help` for explained arguments. The installer also provides `python3 agent-skills.py help [command]` with examples. `--json` is machine-readable; `--run <id>` records evidence.
 
 API-011 automation: `DS api-examples --spec docs/openapi.json --file docs/api-examples.json --run <id>` (`api.examples`, required for API/API-spec changes). The optional `contracts` extra supplies schema validation. It checks sample coverage, schemas, curl and claimed local evidence across all operations in the supplied OpenAPI document, without executing requests. `run-tests --capture <path>` fingerprints fresh test-produced exchanges for local evidence. Review omitted routes and policy/business meaning separately. [Manifest, static fixture and support limits](skills/design-api/references/automatic-examples.md).
 
@@ -138,3 +138,31 @@ docs/                plan, workflow
 - Edit skills under `skills/<skill>/`, run `PYTHONPATH=src python3 -m devskills validate-skills skills`, then installer `status`/`update`.
 - Edit `tools/ds_shim.py`, then run `python3 agent-skills.py sync`.
 - Development installs can use `--link` so source changes apply immediately.
+- Lint with `ruff check .` (0.17.3 or later); `pyproject.toml` names each intentional exception and its reason.
+
+**The suite does not apply to itself.** The hooks do nothing in this repository, so it has no `.knowledge/`, `.devskills/` or project brief. Work here follows this section and the tests, not the skills under development.
+
+**Sources of truth**
+
+- Code and tests decide how `ds.py` commands behave.
+- `skills/*/SKILL.md` decides how agents behave.
+- The plan explains the original rules and IDs.
+- Reading order: README, [INSTALL.md](INSTALL.md), [docs/FLOW.md](docs/FLOW.md), then the skill you change.
+
+**Update together**
+
+- A new or changed `ds.py` command: `src/devskills/cli.py`, the skills that use it, this README and INSTALL.md. `validate-skills` finds commands that no longer exist.
+- Authorization rules: `skills/dev-orchestrate/references/dangerous-operations.md`, `docs/FLOW.md` section 5, plan section 35 and the settings cleanup in `agent-skills.py`.
+- Every commit: the next patch version and a [CHANGELOG.md](CHANGELOG.md) section, as described at its top.
+
+**Nothing grows without a limit.** A file the suite or its hooks write again and again keeps only the newest N, and the writer itself prunes it.
+
+| Written by | Keeps | Change with |
+| --- | --- | --- |
+| Installer backups, per target | 3 | `DEVSKILLS_BACKUP_KEEP` |
+| `.devskills/runs` and `.devskills/logs` | 3 | `DEVSKILLS_STATE_KEEP` |
+| Skill gate session state | 20 | `SKILL_GATE_STATE_KEEP` |
+| `.knowledge/.cache` search caches | 1 | — |
+
+- A new writer adds its limit, an environment override, a line in INSTALL.md and a test in `tests/test_retention.py`.
+- What the user asked for (evidence, reports, specs) is never pruned.

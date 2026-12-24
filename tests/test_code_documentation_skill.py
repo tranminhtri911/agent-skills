@@ -74,7 +74,7 @@ class CodeDocumentationSkillTest(unittest.TestCase):
         self.assertNotIn("code-documentation", gate.skills_for_request(route))
 
     def test_description_fits_the_listing_budget_and_has_vietnamese_triggers(self):
-        description = re.search(r'^description: "(.*)"$', read(SKILL_DIR / "SKILL.md"), re.M).group(1)
+        description = re.search(r'^description: "(.*)"$', read(SKILL_DIR / "SKILL.md"), re.MULTILINE).group(1)
         self.assertTrue(description.startswith("Use when"))
         self.assertIn("Triggers (vi):", description)
         self.assertLessEqual(len(description), 600)

@@ -1,15 +1,14 @@
 """Regressions for installer consent, profile defaults, isolation and release hygiene."""
 import importlib.util
 import json
-import os
 import subprocess
 import sys
 import unittest
 from unittest.mock import patch
 
-from tests._support import REPO_ROOT, home_env, make_temp_dir, write
 from devskills.profile import load_profile
 from devskills.runner import execute_check
+from tests._support import REPO_ROOT, home_env, make_temp_dir, write
 
 
 def load_tool(name):
@@ -27,7 +26,7 @@ class ChecklistRegressionTest(unittest.TestCase):
         settings = write(home, '.claude/settings.json', '{keep untouched')
         completed = subprocess.run([sys.executable, str(REPO_ROOT / 'agent-skills.py'), 'install',
                                     '--skills', 'dev-orchestrate', '--without-skill-gate'],
-                                   env=env, text=True, encoding="utf-8", capture_output=True)
+                                   env=env, text=True, encoding="utf-8", capture_output=True, check=False)
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         self.assertNotIn('npx', completed.stdout)
         self.assertFalse((home / '.claude/hooks').exists())
@@ -40,7 +39,7 @@ class ChecklistRegressionTest(unittest.TestCase):
         completed = subprocess.run([sys.executable, str(REPO_ROOT / 'agent-skills.py'), 'install',
                                     '--skills', 'dev-orchestrate', '--target', 'claude-project',
                                     '--project', str(project), '--with-skill-gate'],
-                                   env=env, text=True, encoding="utf-8", capture_output=True)
+                                   env=env, text=True, encoding="utf-8", capture_output=True, check=False)
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
         settings = json.loads((project / '.claude/settings.json').read_text(encoding="utf-8"))
         commands = [hook['command'] for group in settings['hooks']['PreToolUse'] for hook in group['hooks']]
@@ -54,7 +53,7 @@ class ChecklistRegressionTest(unittest.TestCase):
             target = root / 'skills'
             completed = subprocess.run([sys.executable, str(REPO_ROOT / 'agent-skills.py'), 'install',
                                         '--target-dir', str(target), '--with-ui-ux-pro-max', *version],
-                                       text=True, encoding="utf-8", capture_output=True)
+                                       text=True, encoding="utf-8", capture_output=True, check=False)
             self.assertEqual(completed.returncode, 2, completed.stdout + completed.stderr)
             self.assertFalse(target.exists())
 

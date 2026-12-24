@@ -90,6 +90,26 @@ class HandoffHookTest(HandoffCase):
         self.hook("handoff-save", last_assistant_message="- Next: add the migration")
         self.assertIn("add the migration", self.handoff_files()[0].read_text(encoding="utf-8"))
 
+    def test_hooks_stay_out_of_the_suites_own_repository(self):
+        suite = make_temp_dir(self) / "agent-skills"
+        suite.mkdir()
+        init_git_repo(suite)
+        write(suite, "tools/skill-gate/skill-gate.py", "x = 1\n")
+        write(suite, "skills/dev-orchestrate/SKILL.md", "---\nname: dev-orchestrate\n---\n")
+        write(suite, "docs/FLOW.md", "# Flow\n")
+        for folder in (suite, suite / "tools" / "skill-gate"):
+            for command, payload in (
+                ("handoff-start", {"source": "startup"}),
+                ("handoff-prompt", {"prompt": "sửa lỗi lưu dữ liệu"}),
+                ("prompt", {"prompt": "sửa lỗi lưu dữ liệu"}),
+                ("gate", {"tool_name": "Edit", "tool_input": {"file_path": str(suite / "app.py"), "new_string": "x = 2"}}),
+                ("stop", {"last_assistant_message": "Skills applied: change-database (TX-001)"}),
+                ("handoff-save", {"last_assistant_message": "- Next: more"}),
+            ):
+                with self.subTest(folder=folder.name, command=command):
+                    self.assertIsNone(self.hook(command, cwd=str(folder), **payload))
+        self.assertEqual(sorted(path.name for path in suite.iterdir()), [".git", "docs", "skills", "tools"])
+
     def test_key_lines_carry_no_bold_markers(self):
         write(self.repo, "app/new.py", "x = 1\n")
         self.hook("handoff-save", last_assistant_message="**Kết luận:** còn 1 lỗi\n- **Next:** sửa migration")

@@ -2,14 +2,12 @@
 
 import os
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from devskills import fsutil
 from devskills.preflight import classify_host, compose_service_names, evaluate_environment, parse_dotenv
 from devskills.secrets_scan import redact_text, scan_text
 from tests._support import fake_secret, make_temp_dir, run_cli, write
-
 
 PRODUCTION_URL = "DATABASE_URL=postgres://u:p@prod-db.example.com/app\n"  # devskills:allow-secret fake fixture credential for preflight tests
 
@@ -68,18 +66,18 @@ class AtomicWriteRetryTest(unittest.TestCase):
 
     def test_a_permanently_locked_target_raises_and_leaves_no_temp_file(self):
         with mock.patch.object(fsutil, "_REPLACE_ATTEMPTS", 3), mock.patch.object(fsutil.time, "sleep"), \
-                mock.patch.object(fsutil.os, "replace", side_effect=PermissionError(13, "locked")) as replace:
-            with self.assertRaises(PermissionError):
-                fsutil.atomic_write_text(self.target, "never")
+                mock.patch.object(fsutil.os, "replace", side_effect=PermissionError(13, "locked")) as replace, \
+                self.assertRaises(PermissionError):
+            fsutil.atomic_write_text(self.target, "never")
         self.assertEqual(replace.call_count, 3)
         self.assertFalse(self.target.exists())
         self.assertEqual(self.leftovers(), [])
 
     def test_without_the_windows_retry_a_permission_error_surfaces_immediately(self):
         with mock.patch.object(fsutil, "_REPLACE_ATTEMPTS", 1), mock.patch.object(fsutil.time, "sleep") as sleep, \
-                mock.patch.object(fsutil.os, "replace", side_effect=PermissionError(13, "locked")) as replace:
-            with self.assertRaises(PermissionError):
-                fsutil.atomic_write_text(self.target, "never")
+                mock.patch.object(fsutil.os, "replace", side_effect=PermissionError(13, "locked")) as replace, \
+                self.assertRaises(PermissionError):
+            fsutil.atomic_write_text(self.target, "never")
         self.assertEqual(replace.call_count, 1)
         sleep.assert_not_called()
 

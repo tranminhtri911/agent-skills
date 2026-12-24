@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import copy
+import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import threading
-import base64
-import importlib.util
-import re
 import time
 import unittest
 from pathlib import Path
@@ -509,8 +509,9 @@ class ReportImagesTest(unittest.TestCase):
     @unittest.skipUnless(HAS_PILLOW, "Pillow not installed")
     def test_a_desktop_capture_keeps_its_size_and_every_pixel(self):
         """Small text must stay as sharp as in the screenshot: no resize at 1440 px, lossless encoding."""
-        from PIL import Image
         import io
+
+        from PIL import Image
         capture = Image.new("RGB", (1440, 900), "white")
         for x in range(0, 1440, 3):
             capture.putpixel((x, 450), (225, 29, 72))  # one-pixel red dots: lossy encoding smears them
@@ -535,8 +536,9 @@ class ReportImagesTest(unittest.TestCase):
 
     @unittest.skipUnless(HAS_PILLOW, "Pillow not installed")
     def test_with_pillow_wide_images_are_shrunk_to_the_maximum_width(self):
-        from PIL import Image
         import io
+
+        from PIL import Image
         path = self.task_dir / "wide.png"
         path.write_bytes(wide_png())
         embedded = evidence_images.embed_image(path, max_width=1280)
@@ -597,7 +599,7 @@ class FrameScreenshotTest(unittest.TestCase):
             {"index": 1, "found": True, "kind": "value", "text": "1  合計 = 3,300円 (Tổng tiền)"}])
 
     def test_a_label_not_in_the_systems_language_is_a_medium_finding(self):
-        code, payload = self.frame([
+        _code, payload = self.frame([
             {"kind": "area", "rect": [10, 10, 300, 120], "label": {"vi": "Bước 3 · Tổng tiền trên PDF"}},
             {"kind": "value", "rect": [40, 40, 120, 24], "label": "Tổng tiền = 3,300円"},
             {"kind": "value", "rect": [40, 80, 120, 24], "label": {"ja": "合計 = 3,300円", "vi": "Tổng tiền"}}])
@@ -733,12 +735,12 @@ class PrepareForReviewTest(unittest.TestCase):
     def test_without_its_raw_original_the_step_is_reported(self):
         image = self.capture("step05_total.png", (1000, 600, 1400, 700))
         (self.case_dir / "raw/step05_total.png").unlink()
-        code, payload = self.prepare(image)
+        _code, payload = self.prepare(image)
         self.assertIn("EVIDENCE-RAW-MISSING", {finding["rule_id"] for finding in payload["findings"]})
         self.assertTrue(image.is_file())
 
     def test_a_step_image_without_frames_is_reported(self):
-        code, payload = self.prepare(self.capture("step06_list.png", None))
+        _code, payload = self.prepare(self.capture("step06_list.png", None))
         self.assertIn("EVIDENCE-PREPARE-NO-FRAMES", {finding["rule_id"] for finding in payload["findings"]})
 
     def test_case_moves_older_step_images_into_output_and_drops_the_ai_copies(self):

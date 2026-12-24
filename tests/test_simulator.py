@@ -10,8 +10,8 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
-from urllib.error import HTTPError
 from unittest import mock
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from devskills.simulators import payment

@@ -689,8 +689,9 @@ def _checklist_case_html(case: dict[str, Any], page: int, number: int, names: di
             f'<tr data-step-row><td class="n"><label><input type="checkbox" data-step="{esc(case_id)}-s{step_number}">'
             f'<span>{step_number:02d}</span></label></td><td>{screen}{text_html(step["action"])}</td>'
             f'<td>{text_html(step.get("data"))}</td><td class="exp">{expected}</td></tr>')
-    parts = [labels_html(case_labels(case), names), f'<div class="case-meta"><span class="chip">{label_html("evidence_folder")}: '
-             f'<code>{esc(case_folder_name(case))}/</code></span></div>']
+    folder_chip = (f'<div class="case-meta"><span class="chip">{label_html("evidence_folder")}: '
+                   f'<code>{esc(case_folder_name(case))}/</code></span></div>')
+    parts = [labels_html(case_labels(case), names), folder_chip]
     if panels:
         parts.append(f'<div class="cl-grid">{"".join(panels)}</div>')
     parts.append(f'<div class="table-wrap"><table class="grid-table steps"><tr><th>Step</th><th>{label_html("action")}</th>'
@@ -793,6 +794,12 @@ def _column_indexes(header_cells: list[str]) -> dict[str, int]:
     return indexes
 
 
+def _table_cell(cells: list[str], indexes: dict[str, int], column: str) -> str:
+    """The cell of a named column in one table row; "" when the table or the row does not have it."""
+    position = indexes.get(column)
+    return cells[position] if position is not None and position < len(cells) else ""
+
+
 def parse_step_table(text: str) -> dict[int, dict[str, Any]]:
     """Step number -> {status, observed[], images[], action} from the summary's step table."""
     steps: dict[int, dict[str, Any]] = {}
@@ -811,21 +818,18 @@ def parse_step_table(text: str) -> dict[int, dict[str, Any]]:
                 indexes = candidate
             continue
 
-        def cell(column: str) -> str:
-            position = indexes.get(column)
-            return cells[position] if position is not None and position < len(cells) else ""
-
-        numbers = _step_numbers(cell("step"), previous)
+        row = {column: _table_cell(cells, indexes, column) for column in STEP_TABLE_COLUMNS}
+        numbers = _step_numbers(row["step"], previous)
         previous = numbers
-        status = normalize_step_status(cell("result"))
+        status = normalize_step_status(row["result"])
         for number in numbers:
             step = steps.setdefault(number, {"status": STEP_PASS, "observed": [], "images": [], "action": ""})
             if STEP_SEVERITY[status] > STEP_SEVERITY[step["status"]]:
                 step["status"] = status
-            if cell("observed"):
-                step["observed"].append(cell("observed"))
-            step["images"] += [name for name in IMAGE_NAME_IN_TEXT.findall(cell("image")) if name not in step["images"]]
-            step["action"] = step["action"] or cell("action")
+            if row["observed"]:
+                step["observed"].append(row["observed"])
+            step["images"] += [name for name in IMAGE_NAME_IN_TEXT.findall(row["image"]) if name not in step["images"]]
+            step["action"] = step["action"] or row["action"]
     return steps
 
 

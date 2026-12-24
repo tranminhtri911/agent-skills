@@ -1,6 +1,6 @@
 [project]
 name = "devskills"
-version = "1.0.50"
+version = "1.0.51"
 description = "Developer skill set for AI coding agents: SKILL.md workflows plus a stdlib-only Python runtime for evidence-producing checks."
 readme = "README.md"
 # The runtime needs only the standard library (tomllib → 3.11+). Playwright currently declares support up to 3.14.
@@ -39,11 +39,19 @@ target-version = "py311"
 [tool.ruff.lint.per-file-ignores]
 # Shims and the installer must start on old interpreters to print a clear "Python too old" message,
 # and installers may strip the executable bit: keep %-formatting, timezone.utc and the version guard.
-"tools/ds_shim.py" = ["EXE001", "UP031", "RUF100"]
-"skills/*/scripts/ds.py" = ["EXE001", "UP031", "RUF100"]
-"agent-skills.py" = ["EXE001", "UP017", "UP036", "RUF100"]
+"tools/ds_shim.py" = ["EXE001", "UP020", "UP031", "RUF100"]
+"skills/*/scripts/ds.py" = ["EXE001", "UP020", "UP031", "RUF100"]
+"agent-skills.py" = ["EXE001", "UP017", "UP031", "UP036", "RUF100"]
+# Developer tools run through `python3 tools/<name>.py`, never by their shebang.
+"tools/*.py" = ["EXE001"]
+"tools/skill-gate/install.py" = ["EXE001", "UP031"]
+# Hooks fail open: an error in a hook must never block the user. Their long messages use %-formatting.
+"tools/skill-gate/skill-gate.py" = ["EXE001", "UP031", "BLE001", "S110", "S112"]
+# Case tables are class attributes that no test changes.
+"tests/*.py" = ["RUF012", "UP031"]
 # Generated into each project as .knowledge/build.py; stays self-contained and stdlib-only.
-"src/devskills/knowledge_template.py" = ["EXE001", "RUF012"]
-".knowledge/build.py" = ["EXE001", "RUF012"]
+# Its nested `flush` runs only inside the iteration that defines it (B023).
+"src/devskills/knowledge_template.py" = ["B023", "EXE001", "RUF012"]
+".knowledge/build.py" = ["B023", "EXE001", "RUF012"]
 # Playwright handlers close over per-iteration lists on purpose (see the comment in the loop).
 "src/devskills/screenshot.py" = ["B023"]

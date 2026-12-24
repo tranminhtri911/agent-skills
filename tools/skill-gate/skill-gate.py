@@ -41,6 +41,7 @@ Inside a subagent (payload with agent_id) the gate asks only for the skills of t
 main request's areas were handled by the main thread, whose brief names the domain skills (DLG-003). Only the
 subagent's own Skill calls count, because a fresh subagent never holds the main thread's skill content.
 
+No command does anything in the suite's own repository (is_own_source).
 Escape hatch: env SKILL_GATE=off, or `touch ~/.claude/state/skill-gate/disabled`.
 Every error path fails open (never blocks the user because the hook itself broke).
 """
@@ -331,6 +332,10 @@ QUESTION_TAIL_RE = re.compile(QUESTION_PHRASES + r"\W*$")
 # The same phrase right before a "?" anywhere: "... là sao nhỉ? subagent" is a question with a topic tag after it.
 QUESTION_MARK_RE = re.compile(r"(?<![a-z0-9])" + QUESTION_PHRASES + r"\s*\?")
 IMPERATIVE_RE = re.compile(r"(?<![a-z0-9])(di|giup|hay|vui\s+long|nhe|luon|please)(?![a-z0-9])")
+# A prompt that ends as a question ("… ko?", "… ?") asks about work. It orders a code change only with an imperative
+# marker, a polite "có thể … ko?" or an action verb that opens a clause. The areas it names apply either way.
+QUESTION_END_RE = re.compile(r"(?:\?|(?<![a-z0-9])(?:ko|khong))\W*$")
+POLITE_REQUEST_RE = re.compile(r"\b(?:co\s+the|can\s+you|could\s+you)\b")
 AUDIT_QUESTION_RE = re.compile(
     r"^(?:check|kiem\s+tra|ra\s+soat|xem|doc|inspect|review|read)\b.*?"
     r"(?:\bxem\s+co\b|\bxem\b[^?]*\b(?:ko|khong)\b|\bwhether\b|\bif\b[^?]*\b(?:can|could|possible)\b)"
@@ -357,10 +362,10 @@ LOCAL_RENAME_RE = re.compile(
 # Claude Code wraps pasted text as <pasted_content id="…">…</pasted_content id="…">. A pasted checklist, log or
 # document names many areas and imperatives that are not the user's request, so only the user's own words are
 # routed; the pasted text is routed only when the message contains nothing else.
-PASTED_RE = re.compile(r'<pasted_content id="([^"]*)">(.*?)</pasted_content id="\1">', re.S)
+PASTED_RE = re.compile(r'<pasted_content id="([^"]*)">(.*?)</pasted_content id="\1">', re.DOTALL)
 # The harness delivers background-task results and reminders as user-turn messages. Their text (tool output,
 # agent reports) is not a request: routing it would replace the user's real requirement with keywords from logs.
-SYSTEM_BLOCK_RE = re.compile(r"<(task-notification|system-reminder)>.*?</\1>", re.S)
+SYSTEM_BLOCK_RE = re.compile(r"<(task-notification|system-reminder)>.*?</\1>", re.DOTALL)
 
 
 def without_system_blocks(prompt):
@@ -399,8 +404,8 @@ ARTIFACT_ONLY_RE = re.compile(r"\b(?:tao|create|build|cap\s+nhat|update)\s+(?:(?
 TEST_AUTHORING_RE = re.compile(r"\b(?:viet|write|them|add)\s+(?:(?:them|cac|an?|some)\s+)*(?:test|e2e|unit\s+test)\b")
 TEST_EXECUTION_RE = re.compile(r"\b(?:chay|run|verify)\s+(?:(?:lai|the)\s+)*(?:test|e2e|playwright)\b")
 DATA_DELETE_RE = _words_re([
-    r"re:(?:xoa|delete)\s+(?:(?:cac|all|the)\s+)*(?:khao\s+sat|surveys?|du\s+lieu|records?|"
-    r"nguoi\s+dung|users?|khach\s+hang|customers?|don\s+hang|orders?)",
+    (r"re:(?:xoa|delete)\s+(?:(?:cac|all|the)\s+)*(?:khao\s+sat|surveys?|du\s+lieu|records?|"
+     r"nguoi\s+dung|users?|khach\s+hang|customers?|don\s+hang|orders?)"),
 ])
 DOC_REQUEST_RE = re.compile(
     r"\b(?:them|viet|bo\s+sung|add|write)\s+(?:(?:them|cac|an?|more)\s+)*"
@@ -465,7 +470,10 @@ def route_prompt(prompt):
     artifact_only = bool(ARTIFACT_ONLY_RE.search(text)) and set(areas) <= {"e2e-evidence", "index-project-knowledge"}
     document_typo = bool(DOC_TYPO_RE.fullmatch(text))
     research = bool(RESEARCH_RE.search(text)) and not EXPLICIT_ACTION_RE.search(edit_text)
-    build = bool(BUILD_RE.search(edit_text)) and not (plan_only or artifact_only or document_typo or research)
+    asks_about_work = bool(QUESTION_END_RE.search(text)) and not (
+        IMPERATIVE_RE.search(text) or POLITE_REQUEST_RE.search(text) or EXPLICIT_ACTION_RE.search(edit_text))
+    build = bool(BUILD_RE.search(edit_text)) and not (
+        plan_only or artifact_only or document_typo or research or asks_about_work)
     clarification = bool(CLARIFY_RE.search(text))
 
     if DELEGATION_RE.search(text):
@@ -559,11 +567,11 @@ def skills_for_request(route, with_superpowers=False):
 TEST_CMD_RE = re.compile(
     r"\b(pytest|unittest|vitest|jest|mocha|playwright\s+test|(npm|pnpm|yarn|bun)\s+(run\s+)?test\w*|go\s+test"
     r"|cargo\s+test|gradlew?\s+[^|;&]*\b(test|connected\w*Test|check)\w*|xcodebuild\s+[^|;&]*\btest|phpunit"
-    r"|rspec|dotnet\s+test|mvn\s+[^|;&]*\btest|ds\.py\s+run-tests)", re.I)
-E2E_CMD_RE = re.compile(r"\b(?:playwright\s+test|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:e2e|test:e2e))\b", re.I)
+    r"|rspec|dotnet\s+test|mvn\s+[^|;&]*\btest|ds\.py\s+run-tests)", re.IGNORECASE)
+E2E_CMD_RE = re.compile(r"\b(?:playwright\s+test|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:e2e|test:e2e))\b", re.IGNORECASE)
 DB_CMD_RE = re.compile(
     r"\b(psql|mysql|sqlite3|mongosh|redis-cli|prisma\s+(migrate|db)|manage\.py\s+(migrate|makemigrations|flush|dbshell)"
-    r"|alembic|flyway|liquibase|knex\s+migrate|sequelize\s+db|artisan\s+(migrate|db))\b", re.I)
+    r"|alembic|flyway|liquibase|knex\s+migrate|sequelize\s+db|artisan\s+(migrate|db))\b", re.IGNORECASE)
 COMMIT_RE = re.compile(r"\bgit\s+commit\b")
 _EXT_ALT = "|".join(sorted(e[1:] for e in CODE_EXT))
 BASH_WRITE_RE = re.compile(r"(?:>>?|\btee\s+(?:-a\s+)?)\s*['\"]?([^\s'\";|&<>]+\.(?:%s))\b" % _EXT_ALT)
@@ -897,7 +905,7 @@ def style_hint(p, path, st):
 # its transcript format is not a stable interface, so nothing is enforced there: the hook only adds the style
 # references, as non-blocking context, the first time a (root, language) is patched in a session.
 CODEX_STATE_DIR = os.path.join(HOME, ".codex", "state", "skill-gate")
-PATCH_FILE_RE = re.compile(r"^\*\*\* (?:Add File|Update File|Move to): (.+?)\s*$", re.M)
+PATCH_FILE_RE = re.compile(r"^\*\*\* (?:Add File|Update File|Move to): (.+?)\s*$", re.MULTILINE)
 
 
 def patch_paths(command):
@@ -1190,9 +1198,9 @@ AGENT_TOOLS = ("Agent", "Task")
 AGENT_SNAPSHOTS_KEPT = 10
 SNAPSHOT_FILES_MAX = 2000
 DIFF_FILES_SHOWN = 15
-NOTIFICATION_RE = re.compile(r"<task-notification>(.*?)</task-notification>", re.S)
+NOTIFICATION_RE = re.compile(r"<task-notification>(.*?)</task-notification>", re.DOTALL)
 NOTIFIED_TOOL_USE_RE = re.compile(r"<tool-use-id>([^<\s]+)</tool-use-id>")
-NOTIFIED_RESULT_RE = re.compile(r"<result>(.*?)</result>", re.S)
+NOTIFIED_RESULT_RE = re.compile(r"<result>(.*?)</result>", re.DOTALL)
 # Measured: background results returned to the main thread had a median of 3.2k characters, p90 12.5k, max 26k,
 # against a return contract of about 300 words; each stays in the main context for every later call.
 RESULT_HINT_CHARS = 4000
@@ -1232,7 +1240,7 @@ def repository_state(cwd):
 # it with a single agent (agents, model, estimated input tokens, peak context, risk). Each subagent pays about 33k
 # of fixed context per model call, while one agent re-sends everything it read in every later call; which is
 # cheaper depends on the work, so the user sees both numbers. Measured 2026-12-04: three E2E judge agents, 2.95M.
-MULTI_AGENT_BATCH_RE = re.compile(r"\bbatch\s*\d+\s*/\s*(\d+)", re.I)
+MULTI_AGENT_BATCH_RE = re.compile(r"\bbatch\s*\d+\s*/\s*(\d+)", re.IGNORECASE)
 # Matched on fold(): the typed prompt already chose the plan, so asking again is noise.
 MULTI_AGENT_CHOSEN_RE = re.compile(
     r"\b(?:song song|parallel|(?:nhieu|multiple|many|several|\d+) (?:sub ?)?agents?|(?:1|mot|one|single) (?:sub ?)?agent"
@@ -1663,7 +1671,7 @@ def turn_changed_code(tp):
 SKILL_NAME = r"(?:superpowers:[a-z-]+|[a-z]+(?:-[a-z]+)+)(?![\w-])"
 SKIPPED_SKILL_RE = re.compile(
     r"\bskipped skills?\b[\s:*_`]*(%s(?:[\s*_`]*(?:,|/|\band\b|\bvà\b)[\s*_`]*%s)*)([^\r\n]*)"
-    % (SKILL_NAME, SKILL_NAME), re.I)
+    % (SKILL_NAME, SKILL_NAME), re.IGNORECASE)
 NAME_WITH_RULE_RE = re.compile(r"(%s)[\s`*:(—–-]*[A-Z][A-Z0-9]*-\d{3}" % SKILL_NAME)
 NOT_USED_RE = re.compile(r"\b(?:skip(?:ped)?|bo qua|khong|ko|chua|not|no|without|\w+n['’]t)\b")  # matched on fold()
 BRACKETS_RE = re.compile(r"\([^()\r\n]*\)")
@@ -1692,7 +1700,7 @@ def claimed_skills(text):
 
     Only the last mention opens that section; an earlier one sits in the body, where skill names are examples.
     """
-    mentions = list(re.finditer(r"skills applied", text, re.I))
+    mentions = list(re.finditer(r"skills applied", text, re.IGNORECASE))
     if not mentions:
         return []
     section = SKIPPED_SKILL_RE.sub(" ", text[mentions[-1].end():])
@@ -1709,7 +1717,7 @@ def claimed_skills(text):
 QUESTION_TOOLS = ("AskUserQuestion", "request_user_input", "request_user_input_async")
 CHOICE_TAIL_LINES = 15  # the open-questions bullets close a reply; earlier questions are part of the explanation
 CHOICE_SENTENCE_CHARS = 160
-CODE_FENCE_RE = re.compile(r"```.*?(?:```|\Z)", re.S)
+CODE_FENCE_RE = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
 QUOTED_RE = re.compile(r"`[^`\n]*`|\"[^\"\n]*\"|“[^”\n]*”")  # a quoted question is reported, not asked
 QUESTION_SENTENCE_RE = re.compile(r"(?:[^.!?？。\n]|\.(?=\S))*[?？]")  # "1.0.35" does not end a sentence
 # Matched on fold(): lowercase, no accents, so "không"/"ko"/"khong" read the same.
@@ -1953,10 +1961,10 @@ def one_line(text, limit):
 
 def report_key_lines(text):
     """The reply's key lines: no code blocks, tables or Skills applied section; at most HANDOFF_REPORT_LINES."""
-    mentions = list(re.finditer(r"skills applied", text, re.I))
+    mentions = list(re.finditer(r"skills applied", text, re.IGNORECASE))
     if mentions:
         text = text[:mentions[-1].start()]
-    text = re.sub(r"```.*?(```|$)", "", text, flags=re.S)
+    text = re.sub(r"```.*?(```|$)", "", text, flags=re.DOTALL)
     lines = []
     for raw in text.splitlines():
         line = raw.strip().lstrip("#").strip().replace("**", "")
@@ -2375,7 +2383,7 @@ def active_project_note(p, path, st):
     while not os.path.isdir(folder):
         folder = os.path.dirname(folder)
     project = project_root(folder)
-    if not project:
+    if not project or is_own_source(project):
         return ""
     noted = st.setdefault("noted_projects", [])
     is_new = project not in noted
@@ -2454,6 +2462,17 @@ HANDOFF_COMMANDS = {"handoff-prompt": cmd_handoff_prompt, "handoff-save": cmd_ha
                     "handoff-start": cmd_handoff_start}
 
 
+# The repository these hooks and skills are written in. They stay out of it: rules under development must not steer
+# their own editing, and no handoff, index or brief is created there.
+OWN_SOURCE = os.path.join("tools", "skill-gate", "skill-gate.py")
+
+
+def is_own_source(folder):
+    """Whether `folder` lies in the suite's own repository."""
+    top = find_upwards(folder, OWN_SOURCE, levels=64) if folder else None
+    return bool(top) and os.path.isfile(os.path.join(top, "skills", "dev-orchestrate", "SKILL.md"))
+
+
 def main():
     if len(sys.argv) < 2:
         return
@@ -2463,10 +2482,12 @@ def main():
         if len(sys.argv) > 2:
             run_knowledge_refresh(sys.argv[2])
         return
-    handler =HANDOFF_COMMANDS.get(command) or (None if disabled() else GATE_COMMANDS.get(command))
+    handler = HANDOFF_COMMANDS.get(command) or (None if disabled() else GATE_COMMANDS.get(command))
     if handler is None:
         return
     p = read_payload()
+    if is_own_source(p.get("cwd")):
+        return
     try:
         handler(p)
     except SystemExit:
