@@ -32,7 +32,8 @@ Subcommands (hook payload JSON on stdin):
   The handoff commands run even with SKILL_GATE=off; DEVSKILLS_HANDOFF=off turns them off.
   handoff-start also rebuilds a STALE .knowledge index in a detached `knowledge-refresh <root>` process, only when
   .knowledge/build.py equals the installed generator; DEVSKILLS_KNOWLEDGE_AUTO=off turns that off.
-  It creates a missing index the same way, and asks for a missing docs/project-brief.md (DEVSKILLS_BRIEF_AUTO=off).
+  It creates a missing index the same way. The first code edit asks for a missing docs/project-brief.md
+  (DEVSKILLS_BRIEF_AUTO=off).
 
 The prompt hook also asks Claude to offer /compact or /clear once each time the context passes another
 700k tokens; env SKILL_GATE_COMPACT_AT=<tokens> changes the step, 0 turns the hint off.
@@ -2355,7 +2356,8 @@ def knowledge_create_note(project):
     return note
 
 
-# The brief needs judgment, so the hook only asks for it; the agent writes it while it works in the project.
+# The brief needs judgment, so the hook only asks for it, and only a session that edits code: a review or a question
+# must not write a file.
 BRIEF_AUTO_ENV = "DEVSKILLS_BRIEF_AUTO"
 PROJECT_BRIEF = os.path.join("docs", "project-brief.md")
 
@@ -2367,18 +2369,19 @@ def brief_note(project):
     path = os.path.join(project, PROJECT_BRIEF)
     if os.path.lexists(path):
         return ""
-    return ("BRIEF: this project has no brief. When the user's request does work in this project (not for a single "
-            "question), write %s before the final report: purpose, scope, stack, structure, how to run and test, key "
+    return ("BRIEF: this project has no brief. Before the final report write %s: purpose, scope, stack, structure, how to run and test, key "
             "rules, open questions; at most 120 lines, in the language of the project's documents, only facts read in "
             "its documents and code, no secrets. Do not commit it unless the user asks." % path)
 
 
 def active_project_note(p, path, st):
-    """The missing-index and brief notes of the project that `path` belongs to, once per project and session.
+    """What a session is told at its first code edit in the project of `path`: write a missing brief, and that a missing
+    index is being built (the project of the session folder heard about its index at session start).
 
-    It also records that project, so a session opened outside any project saves its handoff there. The project of
-    the session folder got its notes at session start.
+    It also records that project, so a session opened outside any project saves its handoff there.
     """
+    if p.get("agent_id"):
+        return ""  # the main thread keeps the project's notes and writes its brief
     folder = os.path.dirname(os.path.abspath(os.path.join(p.get("cwd") or os.getcwd(), path)))
     while not os.path.isdir(folder):
         folder = os.path.dirname(folder)
@@ -2393,9 +2396,12 @@ def active_project_note(p, path, st):
     if is_new:
         noted.append(project)
     save_state(p.get("session_id") or "", st)
-    if not is_new or project == project_root(p.get("cwd") or os.getcwd()):
+    if not is_new:
         return ""
-    return "\n".join(note for note in (knowledge_create_note(project), brief_note(project)) if note)
+    notes = [brief_note(project)]
+    if project != project_root(p.get("cwd") or os.getcwd()):
+        notes.insert(0, knowledge_create_note(project))
+    return "\n".join(note for note in notes if note)
 
 
 def knowledge_refresh_note(root):
@@ -2447,8 +2453,7 @@ def cmd_handoff_start(p):
     # Outside git the session folder may hold an index; a workspace folder without a project is left alone.
     outside_git = os.path.isdir(cwd) and git_output(cwd, "rev-parse", "--show-toplevel") is None
     candidates = (handoff_note(facts, sid) if facts else "", closeout_note(project),
-                  knowledge_refresh_note(project or (cwd if outside_git else None)), knowledge_create_note(project),
-                  brief_note(project))
+                  knowledge_refresh_note(project or (cwd if outside_git else None)), knowledge_create_note(project))
     notes = [note for note in candidates if note]
     if notes:
         emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(notes)}})

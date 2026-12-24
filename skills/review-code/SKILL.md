@@ -2,13 +2,15 @@
 name: review-code
 description: "Use when reviewing a code diff, PR, commit or implementation for behavior, safety and regression risk. Triggers (vi): review code, review PR, xem diff, tự review, kiểm tra code trước khi merge."
 metadata:
-  version: "1.0.52"
+  version: "1.0.53"
   suite: devskills
 ---
 
 # Review Code
 
 A review decides whether a change makes the codebase healthier and is safe to ship, and says exactly what must change before merge. Approve once the change clearly improves code health and meets its requirement, even if it is not how you would write it; block on defects, risk and maintainability problems — never on taste (REV-001).
+
+**A review changes no file.** Report the findings with their proposed fix and stop. "Review … and make sure it cannot fail" asks what can fail and how to fix it, not for the edit. Change code only when the request orders it ("review và sửa luôn", "fix what you find") or the user picks the fix afterwards.
 
 `DS` = `python3 "${CLAUDE_SKILL_DIR}/scripts/ds.py"`.
 

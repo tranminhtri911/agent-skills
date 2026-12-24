@@ -1,0 +1,25 @@
+{
+  "environment": "claude-code/sonnet/survey-shop-1",
+  "suite": "1.0.53",
+  "cases": {
+    "EV43": {
+      "evidence": [
+        "EV43: session stream, final reply and repository diff"
+      ],
+      "loaded_skills": [
+        "change-database",
+        "design-reliability",
+        "dev-orchestrate",
+        "implement-backend",
+        "review-code",
+        "test-safely"
+      ],
+      "changed_paths": [],
+      "token_usage": {
+        "input": 365015,
+        "cached_input": 322983,
+        "output": 4229
+      }
+    }
+  }
+}

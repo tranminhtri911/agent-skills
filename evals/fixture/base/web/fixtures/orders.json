@@ -1,0 +1,20 @@
+{
+  "filters": [
+    "Waiting for payment confirmation",
+    "Shipped to the regional distribution center",
+    "Returned by the customer after delivery",
+    "Archived"
+  ],
+  "orders": [
+    {
+      "id": 1001,
+      "status": "Waiting for payment confirmation",
+      "total": "12,000"
+    },
+    {
+      "id": 1002,
+      "status": "Archived",
+      "total": "3,300"
+    }
+  ]
+}

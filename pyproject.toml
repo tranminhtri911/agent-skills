@@ -1,6 +1,6 @@
 [project]
 name = "devskills"
-version = "1.0.52"
+version = "1.0.53"
 description = "Developer skill set for AI coding agents: SKILL.md workflows plus a stdlib-only Python runtime for evidence-producing checks."
 readme = "README.md"
 # The runtime needs only the standard library (tomllib → 3.11+). Playwright currently declares support up to 3.14.
@@ -35,6 +35,8 @@ devskills = ["netguard/*.py"]
 [tool.ruff]
 line-length = 140
 target-version = "py311"
+# The evals' synthetic shop has flaws on purpose.
+extend-exclude = ["evals/fixture"]
 
 [tool.ruff.lint.per-file-ignores]
 # Shims and the installer must start on old interpreters to print a clear "Python too old" message,
@@ -44,6 +46,7 @@ target-version = "py311"
 "agent-skills.py" = ["EXE001", "UP017", "UP031", "UP036", "RUF100"]
 # Developer tools run through `python3 tools/<name>.py`, never by their shebang.
 "tools/*.py" = ["EXE001"]
+"evals/*.py" = ["EXE001"]
 "tools/skill-gate/install.py" = ["EXE001", "UP031"]
 # Hooks fail open: an error in a hook must never block the user. Their long messages use %-formatting.
 "tools/skill-gate/skill-gate.py" = ["EXE001", "UP031", "BLE001", "S110", "S112"]

@@ -1,12 +1,36 @@
 # Agent behavior smoke checks
 
 - [scenarios.json](scenarios.json) contains the full set of prompts and expectations.
-- [smoke.json](smoke.json) selects six scenarios and scores the observable checks listed there.
+- [smoke.json](smoke.json) selects six scenarios, with the prompt each session gets and the observable checks it is scored on.
+- [run-smoke.py](run-smoke.py) runs them as real sessions in copies of [fixture/](fixture), a synthetic survey shop with flaws on purpose.
+- [recordings/](recordings) keeps the observations of past runs.
 - Run scenarios in fresh sessions against synthetic fixtures.
 - Give the agent only the scenario prompt and fixture.
 - Record skill loads from the tool trace, changed paths from the fixture diff, and gate results from the saved report.
 - Keep the expected results and baseline data outside the agent's workspace.
 - Use redacted evidence references that the reviewer can inspect.
+
+## Run it
+
+```sh
+python3 evals/run-smoke.py           # all six at once, about 1.5 minutes
+python3 evals/run-smoke.py EV43      # one case
+```
+
+- Every session is paid: about **0.6M** input tokens, mostly cached.
+- The sessions use the skills and hooks installed for you, so install the version you want to test first.
+- They get no MCP servers and no push, network or cloud commands.
+- Raise `FIXTURE_REVISION` in the script when `fixture/` changes.
+
+## Recorded runs
+
+| Suite | Model | Passed | Not passed | Input tokens |
+| --- | --- | --- | --- | --- |
+| [1.0.52](recordings/1.0.52-sonnet.json) | Sonnet | EV20, EV42, EV44 | EV21b, EV43, EV45 changed files during a review | 3.66M |
+| [1.0.53](recordings/1.0.53-sonnet-EV43.json) | Sonnet | EV43 | the other cases were not run again | 0.37M |
+
+- EV21b and EV45 only wrote `docs/project-brief.md`, because the session-start hook asked for it. Since 1.0.53 only a code edit asks; a unit test covers that.
+- EV43 fixed the job although it was asked for a review. Since 1.0.53 review-code says that a review changes no file.
 
 ## Recording format
 

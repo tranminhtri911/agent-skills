@@ -2,6 +2,15 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.53 (2026-12-24)
+
+First evaluation with real sessions: six smoke scenarios on Sonnet. Three passed; the other three changed files although they were asked for a review.
+
+- Project brief: a session is asked for a missing `docs/project-brief.md` at its first code edit, no longer at its start. A review, a question or a subagent never gets the note.
+- review-code: a review changes no file. It reports the findings with their proposed fix and changes code only when the request orders it. The scenario that had edited the code passes with this rule.
+- `evals/run-smoke.py` runs the smoke scenarios as real sessions in copies of a synthetic survey shop (`evals/fixture`) and records skills, changed files, gates and tokens; `evals/recordings` keeps the results.
+- Other skills change their version line only.
+
 ## 1.0.52 (2026-12-24)
 
 The three longest skills are 19% shorter (6,787 to 5,500 words), and two weak points of 1.0.51 are closed.

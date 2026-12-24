@@ -255,7 +255,8 @@ class HookEndToEndTest(unittest.TestCase):
               json.dumps({"enabledPlugins": {"superpowers@claude-plugins-official": enabled}}))
 
     def hook(self, sub, **payload):
-        env = home_env(self.home)
+        # The hook runs from this repository, which has no project brief on purpose.
+        env = home_env(self.home, DEVSKILLS_BRIEF_AUTO="off")
         env.pop("SKILL_GATE", None)
         completed = subprocess.run([sys.executable, str(GATE), sub], input=json.dumps(dict(self.base, **payload)),
                                    capture_output=True, text=True, encoding="utf-8", env=env, check=False, timeout=30)

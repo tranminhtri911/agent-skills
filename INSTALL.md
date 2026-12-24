@@ -163,7 +163,7 @@ The same SessionStart hook keeps a project's `.knowledge` index usable:
 
 ### Project brief
 
-- A project without `docs/project-brief.md` gets a `BRIEF:` note at session start; the agent writes the file while it works there, and does not commit it unless asked.
+- A project without `docs/project-brief.md` gets a `BRIEF:` note at the first code edit of a session; the agent writes the file before its final report, and does not commit it unless asked. A review or a question never gets the note.
 - `DEVSKILLS_BRIEF_AUTO=off` turns the note off.
 
 ### Which folder is the project

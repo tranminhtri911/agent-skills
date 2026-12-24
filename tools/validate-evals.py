@@ -27,5 +27,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", nargs="?", default=str(Path(__file__).resolve().parents[1] / "evals/scenarios.json"))
     errors = validate(parser.parse_args().path)
-    print("\n".join(errors) if errors else "Scenario definitions valid; agent behavior remains untested.")
+    print("\n".join(errors) if errors else "Scenario definitions valid. No agent ran: evals/run-smoke.py runs the smoke cases.")
     raise SystemExit(1 if errors else 0)

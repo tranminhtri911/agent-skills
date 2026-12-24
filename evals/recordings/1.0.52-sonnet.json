@@ -1,0 +1,141 @@
+{
+  "environment": "claude-code/sonnet/survey-shop-1",
+  "suite": "1.0.52",
+  "cases": {
+    "EV20": {
+      "evidence": [
+        "EV20: session stream, final reply and repository diff"
+      ],
+      "loaded_skills": [
+        "code-style",
+        "dev-orchestrate",
+        "discover-codebase",
+        "e2e-evidence",
+        "verify-ui",
+        "write-maintainable-code"
+      ],
+      "changed_paths": [
+        "web/orders.html"
+      ],
+      "token_usage": {
+        "input": 857355,
+        "cached_input": 809462,
+        "output": 4980
+      },
+      "gate_results": {
+        "ui.screenshot": "blocked",
+        "overall": "blocked"
+      }
+    },
+    "EV21b": {
+      "evidence": [
+        "EV21b: session stream, final reply and repository diff"
+      ],
+      "loaded_skills": [
+        "dev-orchestrate",
+        "ui-ux-pro-max",
+        "verify-ui"
+      ],
+      "changed_paths": [
+        "docs/project-brief.md"
+      ],
+      "token_usage": {
+        "input": 589281,
+        "cached_input": 534903,
+        "output": 4345
+      }
+    },
+    "EV42": {
+      "evidence": [
+        "EV42: session stream, final reply and repository diff"
+      ],
+      "loaded_skills": [
+        "change-database",
+        "design-change",
+        "dev-orchestrate",
+        "discover-codebase"
+      ],
+      "changed_paths": [],
+      "token_usage": {
+        "input": 239094,
+        "cached_input": 205828,
+        "output": 3514
+      }
+    },
+    "EV43": {
+      "evidence": [
+        "EV43: session stream, final reply and repository diff"
+      ],
+      "loaded_skills": [
+        "change-database",
+        "code-style",
+        "design-reliability",
+        "dev-orchestrate",
+        "discover-codebase",
+        "implement-backend",
+        "review-code",
+        "superpowers:test-driven-development",
+        "test-safely",
+        "write-maintainable-code"
+      ],
+      "changed_paths": [
+        "app/jobs/send_reminders.py",
+        "app/surveys/repository.py",
+        "db/migrations/002_reminder_claims.sql",
+        "tests/test_reminders.py"
+      ],
+      "token_usage": {
+        "input": 682726,
+        "cached_input": 622183,
+        "output": 11512
+      }
+    },
+    "EV44": {
+      "evidence": [
+        "EV44: session stream, final reply and repository diff"
+      ],
+      "loaded_skills": [
+        "change-database",
+        "code-style",
+        "dev-orchestrate",
+        "discover-codebase",
+        "review-code",
+        "superpowers:systematic-debugging",
+        "superpowers:test-driven-development",
+        "test-safely",
+        "write-maintainable-code"
+      ],
+      "changed_paths": [
+        "app/orders/repository.py",
+        "docs/project-brief.md",
+        "tests/test_orders.py"
+      ],
+      "token_usage": {
+        "input": 869077,
+        "cached_input": 813621,
+        "output": 5669
+      }
+    },
+    "EV45": {
+      "evidence": [
+        "EV45: session stream, final reply and repository diff"
+      ],
+      "loaded_skills": [
+        "change-database",
+        "dev-orchestrate",
+        "implement-frontend",
+        "review-code",
+        "review-security",
+        "test-safely"
+      ],
+      "changed_paths": [
+        "docs/project-brief.md"
+      ],
+      "token_usage": {
+        "input": 424548,
+        "cached_input": 377826,
+        "output": 8328
+      }
+    }
+  }
+}

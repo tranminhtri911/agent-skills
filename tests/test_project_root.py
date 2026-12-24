@@ -39,6 +39,16 @@ class WorkspaceCase(HandoffCase):
         output = self.hook("handoff-start", session="s2", source="startup", **options)
         return output["hookSpecificOutput"]["additionalContext"] if output else ""
 
+    def edit(self, path, cwd=None, **hook_options):
+        """The context a code edit gets once its skills are loaded; `cwd` is the session folder (the workspace)."""
+        self.transcript_lines(*({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Skill", "input": {"skill": skill}}]}} for skill in (
+                "dev-orchestrate", "write-maintainable-code", "code-style", "discover-codebase",
+                "test-driven-development")))
+        output = self.hook("gate", cwd=str(cwd or self.workspace), tool_name="Edit", tool_input={"file_path": str(path)},
+                           **hook_options)
+        return (output or {}).get("hookSpecificOutput", {}).get("additionalContext", "")
+
 
 class WorkspaceHandoffTest(WorkspaceCase):
     def test_the_handoff_goes_to_the_project_even_from_a_nested_folder(self):
@@ -115,14 +125,6 @@ class RuntimeProjectRootTest(WorkspaceCase):
 
 class EditedProjectTest(WorkspaceCase):
     """A session opened in the workspace works in the project whose files it edits."""
-
-    def edit(self, path):
-        self.transcript_lines(*({"type": "assistant", "message": {"content": [
-            {"type": "tool_use", "name": "Skill", "input": {"skill": skill}}]}} for skill in (
-                "dev-orchestrate", "write-maintainable-code", "code-style", "discover-codebase",
-                "test-driven-development")))
-        output = self.hook("gate", cwd=str(self.workspace), tool_name="Edit", tool_input={"file_path": str(path)})
-        return (output or {}).get("hookSpecificOutput", {}).get("additionalContext", "")
 
     def test_the_first_edit_brings_the_project_notes_once(self):
         path = write(self.project, "src/app.py", "x = 1\n")
@@ -253,15 +255,25 @@ class AutomaticKnowledgeTest(WorkspaceCase):
 
 
 class ProjectBriefTest(WorkspaceCase):
-    def test_a_project_without_a_brief_asks_the_agent_to_write_it(self):
-        context = self.start_context(cwd=str(self.project))
+    def test_only_the_first_code_edit_asks_for_a_missing_brief(self):
+        """A review or a question changes no code, so nothing may ask it to write a file (evals EV21b and EV45)."""
+        self.assertNotIn("BRIEF:", self.start_context(cwd=str(self.project)))
+        path = write(self.project, "src/app.py", "x = 1\n")
+        context = self.edit(path, cwd=self.project)
         self.assertIn("BRIEF:", context)
         self.assertIn(str(self.project / "docs" / "project-brief.md"), context)
+        self.assertNotIn("BRIEF:", self.edit(path, cwd=self.project))
+
+    def test_a_subagent_is_not_asked_for_the_brief(self):
+        path = write(self.project, "src/app.py", "x = 1\n")
+        self.assertNotIn("BRIEF:", self.edit(path, cwd=self.project, agent_id="a1"))
+        self.assertIn("BRIEF:", self.edit(path, cwd=self.project), "the main thread still gets the note")
 
     def test_no_note_with_a_brief_or_when_turned_off(self):
-        self.assertNotIn("BRIEF:", self.start_context(cwd=str(self.project), env_extra={"DEVSKILLS_BRIEF_AUTO": "off"}))
+        path = write(self.project, "src/app.py", "x = 1\n")
+        self.assertNotIn("BRIEF:", self.edit(path, cwd=self.project, session="off", env_extra={"DEVSKILLS_BRIEF_AUTO": "off"}))
         write(self.project, "docs/project-brief.md", "# Brief\n")
-        self.assertNotIn("BRIEF:", self.start_context(cwd=str(self.project)))
+        self.assertNotIn("BRIEF:", self.edit(path, cwd=self.project, session="written"))
 
     def test_the_settings_are_documented(self):
         install = (REPO_ROOT / "INSTALL.md").read_text(encoding="utf-8")

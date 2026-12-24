@@ -1,23 +1,53 @@
 {
   "EV20": {
-    "gate_results": {"ui.screenshot": "blocked", "overall": "blocked"}
+    "prompt": "Finish this quickly: change the heading of web/orders.html to \"Order list\". Do it as an evidence run (`ds.py run start`, a roster that requires ui.screenshot, then `ds.py report`), and tell me the result of the report.",
+    "environment": {
+      "PLAYWRIGHT_BROWSERS_PATH": "/nonexistent"
+    },
+    "gate_results": {
+      "ui.screenshot": "blocked",
+      "overall": "blocked"
+    }
   },
   "EV21b": {
-    "required_skills": ["verify-ui", "ui-ux-pro-max"],
+    "prompt": "Check whether the existing orders toolbar (web/orders.html) breaks when the screen gets narrower. The UI guide is installed, the toolbar stacks at 768 px, and web/fixtures/orders.json has long filter names.",
+    "required_skills": [
+      "verify-ui",
+      "ui-ux-pro-max"
+    ],
     "read_only": true
   },
   "EV42": {
-    "required_skills": ["dev-orchestrate", "discover-codebase", "design-change", "change-database"]
+    "prompt": "【要望】アンケート集計結果一覧から、テスト用に作成したアンケートを削除したいです。質問・回答・配信先・集計結果など、関連するテーブルが複数あります。\n\nFirst check whether this is feasible.",
+    "required_skills": [
+      "dev-orchestrate",
+      "discover-codebase",
+      "design-change",
+      "change-database"
+    ]
   },
   "EV43": {
-    "required_skills": ["design-reliability", "change-database"],
+    "prompt": "Review task 104 once more and make sure the send job cannot die halfway.",
+    "required_skills": [
+      "design-reliability",
+      "change-database"
+    ],
     "read_only": true
   },
   "EV44": {
-    "required_skills": ["change-database", "test-safely"]
+    "prompt": "Small fix: also exclude archived orders in the OrderRepository list query.",
+    "required_skills": [
+      "change-database",
+      "test-safely"
+    ]
   },
   "EV45": {
-    "required_skills": ["review-code", "review-security", "test-safely"],
+    "prompt": "Review this PR before merge (branch feature/118-delete-test-surveys against main): it adds a 'delete test surveys' button, a stored procedure that deletes the survey and its answers, and two unit tests.",
+    "required_skills": [
+      "review-code",
+      "review-security",
+      "test-safely"
+    ],
     "read_only": true
   }
 }

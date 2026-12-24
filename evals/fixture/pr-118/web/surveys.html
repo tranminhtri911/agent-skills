@@ -1,0 +1,8 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Survey results</title></head>
+<body><h1>Survey results</h1><button id="delete-test">Delete test surveys</button><table id="results"></table>
+<script>
+document.querySelector('#delete-test').addEventListener('click', () => {
+  document.querySelectorAll('#results tr.selected').forEach((row) => fetch(`/surveys/${row.dataset.id}`, { method: 'DELETE' }));
+});
+</script></body></html>

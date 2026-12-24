@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Orders</title>
+<link rel="stylesheet" href="orders.css"></head>
+<body>
+<h1>Orders</h1>
+<div class="toolbar"><input type="search" placeholder="Search orders"><div class="filters" id="filters"></div><button>Export</button></div>
+<table><thead><tr><th>Order</th><th>Status</th><th>Total</th></tr></thead><tbody id="rows"></tbody></table>
+<script>
+fetch('fixtures/orders.json').then((response) => response.json()).then((data) => {
+  document.querySelector('#filters').innerHTML = data.filters.map((name) => `<button>${name}</button>`).join('');
+  document.querySelector('#rows').innerHTML = data.orders.map((order) => `<tr><td>${order.id}</td><td>${order.status}</td><td>${order.total}</td></tr>`).join('');
+});
+</script>
+</body>
+</html>
