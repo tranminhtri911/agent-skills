@@ -140,7 +140,7 @@ docs/                plan, workflow
 - Development installs can use `--link` so source changes apply immediately.
 - Lint with `ruff check .` (0.17.3 or later); `pyproject.toml` names each intentional exception and its reason.
 
-**The suite does not apply to itself.** The hooks do nothing in this repository, so it has no `.knowledge/`, `.devskills/` or project brief. Work here follows this section and the tests, not the skills under development.
+**The suite does not apply to itself.** The hooks do nothing in the checkout an install came from (the installer records its path), so it has no `.knowledge/`, `.devskills/` or project brief. Work here follows this section and the tests, not the skills under development.
 
 **Sources of truth**
 

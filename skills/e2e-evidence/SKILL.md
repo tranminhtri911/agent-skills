@@ -2,7 +2,7 @@
 name: e2e-evidence
 description: "Use when executing or reporting checklist-based E2E or manual tests with per-step evidence and OK/NG results. Triggers (vi): chạy E2E, tạo checklist test, test theo checklist, chụp từng bước, báo cáo OK/NG."
 metadata:
-  version: "1.0.51"
+  version: "1.0.52"
   suite: devskills
 ---
 
@@ -83,30 +83,24 @@ Each judged screenshot stays in the runner's context (about 1,530 tokens), so sp
 | more than 8 cases or more than 40 step screenshots, and the host has subagents | batches of 5–8 cases (about 40 screenshots at most), one fresh runner each |
 | smaller, or no subagents | one runner |
 
+- **Ask first (DLG-006)**: before batch 1, one dialog compares the batches with one runner.
 - **Group** a batch by `screens` or sub task `tags` (`ST02`), so a runner logs in and navigates once.
 - **Batches run one after another**: they share the app, database, logins and test records. Parallel only when each has its own stack, database and login and no record is shared.
-- **Runner agent**: `subagent_type: e2e-runner` when installed (in `~/.claude/agents/`).
-  - It carries the runner's rules, so the brief says `Skills: none`.
-  - The brief gives: task, evidence root, checklist path, case ids, target with its classification or quoted approval, login, progress mode.
-  - No MCP tools and no skill copy, so each call re-sends less.
-  - Not installed → a general-purpose runner loads e2e-evidence and follows the same procedure.
-- **Each runner** writes only its own case folders, appends to the shared `progress.md` (E2E-011) and its own case blocks to `output.log` (E2E-017); it does not run the report.
-- **One tracker for the whole run**, only if the E2E-011 fallback is needed: start it with batch 1. Start each batch when the previous one returns.
+- **Runner agent**: `subagent_type: e2e-runner` when installed. It carries the runner's rules, so the brief says `Skills: none`. Not installed → a general-purpose runner loads e2e-evidence and follows the same procedure.
+- **Brief**: task, evidence root, checklist path, case ids, target with its classification or quoted approval, login, progress mode.
+- **Each runner** writes only its own case folders, its lines in `progress.md` and its own case blocks to `output.log` (E2E-017); it does not run the report.
 - **Model**, never above the session's own model: Sonnet for judging screenshots; the main model (no `model` override) for money, permissions or approved shared data; a background command for an automated suite that only reports counts.
-- **Ask first (DLG-006)**: before batch 1, one dialog compares the batches with one runner (agents, model, estimated tokens, peak context, risk).
-- **Announce each batch**: `▶ Session E2E <task> batch 2/3 · TC06–TC10 · model sonnet · effort default` before, the same line with `✔` and `OK n · NG n` after; the tracker the same way.
-- **After the last batch** the main thread:
-  - opens the `output/` image of every NG and PARTIAL step itself (DLG-005);
-  - runs `DS evidence report` once over all case folders;
-  - lists each session with its model for the user.
+- **Announce each batch**: `▶ Session E2E <task> batch 2/3 · TC06–TC10 · model sonnet · effort default` before, the same line with `✔` and `OK n · NG n` after.
+- **After the last batch** the main thread opens the `output/` image of every NG and PARTIAL step itself (DLG-005), runs `DS evidence report` once over all case folders and lists each session with its model.
+- One tracker for the whole run, only as the E2E-011 fallback.
 
 ## Action log per case (E2E-017)
 
 `<task>/output.log` is the whole run: the steps (action, expected, observed, evidence) and every operation under them. No second log (`stg_teste2e.log`, a step log): a case can be replayed or audited from this file alone.
 
 - **Every block has a start line and an end line** with time and duration: setup, run, case, step.
-- **Appended as it happens**, never rebuilt from memory; a script writes its own lines. Secrets are written as `***`.
-- **Blocks never interleave**: one case at a time; a batch runner writes only its own cases.
+- **Appended as it happens**, never rebuilt from memory; a script writes its own lines. Secrets are masked as `***`.
+- **One block per case run**; blocks never interleave: one case at a time, and a batch runner writes only its own cases.
 - **A rerun appends a new case block** (`run N+1`); old blocks are never edited.
 - Example, operation names, judge and stop lines: [output-log.md](references/output-log.md).
 
@@ -115,8 +109,8 @@ Each judged screenshot stays in the runner's context (about 1,530 tokens), so sp
 The framed image is the evidence: the report shows it and the model judges it, so it stays whole.
 
 - **Two copies per step**:
-  - `output/`: framed, the whole screen at its captured size (2x, 2880 px), never cropped or resized; the report and the model use it (about **1,530 tokens**);
-  - `raw/`: unframed original, lossless, never drawn on, never sent to the model.
+  - `<case>/output/`: framed, the whole screen at its captured size (2x, 2880 px), never cropped or resized; the report embeds it and the model opens it (about **1,530 tokens**);
+  - `<case>/raw/`: unframed original, lossless, never drawn on. The model opens `output/`, never `raw/`.
 - **After capturing a case** → `DS evidence prepare --case <case folder>` (or `--image <output image>`):
   - checks each `output/` image has frames and matches its `raw/` size; stores `raw/` as lossless WebP;
   - moves an older run's step images from the case folder into `output/` and removes its `ai/` copies.
@@ -174,14 +168,6 @@ Each call re-sends the runner's whole context, so the number of calls drives the
 - E2E-008 a failed case gets a reproduction (steps, data, expected vs observed) before any fix. In a test-only run the fix is a separate task with its own checklist run. In the task that implements the change, fix a confirmed in-scope regression as verify-ui FE-010 says, rerun the case as a new run and keep the NG observation in its summary's Notes.
 - E2E-009 deviations (another record, a skipped step, other data) go in the summary and lower the result to PARTIAL unless the purpose is still fully proven.
 - E2E-010 never change application code, tests or the checklist's expected results to make a case pass.
-- E2E-011 live progress goes to `progress.md` as it happens; a foreground run prints a line per case, a background run sends the chat only NG, stop and crash; the final verdict comes from `DS evidence report`.
-- E2E-012 every case has `screens` (`screen` per step), `kind` and useful `tags`, and every screen a Vietnamese name in `screen_names`; checklist and report filter by them and by result.
-- E2E-013 text is lists, one fact per line, key values highlighted; no walls of text.
-- E2E-014 pages are full width, desktop only, with a folding menu and blocks, searchable dropdown filters and pagination; the report embeds its screenshots.
-- E2E-015 rendering, image resizing and embedding, counting and progress run in `DS`, not in the model.
-- E2E-016 more than 8 cases or 40 step screenshots → batches of 5–8 cases, one fresh runner each, one after another unless isolated; each launch is announced with its model, never above the session's own model; the main thread reviews NG/PARTIAL steps and runs the report once.
-- E2E-017 one `<task>/output.log` is the run's only log: one block per case run with its steps, every operation and the judge part; every block has timed start and end lines; secrets are masked; blocks never interleave; a rerun appends a new block.
-- E2E-018 one framed image per step in `<case>/output/`, the whole screen at its captured size, never cropped or resized: the report embeds it and the model opens it, never `raw/`; `DS evidence prepare` checks it after each case.
-- E2E-019 a case is captured in one script run and judged in one pass: all its `output/` images in one message (groups of up to 8), each judged as E2E-005 says, then its log, progress and summary written together; batches use the `e2e-runner` agent when installed.
+- E2E-011 to E2E-019: the sections above that carry these IDs. The final verdict of a run comes only from `DS evidence report`.
 
 The real run this skill was learned from: [worked-example.md](references/worked-example.md). Diagnosing findings: [common-mistakes.md](references/common-mistakes.md).

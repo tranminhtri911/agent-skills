@@ -90,19 +90,50 @@ class HandoffHookTest(HandoffCase):
         self.hook("handoff-save", last_assistant_message="- Next: add the migration")
         self.assertIn("add the migration", self.handoff_files()[0].read_text(encoding="utf-8"))
 
-    def test_hooks_stay_out_of_the_suites_own_repository(self):
+    def suite_repository(self):
+        """A repository with the suite's own file names; only an install that records it makes it the suite's source."""
         suite = make_temp_dir(self) / "agent-skills"
         suite.mkdir()
         init_git_repo(suite)
         write(suite, "tools/skill-gate/skill-gate.py", "x = 1\n")
         write(suite, "skills/dev-orchestrate/SKILL.md", "---\nname: dev-orchestrate\n---\n")
         write(suite, "docs/FLOW.md", "# Flow\n")
+        return suite
+
+    def edit(self, path):
+        return {"tool_name": "Edit", "tool_input": {"file_path": str(path), "new_string": "x = 2"}}
+
+    def test_a_repository_cannot_switch_the_hooks_off_by_its_file_names(self):
+        lookalike = self.suite_repository()
+        prompt = {"cwd": str(lookalike), "prompt": "sửa lỗi lưu dữ liệu"}
+        self.assertIsNotNone(self.hook("prompt", **prompt), "no install recorded a source")
+        write(self.home, ".claude/skills/dev-orchestrate/.devskills-install.json", json.dumps({"source": str(self.repo)}))
+        self.assertIsNotNone(self.hook("prompt", **prompt), "the recorded source is another repository")
+
+    def test_the_edited_file_decides_not_the_session_folder(self):
+        if "/tmp/" in self.repo.as_posix():
+            self.skipTest("the gate skips files under /tmp by design")
+        suite = self.suite_repository()
+        write(self.home, ".claude/skills/dev-orchestrate/.devskills-install.json", json.dumps({"source": str(suite)}))
+        self.assertIsNotNone(self.hook("gate", cwd=str(suite), **self.edit(self.repo / "app" / "save.py")))
+        self.assertIsNone(self.hook("gate", cwd=str(self.repo), **self.edit(suite / "src" / "cli.py")))
+
+    @unittest.skipIf(os.name == "nt", "a development install on Windows uses a junction")
+    def test_a_linked_development_install_names_its_source(self):
+        suite = self.suite_repository()
+        (self.home / ".claude" / "skills").mkdir(parents=True)
+        (self.home / ".claude" / "skills" / "dev-orchestrate").symlink_to(suite / "skills" / "dev-orchestrate")
+        self.assertIsNone(self.hook("prompt", cwd=str(suite), prompt="sửa lỗi lưu dữ liệu"))
+
+    def test_hooks_stay_out_of_the_suites_own_repository(self):
+        suite = self.suite_repository()
+        write(self.home, ".claude/skills/dev-orchestrate/.devskills-install.json", json.dumps({"source": str(suite)}))
         for folder in (suite, suite / "tools" / "skill-gate"):
             for command, payload in (
                 ("handoff-start", {"source": "startup"}),
                 ("handoff-prompt", {"prompt": "sửa lỗi lưu dữ liệu"}),
                 ("prompt", {"prompt": "sửa lỗi lưu dữ liệu"}),
-                ("gate", {"tool_name": "Edit", "tool_input": {"file_path": str(suite / "app.py"), "new_string": "x = 2"}}),
+                ("gate", self.edit(suite / "app.py")),
                 ("stop", {"last_assistant_message": "Skills applied: change-database (TX-001)"}),
                 ("handoff-save", {"last_assistant_message": "- Next: more"}),
             ):

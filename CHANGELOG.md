@@ -2,6 +2,15 @@
 
 Every committed change bumps the suite version by one patch step (1.0.0 → 1.0.1 → 1.0.2) in `pyproject.toml`, `src/devskills/__init__.py`, every `skills/*/SKILL.md` `metadata.version` and a section below; `SuiteVersionTest` fails when they disagree.
 
+## 1.0.52 (2026-12-24)
+
+The three longest skills are 19% shorter (6,787 to 5,500 words), and two weak points of 1.0.51 are closed.
+
+- e2e-evidence, task-spec and delegate-subagent state each rule once: in the section or step that carries its ID, no longer a second time in the Rules list and a third time under "Common mistakes". No rule was dropped; points that stood only in a removed line moved into the step they belong to.
+- Hooks recognize the suite's own repository by the path the installer recorded in the user's home. 1.0.51 looked at file names inside the repository, so a cloned one could have switched the hooks off. For an edit or read, the file decides, not the session folder.
+- `ds.py guard`, run by a leftover hook, now tells the user that it no longer checks commands. 1.0.51 said so only on stderr, which the host hides.
+- Other skills change their version line only.
+
 ## 1.0.51 (2026-12-24)
 
 The suite no longer applies to itself, and a question no longer counts as an order to change code.

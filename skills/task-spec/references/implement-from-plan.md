@@ -36,3 +36,10 @@ Use the brief paths to read the exact subtask and plan sections needed. Review g
 - R0/R1: `git diff --stat`, the returned results, and the sub tasks' `## Verify` and unit tests run again by the main thread; open the full diff only when something does not match.
 - R2/R3: the full diff, then `## Verify` and the unit tests.
 - Then add new decisions to the list for the next briefs, set `status: done` in the plan source and rebuild (`DS spec build`). A failure is fixed before the next session starts.
+
+**Common mistakes**
+
+| Mistake | Fix |
+| --- | --- |
+| Main thread reads the full diff of every R0/R1 session | `git diff --stat` + Verify and tests; full diff for R2/R3 or a mismatch (above) |
+| 2 small sub tasks each sent to a subagent | Under the SPEC-011 threshold: do them in the main thread |

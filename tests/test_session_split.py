@@ -82,7 +82,7 @@ class SpecImplementationSessionsTest(unittest.TestCase):
     def test_each_session_is_announced_with_its_model(self):
         body = implementation_guidance()
         self.assertIn("▶ Session", body)
-        self.assertIn("model", rule_line("task-spec", "SPEC-011"))
+        self.assertIn("model selection", section("task-spec", "(SPEC-011)"))
 
     def test_rules_list_and_router_name_the_rule(self):
         self.assertIn("Rules (SPEC-001…SPEC-012)", read(SKILLS / "task-spec" / "SKILL.md"))
@@ -153,7 +153,6 @@ class E2EBatchSessionsTest(unittest.TestCase):
         body = section("e2e-evidence", "(E2E-016)")
         self.assertIn("never above the session's own model", body)
         self.assertIn("▶ Session", body)
-        self.assertIn("model", rule_line("e2e-evidence", "E2E-016"))
 
 
 class E2EOnePassJudgingTest(unittest.TestCase):
@@ -162,10 +161,10 @@ class E2EOnePassJudgingTest(unittest.TestCase):
     runner = SKILLS / "e2e-evidence" / "agents" / "e2e-runner.md"
 
     def test_a_case_is_judged_in_one_message_without_dropping_checks(self):
-        rule = rule_line("e2e-evidence", "E2E-019")
+        rule = section("e2e-evidence", "(E2E-019)")
         self.assertIn("one message", rule)
-        self.assertIn("each judged as E2E-005 says", rule)
-        self.assertIn("nothing is cropped or skipped", section("e2e-evidence", "(E2E-019)"))
+        self.assertIn("Judge each image as E2E-005 says", rule)
+        self.assertIn("nothing is cropped or skipped", rule)
         verify = read(SKILLS / "e2e-evidence" / "references" / "step-evidence.md")
         self.assertIn("in one message", verify)
 
@@ -190,10 +189,10 @@ class E2EOnePassJudgingTest(unittest.TestCase):
 
 class E2EOutputLogTest(unittest.TestCase):
     def test_every_action_goes_to_output_log_one_block_per_case(self):
-        rule = rule_line("e2e-evidence", "E2E-017")
+        rule = section("e2e-evidence", "## Action log per case (E2E-017)")
         self.assertIn("`<task>/output.log`", rule)
-        self.assertIn("one block per case run", rule)
-        self.assertIn("secrets are masked", rule)
+        self.assertIn("One block per case run", rule)
+        self.assertIn("Secrets are masked", rule)
 
     def test_the_block_format_has_start_end_and_stop_lines(self):
         body = section("e2e-evidence", "## Action log per case (E2E-017)")
@@ -218,7 +217,7 @@ class E2EOutputLogTest(unittest.TestCase):
         self.assertIn("in the E2E-017 shape", capture)
 
     def test_the_model_and_the_report_use_the_whole_framed_image_in_output(self):
-        rule = rule_line("e2e-evidence", "E2E-018")
+        rule = section("e2e-evidence", "## One framed image per step (E2E-018)")
         self.assertIn("`<case>/output/`", rule)
         self.assertIn("never cropped or resized", rule)
         self.assertIn("never `raw/`", rule)
@@ -226,6 +225,14 @@ class E2EOutputLogTest(unittest.TestCase):
         self.assertNotIn("1280", read(SKILLS / "e2e-evidence" / "SKILL.md"), "no resized copy any more")
         self.assertIn("E2E evidence: the framed `output/` image", read(SKILLS / "dev-orchestrate" / "SKILL.md"))
         self.assertIn("Rules (E2E-001…E2E-019)", read(SKILLS / "e2e-evidence" / "SKILL.md"))
+
+    def test_every_rule_id_is_stated_in_a_section_or_in_the_list(self):
+        for skill, prefix, last in (("e2e-evidence", "E2E", 19), ("task-spec", "SPEC", 12)):
+            text = read(SKILLS / skill / "SKILL.md")
+            for number in range(1, last + 1):
+                rule_id = f"{prefix}-{number:03d}"
+                with self.subTest(rule=rule_id):
+                    self.assertRegex(text, rf"\([^()\n]*{rule_id}[^()\n]*\)|\n- {rule_id} ")
 
     def test_every_screenshot_is_the_whole_screen_and_is_never_cropped(self):
         """Not only E2E evidence: a crop hides what surrounds the value, so no rule may ask for one."""

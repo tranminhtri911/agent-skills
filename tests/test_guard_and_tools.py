@@ -18,8 +18,11 @@ class RetiredGuardTest(unittest.TestCase):
         for arguments in ((), ("--mode", "strict"), ("--lang", "vi"), ("--check", "ls")):
             with self.subTest(arguments=arguments):
                 completed = run_cli("guard", *arguments, input_text=payload)
-                self.assertEqual((completed.returncode, completed.stdout), (0, ""))
-                self.assertIn("agent-skills.py guard --remove", completed.stderr)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                answer = json.loads(completed.stdout)
+                self.assertEqual(list(answer), ["systemMessage"], "no permission decision, only a message the user sees")
+                self.assertIn("no longer checks commands", answer["systemMessage"])
+                self.assertIn("agent-skills.py guard --remove", answer["systemMessage"])
 
 
 class PoolBudgetTest(unittest.TestCase):

@@ -2463,14 +2463,39 @@ HANDOFF_COMMANDS = {"handoff-prompt": cmd_handoff_prompt, "handoff-save": cmd_ha
 
 
 # The repository these hooks and skills are written in. They stay out of it: rules under development must not steer
-# their own editing, and no handoff, index or brief is created there.
-OWN_SOURCE = os.path.join("tools", "skill-gate", "skill-gate.py")
+# their own editing, and no handoff, index or brief is created there. The installer recorded which one it is in the
+# user's home; file names inside a repository prove nothing, because a cloned one could copy them.
+INSTALL_MARKER = ".devskills-install.json"
 
 
-def is_own_source(folder):
-    """Whether `folder` lies in the suite's own repository."""
-    top = find_upwards(folder, OWN_SOURCE, levels=64) if folder else None
-    return bool(top) and os.path.isfile(os.path.join(top, "skills", "dev-orchestrate", "SKILL.md"))
+def suite_source():
+    """Real path of the checkout the installed suite came from; "" when no install recorded one."""
+    for agent_dir in AGENT_HOME_DIRS:
+        skill = os.path.join(HOME, agent_dir, "skills", "dev-orchestrate")
+        if os.path.islink(skill):  # a development install links to <source>/skills/dev-orchestrate
+            return os.path.dirname(os.path.dirname(os.path.realpath(skill)))
+        try:
+            with open(os.path.join(skill, INSTALL_MARKER), encoding="utf-8") as fh:
+                source = json.load(fh).get("source")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if source:
+            return os.path.realpath(source)
+    return ""
+
+
+def is_own_source(path):
+    """Whether `path` is the suite's own repository or lies in it."""
+    source = suite_source() if path else ""
+    real_path = os.path.realpath(path) if path else ""
+    return bool(source) and (real_path == source or real_path.startswith(source + os.sep))
+
+
+def subject_path(p):
+    """What a hook call is about: the file an edit or read names, else the session folder."""
+    tool_input = p.get("tool_input") or {}
+    file_path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
+    return os.path.join(p.get("cwd") or "", file_path)
 
 
 def main():
@@ -2486,7 +2511,7 @@ def main():
     if handler is None:
         return
     p = read_payload()
-    if is_own_source(p.get("cwd")):
+    if is_own_source(subject_path(p)):
         return
     try:
         handler(p)

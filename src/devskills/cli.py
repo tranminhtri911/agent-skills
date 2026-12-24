@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import os
 import sys
 import traceback
@@ -484,8 +485,8 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
         _add_common(action_parser, record_check_id=check_id)
         action_parser.set_defaults(handler=handler)
 
-    # Retired with the approval hook. Settings of an older install may still run it before every Bash command, and a usage
-    # error (exit 2) would block that command, so it stays as a command without an opinion.
+    # Retired with the approval hook. Settings of an older install may still run it before every Bash command: a usage error
+    # (exit 2) would block that command, and silence would hide that nothing is checked any more.
     guard = commands.add_parser("guard", help="retired approval hook, does nothing; `agent-skills.py guard --remove` cleans old settings")
     for old_option in ("--mode", "--lang", "--check"):
         guard.add_argument(old_option, help=argparse.SUPPRESS)
@@ -504,9 +505,9 @@ ds.py help <command> shows a command's options. Exit codes: 0 pass, 2 usage erro
 
 
 def run_retired_guard(_args: argparse.Namespace) -> int:
-    """Leave the command to the host's own permission flow and say how to remove the leftover hook."""
-    print("devskills guard is retired and does nothing; remove the old hook with `python3 agent-skills.py guard --remove`",
-          file=sys.stderr)
+    """Leave the command to the host's own permission flow, and tell the user that the leftover hook protects nothing."""
+    print(json.dumps({"systemMessage": "devskills guard is retired and no longer checks commands. Remove the old hook with "
+                                       "`python3 agent-skills.py guard --remove`."}))
     return 0
 
 
